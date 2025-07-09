@@ -1,0 +1,571 @@
+import prisma from '../../lib/prisma.js';
+import logger from '../../utils/winston.logger.js';
+import { sendError, sendSuccess } from '../../utils/sendResponse.js';
+import { compareHashedToken, generateAccessToken, generateRefreshToken, hashToken, setCookie } from '../../utils/auth.utils.js';
+import { getRedirectUrl } from '../../utils/redirect.utils.js';
+import { validateEmail, validatePassword } from '../../validators/index.js';
+import speakeasy from 'speakeasy';
+import qrcode from 'qrcode';
+import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
+import { getUserMfaSecret } from '../../models/user.models.js';
+
+
+export async function registerInit(req, res) {
+	try {
+		const {
+			name,
+			email,
+			phoneNumber,
+			password,
+			dob,
+			address,
+			city,
+			state,
+			zipCode,
+		} = req.body;
+
+		// Validate required fields and formats (as discussed earlier)
+		if (!name || !email || !phoneNumber || !password || !dob || !address || !city || !state || !zipCode) {
+			return sendError(res, 'Missing required fields', 'Bad Request', 400);
+		}
+
+		if (!validateEmail(email)) {
+			return sendError(res, 'Invalid email format', 'Bad Request', 400);
+		}
+
+		const existingUser = await prisma.user.findUnique({ where: { email } });
+		if (existingUser) {
+			return sendError(res, 'User already exists', 'Conflict', 409);
+		}
+
+		if (!validatePassword(password)) {
+			return sendError(
+				res,
+				'Password must be at least 12 characters long and include at least one letter, one number, and one special character',
+				'Weak Password',
+				400
+			);
+		}
+
+		const phoneRegex = /^[0-9]{10,15}$/;
+		if (!phoneRegex.test(phoneNumber)) {
+			return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
+		}
+
+		const hashedPassword = await hashToken(password);
+		const otp = generateOTP();
+		const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+		// 💾 Upsert into pending registration
+		await prisma.pendingUserRegistration.upsert({
+			where: { email },
+			update: {
+				name,
+				phoneNumber,
+				password: hashedPassword,
+				dob: new Date(dob),
+				address,
+				city,
+				state,
+				zipCode: zipCode ? Number(zipCode) : null,
+				securityQuestions: null,
+				mfaSecret: null,
+				currentStep: 'INITIATED',
+			},
+			create: {
+				email,
+				name,
+				phoneNumber,
+				password: hashedPassword,
+				dob: new Date(dob),
+				address,
+				city,
+				state,
+				zipCode: zipCode ? Number(zipCode) : null,
+			},
+		});
+
+		// 🔐 Save OTP to shared table
+		await prisma.userOtp.create({
+			data: {
+				email,
+				code: otp,
+				purpose: 'REGISTER',
+				expiresAt,
+			},
+		});
+
+		await sendOTPByEmail(email, otp);
+
+		return sendSuccess(res, null, 'OTP sent to your email/phone');
+	} catch (err) {
+		logger.error('registerInit error:', err);
+		return sendError(res, err.message, 'Failed to initiate registration', 500);
+	}
+}
+
+export async function verifyRegisterOtp(req, res) {
+	try {
+		const { email, otp } = req.body;
+
+		if (!email?.trim() || !otp) {
+			return sendError(res, 'Missing Fields', 'Email and OTP are required.', 400);
+		}
+
+		if (!validateEmail(email)) {
+			return sendError(res, 'Invalid email format', 'Bad Request', 400);
+		}
+
+		const pending = await prisma.pendingUserRegistration.findUnique({
+			where: { email },
+		});
+
+		if (!pending) {
+			return sendError(res, 'No pending registration found', 'Unauthorized', 401);
+		}
+
+		if (pending.currentStep !== 'INITIATED') {
+			return sendError(res, 'OTP already verified or step skipped', 'Unauthorized', 400);
+		}
+
+		const otpRecord = await prisma.userOtp.findFirst({
+			where: {
+				email,
+				code: otp,
+				purpose: 'REGISTER',
+				expiresAt: { gt: new Date() },
+			},
+			orderBy: { createdAt: 'desc' },
+		});
+
+		if (!otpRecord) {
+			return sendError(res, 'Invalid or expired OTP', 'Unauthorized', 401);
+		}
+
+		// ✅ Delete OTP
+		await prisma.userOtp.delete({
+			where: { id: otpRecord.id },
+		});
+
+		// ✅ Move to next step
+		await prisma.pendingUserRegistration.update({
+			where: { email },
+			data: { currentStep: 'OTP_VERIFIED' },
+		});
+
+		return sendSuccess(res, null, 'OTP verified. Please set security questions.');
+	} catch (err) {
+		logger.error('verifyOtp error:', err);
+		return sendError(res, err.message, 'OTP verification failed', 500);
+	}
+}
+
+export async function submitSecurityQuestions(req, res) {
+	try {
+		const { email, questions } = req.body;
+
+		if (!email?.trim() || !Array.isArray(questions) || questions.length < 3) {
+			return sendError(res, 'At least 3 security questions are required', 'Bad Request', 400);
+		}
+
+		const record = await prisma.pendingUserRegistration.findUnique({ where: { email } });
+		if (!record) {
+			return sendError(res, 'Pending registration not found', 'Not Found', 404);
+		}
+
+		// ✅ Ensure OTP step is completed
+		if (record.currentStep !== 'OTP_VERIFIED') {
+			return sendError(
+				res,
+				'OTP verification must be completed before setting security questions',
+				'Unauthorized',
+				401
+			);
+		}
+
+		// ✅ Generate MFA secret
+		const mfaSecret = speakeasy.generateSecret({
+			name: email,
+			issuer: 'Prospera Investor Portal',
+		});
+
+		// ✅ Update DB: store security questions + MFA secret + advance step
+		await prisma.pendingUserRegistration.update({
+			where: { email },
+			data: {
+				securityQuestions: questions,
+				mfaSecret: mfaSecret.base32,
+				currentStep: 'SECURITY_QUESTIONS_VERIFIED',
+			},
+		});
+
+		// ✅ Return QR code for authenticator app
+		const qrCode = await qrcode.toDataURL(mfaSecret.otpauth_url);
+
+		return sendSuccess(res, { qrCode }, 'Security questions saved. Scan MFA QR code');
+	} catch (err) {
+		logger.error('submitSecurityQuestions error:', err);
+		return sendError(res, err.message, 'Failed to submit security questions', 500);
+	}
+}
+
+export async function completeMfaAndRegister(req, res) {
+	try {
+		const { email, token } = req.body;
+
+		const record = await prisma.pendingUserRegistration.findUnique({ where: { email } });
+		if (!record) {
+			return sendError(
+				res,
+				'No pending registration found for this email. Please start the registration process again.',
+				'Pending registration not found',
+				404
+			);
+		}
+
+		// ✅ Check correct registration step
+		if (record.currentStep !== 'SECURITY_QUESTIONS_VERIFIED') {
+			return sendError(
+				res,
+				'Security questions must be completed before finalizing MFA and registration.',
+				'Unauthorized',
+				401
+			);
+		}
+
+		if (!record.mfaSecret) {
+			return sendError(
+				res,
+				'MFA secret not found. Please scan the QR code before completing registration.',
+				'MFA not set up',
+				400
+			);
+		}
+
+		const verified = speakeasy.totp.verify({
+			secret: record.mfaSecret,
+			encoding: 'base32',
+			token,
+			window: 1,
+		});
+
+		if (!verified) {
+			return sendError(res, 'Invalid MFA token. Please try again.', 'Unauthorized', 401);
+		}
+
+		const createdUser = await prisma.user.create({
+			data: {
+				email: record.email,
+				password: record.password,
+				role: 'USER',
+				mfaSecret: record.mfaSecret,
+				profile: {
+					create: {
+						name: record.name,
+						phoneNumber: record.phoneNumber,
+						dob: record.dob,
+						address: record.address,
+						city: record.city,
+						state: record.state,
+						zipCode: record.zipCode,
+					},
+				},
+				securityQuestions: {
+					create: record.securityQuestions.map((q) => ({
+						question: q.question,
+						answer: q.answer,
+					})),
+				},
+			},
+			include: {
+				profile: true,
+				securityQuestions: true,
+			},
+		});
+
+		await prisma.pendingUserRegistration.delete({ where: { email } });
+
+		return sendSuccess(res, { userId: createdUser.id, email }, 'User registered successfully with MFA');
+	} catch (err) {
+		logger.error('completeRegistration error:', err);
+		return sendError(res, err.message, 'Final registration step failed', 500);
+	}
+}
+
+export async function userLogin(req, res) {
+	try {
+		const { email, password } = req.body;
+
+		if (!email?.trim() || !password) {
+			return sendError(res, 'Missing Fields', 'Email and password are required to login.', 400);
+		}
+
+		if (!validateEmail(email)) {
+			return sendError(res, 'Invalid email format', 'Bad Request', 400);
+		}
+
+		const user = await prisma.user.findUnique({ where: { email } });
+		if (!user) {
+			return sendError(res, 'Invalid Credentials', 'Incorrect email or password.', 401);
+		}
+
+		const isPasswordValid = await compareHashedToken(password, user.password);
+		if (!isPasswordValid) {
+			return sendError(res, 'Invalid Credentials', 'Incorrect email or password.', 401);
+		}
+
+		const accessToken = generateAccessToken(user.id, user.role);
+		const refreshToken = generateRefreshToken(user.id);
+		const hashedRefreshToken = await hashToken(refreshToken);
+
+		await prisma.user.update({
+			where: { id: user.id },
+			data: {
+				refreshToken: hashedRefreshToken,
+				refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+				lastLogin: new Date(),
+			},
+		});
+
+		setCookie(res, 'accessToken', accessToken, {
+			maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+		});
+
+		setCookie(res, 'refreshToken', refreshToken, {
+			maxAge: 15 * 60 * 1000, // 15 minutes
+		});
+
+		return sendSuccess(res, { accessToken, refreshToken }, 'Login successful.', 200);
+	} catch (error) {
+		logger.error('Internal Server Error!', error);
+		return sendError(res, error.message, 'Internal Server Error!', 500);
+	}
+}
+
+export async function loginInit(req, res) {
+	try {
+		const { email, password } = req.body;
+
+		if (!email?.trim() || !password) {
+			return sendError(res, 'Missing Fields', 'Email and password are required to login.', 400);
+		}
+
+		if (!validateEmail(email)) {
+			return sendError(res, 'Invalid email format', 'Bad Request', 400);
+		}
+
+		const user = await prisma.user.findUnique({
+			where: { email },
+			include: { profile: true },
+		});
+
+		if (!user || !user.isActive) {
+			return sendError(res, 'Invalid email or account disabled', 'Unauthorized', 401);
+		}
+
+		const isPasswordValid = await compareHashedToken(password, user.password);
+		if (!isPasswordValid) {
+			return sendError(res, 'Invalid Credentials', 'Incorrect email or password.', 401);
+		}
+
+		await prisma.loginSession.deleteMany({
+			where: { email, mfaVerified: false },
+		});
+
+		await prisma.loginSession.create({
+			data: {
+				email,
+				emailVerified: true,
+			},
+		});
+
+		const otp = generateOTP();
+		const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+		await prisma.userOtp.create({
+			data: {
+				email,
+				code: otp,
+				expiresAt,
+				purpose: 'LOGIN',
+			},
+		});
+
+		await sendOTPByEmail(email, otp);
+
+		return sendSuccess(res, null, 'OTP sent to your email');
+	} catch (err) {
+		logger.error('loginInit error:', err);
+		return sendError(res, err.message, 'Login failed', 500);
+	}
+}
+
+export async function verifyLoginOtp(req, res) {
+	try {
+		const { email, otp } = req.body;
+
+		if (!email?.trim() || !otp) {
+			return sendError(res, 'Missing Fields', 'Email and otp are required to login.', 400);
+		}
+
+		if (!validateEmail(email)) {
+			return sendError(res, 'Invalid email format', 'Bad Request', 400);
+		}
+
+		// 🔐 Validate login session (email/password step must be completed)
+		const session = await prisma.loginSession.findFirst({
+			where: { email },
+			orderBy: { createdAt: 'desc' },
+		});
+
+		if (!session || !session.emailVerified) {
+			return sendError(res, 'Email/password verification not completed.', 'Unauthorized', 401);
+		}
+
+		const record = await prisma.userOtp.findUnique({
+			where: {
+				email_code_purpose: {
+					email,
+					code: otp,
+					purpose: 'LOGIN',
+				},
+			},
+		});
+
+		if (!record) {
+			return sendError(res, 'Invalid OTP', 'Unauthorized', 401);
+		}
+
+		if (new Date(record.expiresAt).getTime() < Date.now()) {
+			// Optional: Delete expired record to clean up
+			await prisma.userOtp.delete({ where: { id: record.id } });
+			return sendError(res, 'OTP Expired', 'Please request a new OTP.', 401);
+		}
+
+		await prisma.userOtp.delete({
+			where: { id: record.id },
+		});
+
+		// ✅ Mark session's otpVerified = true
+		await prisma.loginSession.update({
+			where: { id: session.id },
+			data: { otpVerified: true },
+		});
+
+		return sendSuccess(res, null, 'OTP verified. Proceed to MFA');
+	} catch (err) {
+		logger.error('verifyLoginOtp error:', err);
+		return sendError(res, err.message, 'OTP verification failed', 500);
+	}
+}
+
+export async function verifyMfaAndLogin(req, res) {
+	try {
+		const { email, token } = req.body;
+
+		if (!email?.trim() || !token) {
+			return sendError(res, 'Missing Fields', 'Email and token are required to login.', 400);
+		}
+
+		if (!validateEmail(email)) {
+			return sendError(res, 'Invalid email format', 'Bad Request', 400);
+		}
+		
+		// 🔐 Check login session
+		const session = await prisma.loginSession.findFirst({
+			where: { email },
+			orderBy: { createdAt: 'desc' },
+		});
+
+		if (!session || !session.emailVerified || !session.otpVerified) {
+			return sendError(res, 'Email/password or OTP step incomplete.', 'Unauthorized', 401);
+		}
+
+		const user = await prisma.user.findUnique({
+			where: { email },
+			include: { profile: true },
+		});
+
+		if (!user) {
+			return sendError(res, 'User not found', 'Not Found', 404);
+		}
+
+		if (!user.mfaSecret) {
+			return sendError(res, 'MFA not setup for user', 'Unauthorized', 401);
+		}
+
+		const verified = speakeasy.totp.verify({
+			secret: user.mfaSecret,
+			encoding: 'base32',
+			token,
+			window: 1,
+		});
+
+		if (!verified) {
+			return sendError(res, 'Invalid MFA token', 'Unauthorized', 401);
+		}
+		
+		// ✅ Mark MFA step as completed in session
+		await prisma.loginSession.update({
+			where: { id: session.id },
+			data: { mfaVerified: true },
+		});
+
+		const accessToken = generateAccessToken(user.id, user.role);
+		const refreshToken = generateRefreshToken(user.id);
+		const hashedRefreshToken = await hashToken(refreshToken);
+
+		await prisma.user.update({
+			where: { email },
+			data: {
+				refreshToken: hashedRefreshToken,
+				refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+				lastLogin: new Date(),
+			},
+		});
+
+		setCookie(res, 'accessToken', accessToken, {
+			maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+		});
+
+		setCookie(res, 'refreshToken', refreshToken, {
+			maxAge: 15 * 60 * 1000, // 15 minutes
+		});
+
+		return sendSuccess(res, {
+			accessToken,
+			refreshToken,
+			user: {
+				id: user.id,
+				email: user.email,
+				name: user.profile?.name,
+			},
+		}, 'Login successful', 200);
+	} catch (err) {
+		logger.error('verifyMfaAndLogin error:', err);
+		return sendError(res, err.message, 'MFA verification failed', 500);
+	}
+}
+
+export async function handleGoogleCallback(req, res) {
+	try {
+		const user = req.user;
+
+		const accessToken = generateAccessToken(user.id, user.role);
+		const refreshToken = generateRefreshToken(user.id);
+
+		setCookie(res, 'accessToken', accessToken, {
+			maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+		});
+
+		setCookie(res, 'refreshToken', refreshToken, {
+			maxAge: 15 * 60 * 1000, // 15 minutes
+		});
+
+		const redirectUrl = getRedirectUrl(process.env.CLIENT_BASE_URL, '/profile');
+		return res.redirect(redirectUrl);
+	} catch (error) {
+		logger.error('Google Callback Error:', error);
+		return res.status(500).json({ message: 'Internal Server Error' });
+	}
+}

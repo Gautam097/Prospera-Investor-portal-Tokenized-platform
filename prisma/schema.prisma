@@ -1,0 +1,123 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                     String                 @id @default(cuid())
+  email                  String                 @unique
+  password               String
+  isActive               Boolean                @default(true)
+  role                   Role                   @default(USER)
+  refreshToken           String?
+  refreshTokenExp        DateTime?
+  lastLogin              DateTime?
+  mfaSecret              String?
+  securityQuestions      UserSecurityQuestion[]
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  profile                UserProfile?
+
+  @@map("users")
+  @@index([email])
+}
+
+enum Role {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+model UserSecurityQuestion {
+  id        String   @id @default(cuid())
+  userId    String
+  question  String
+  answer    String
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_security_questions")
+  @@index([userId])
+}
+
+
+model UserProfile {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  name       String?
+  phoneNumber String?
+  dob        DateTime?
+  address    String?
+  city       String?
+  state      String?
+  zipCode    Int?
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+
+model PendingUserRegistration {
+  email                     String   @id
+  name                      String
+  phoneNumber               String
+  password                  String
+  dob                       DateTime
+  address                   String?
+  city                      String?
+  state                     String?
+  zipCode                   Int?
+
+  securityQuestions         Json?
+  mfaSecret                 String?
+
+  currentStep               RegistrationStep @default(INITIATED)
+  createdAt                 DateTime @default(now())
+}
+
+enum RegistrationStep {
+  INITIATED
+  OTP_VERIFIED
+  SECURITY_QUESTIONS_VERIFIED
+  MFA_SETUP_COMPLETED
+}
+
+model UserOtp {
+  id           String   @id @default(cuid())
+  email        String
+  phoneNumber  String?
+  code         String
+  purpose      OtpPurpose
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@unique([email, code, purpose])
+  @@index([email, purpose])
+}
+
+enum OtpPurpose {
+  LOGIN
+  REGISTER
+  PASSWORD_RESET
+}
+
+model LoginSession {
+  id             String   @id @default(cuid())
+  email          String
+  emailVerified  Boolean  @default(false)  // email+password check passed
+  otpVerified    Boolean  @default(false)  // OTP validated
+  mfaVerified    Boolean  @default(false)  // MFA validated (final step)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([email])
+}

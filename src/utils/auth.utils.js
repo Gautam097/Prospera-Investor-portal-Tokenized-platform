@@ -24,6 +24,15 @@ export const compareHashedToken = async (token, hashedToken) => {
     return await bcrypt.compare(token, hashedToken);
 };
 
+export function verifyRefreshToken(token) {
+	try {
+		return jwt.verify(token, refreshSecret);
+	} catch (err) {
+		console.error('Invalid refresh token:', err.message);
+		return null;
+	}
+}
+
 export function setCookie(res, name, value, options = {}) {
     const defaultOptions = {
         httpOnly: true,

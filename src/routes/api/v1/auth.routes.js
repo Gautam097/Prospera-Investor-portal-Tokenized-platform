@@ -18,6 +18,7 @@ router.route('/verifyMfaAndLogin').post(AuthController.verifyMfaAndLogin);
 
 // GET ROUTES
 router.route('/getSecurityQuestions').get(AuthController.getSecurityQuestionsForRegisteration);
+router.route('/refreshAccessToken').get(AuthController.refreshAccessToken);
 router.route('/google').get(passport.authenticate('google', { scope: ['profile', 'email'] }));
 router
     .route('/google/callback')

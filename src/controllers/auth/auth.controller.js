@@ -1,4 +1,5 @@
 import prisma from '../../lib/prisma.js';
+import bcrypt from 'bcrypt';
 import logger from '../../utils/winston.logger.js';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import {
@@ -7,6 +8,7 @@ import {
     generateRefreshToken,
     hashToken,
     setCookie,
+    verifyRefreshToken,
 } from '../../utils/auth.utils.js';
 import { getRedirectUrl } from '../../utils/redirect.utils.js';
 import { validateEmail, validatePassword } from '../../validators/index.js';
@@ -565,9 +567,9 @@ export async function verifyMfaAndLogin(req, res) {
             return sendError(res, 'Email/password or OTP step incomplete.', 'Unauthorized', 401);
         }
 
-        if (session.mfaVerified) {
-            return sendError(res, 'MFA already verified for this session.', 'Unauthorized', 400);
-        }
+        // if (session.mfaVerified) {
+        //     return sendError(res, 'MFA already verified for this session.', 'Unauthorized', 400);
+        // }
 
         const user = await prisma.user.findUnique({
             where: { email },
@@ -600,7 +602,10 @@ export async function verifyMfaAndLogin(req, res) {
 
         const accessToken = generateAccessToken(user.id, user.role);
         const refreshToken = generateRefreshToken(user.id);
+        console.log(refreshToken);
+        
         const hashedRefreshToken = await hashToken(refreshToken);
+        console.log(hashedRefreshToken);
 
         await prisma.user.update({
             where: { email },
@@ -611,11 +616,11 @@ export async function verifyMfaAndLogin(req, res) {
             },
         });
 
-        setCookie(res, 'accessToken', accessToken, {
+        setCookie(res, 'refreshToken', refreshToken, {
             maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
         });
 
-        setCookie(res, 'refreshToken', refreshToken, {
+        setCookie(res, 'accessToken', accessToken, {
             maxAge: 15 * 60 * 1000, // 15 minutes
         });
 
@@ -676,6 +681,76 @@ export async function getSecurityQuestionsForRegisteration(req, res) {
         }
 
         return sendSuccess(res, questions, 'Security Questions found successfully', 200);
+    } catch (error) {
+        logger.error('getSecurityQuestionsForRegisteration Error:', error);
+        return sendError(res, err.message, 'Internal Server Error', 500);
+    }
+}
+
+export async function refreshAccessToken(req, res) {
+    try {
+		let refreshToken = req.cookies?.refreshToken;
+
+		if (!refreshToken && req.headers.authorization) {
+			const authHeader = req.headers.authorization;
+			if (authHeader.startsWith('Bearer ')) {
+				refreshToken = authHeader.split(' ')[1];
+			}
+		}
+        
+		if (!refreshToken) {
+			return sendError(res, 'No refresh token provided', 'Unauthorized', 401);
+		}
+
+		const decoded = verifyRefreshToken(refreshToken);
+		if (!decoded) {
+			return sendError(res, 'Invalid or expired refresh token', 'Unauthorized', 401);
+		}
+        
+		const userId = decoded.userId;
+
+		const user = await prisma.user.findUnique({
+			where: { id: userId },
+		});
+
+		if (!user || !user.refreshToken) {
+			return sendError(res, 'User not found or not logged in', 'Unauthorized', 401);
+		}
+
+		const isValidToken = await bcrypt.compare(refreshToken, user.refreshToken);
+        if (!isValidToken) {
+            return sendError(res, 'Refresh token mismatch', 'Unauthorized', 401);
+        }
+
+
+		if (user.refreshTokenExp && new Date() > new Date(user.refreshTokenExp).getTime()) {
+			return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
+		}
+
+		const newAccessToken = generateAccessToken(user.id, user.role);
+		const newRefreshToken = generateRefreshToken(user.id);
+		const newHashedRefreshToken = await hashToken(newRefreshToken);
+
+		await prisma.user.update({
+			where: { id: user.id },
+			data: {
+				refreshToken: newHashedRefreshToken,
+				refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+			},
+		});
+
+		setCookie(res, 'refreshToken', newRefreshToken, {
+			maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+		});
+
+		setCookie(res, 'accessToken', newAccessToken, {
+			maxAge: 15 * 60 * 1000, // 15 minutes
+		});
+
+		return sendSuccess(res, {
+			accessToken: newAccessToken,
+			refreshToken: newRefreshToken,
+		}, 'Token refreshed', 200);
     } catch (error) {
         logger.error('getSecurityQuestionsForRegisteration Error:', error);
         return sendError(res, err.message, 'Internal Server Error', 500);

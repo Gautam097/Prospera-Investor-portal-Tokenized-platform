@@ -61,6 +61,7 @@ The API will be available at `http://localhost:3000`
 ## Available Scripts
 
 - `npm start` - Start production server
+- `npm run format` - Format the code
 - `npm run dev` - Start development server with nodemon
 - `npm test` - Run tests
 - `npm run test:watch` - Run tests in watch mode

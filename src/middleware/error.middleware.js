@@ -30,5 +30,5 @@ export const errorHandler = (err, req, res, next) => {
         error = { message, statusCode: 401 };
     }
 
-    return sendError(res, error, error.message ||'Server Error',500);
+    return sendError(res, error, error.message || 'Server Error', 500);
 };

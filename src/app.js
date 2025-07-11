@@ -52,16 +52,16 @@ if (process.env.NODE_ENV !== 'production') {
 app.get('/health', ServerStatus.getServerLoadInfo, (req, res) => {
     const uptime = ServerStatus.calculateUptime();
     const serverLoadInfo = req.serverLoadInfo;
-	const response = {
-		dateTime: new Date().toLocaleString(),
+    const response = {
+        dateTime: new Date().toLocaleString(),
         connectedClient: process.env.CLIENT_BASE_URL || 'http://localhost:3000',
         systemStatus: {
             uptime: `${uptime}s`,
             cpuLoad: serverLoadInfo.cpuLoad,
             memoryUsage: serverLoadInfo.memoryUsage,
         },
-	}
-	return sendSuccess(res, response, 'Investor Portal Backend!',200);
+    };
+    return sendSuccess(res, response, 'Investor Portal Backend!', 200);
 });
 
 // Routes
@@ -70,7 +70,7 @@ app.use('/api', routes);
 // 404 handler
 app.use('*', (req, res) => {
     res.status(404).json({
-		success: false,
+        success: false,
         message: 'Route not found',
     });
 });

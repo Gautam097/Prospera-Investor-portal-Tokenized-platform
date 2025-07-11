@@ -12,7 +12,7 @@ async function main() {
         update: {},
         create: {
             email: 'admin@example.com',
-            username: 'admin',
+            name: 'admin',
             password: adminPassword,
             name: 'Admin',
             role: 'ADMIN',
@@ -27,7 +27,7 @@ async function main() {
         update: {},
         create: {
             email: 'user@example.com',
-            username: 'testuser',
+            name: 'testuser',
             password: userPassword,
             name: 'Test',
             role: 'USER',

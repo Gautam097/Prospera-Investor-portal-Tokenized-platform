@@ -25,6 +25,7 @@ model User {
   updatedAt              DateTime               @updatedAt
 
   profile                UserProfile?
+  onboardingQuestionnaire OnboardingQuestionnaire?
 
   @@map("users")
   @@index([email])
@@ -89,6 +90,7 @@ enum RegistrationStep {
   OTP_VERIFIED
   SECURITY_QUESTIONS_VERIFIED
   MFA_SETUP_COMPLETED
+  ONBOARDING_QUESTIONNAIRE_COMPLETED
 }
 
 model UserOtp {
@@ -120,4 +122,83 @@ model LoginSession {
   updatedAt      DateTime @updatedAt
 
   @@index([email])
+}
+
+model SecurityQuestion {
+  id                 String   @id @default(cuid())
+  question           String   @db.VarChar(255)
+  maxAnswerLength    Int
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model OnboardingQuestionnaire {
+  id                                 String   @id @default(cuid())
+  userId                             String   @unique
+  employmentStatus                   EmploymentStatus
+  annualIncome                       AnnualIncome
+  netWorth                           NetWorth
+  expectedInvestedVolume             ExpectedInvestedVolume
+  sourceOfFunds                      SourceOfFunds
+
+  proofOfFundBankStatementUrl        String
+  proofOfFundInvestmentStatementUrl  String
+
+  riskTolerance                      RiskTolerance
+
+  createdAt                          DateTime @default(now())
+  updatedAt                          DateTime @updatedAt
+
+  user                               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("onboarding_questionnaires")
+}
+
+enum RiskTolerance {
+  LOW
+  MODERATE
+  HIGH
+}
+
+enum EmploymentStatus {
+  BUSINESS_OWNER
+  SENIOR_EXECUTIVE
+  PROFESSIONAL
+  INVESTOR
+  RETIRED
+  TRUST_BENEFICIARY
+  FAMILY_OFFICE_REPRESENTATIVE
+  OTHER
+}
+
+enum AnnualIncome {
+  BETWEEN_250K_500K
+  BETWEEN_500K_1M
+  BETWEEN_1M_5M
+  ABOVE_5M
+}
+
+enum NetWorth {
+  BETWEEN_1M_5M
+  BETWEEN_5M_10M
+  BETWEEN_10M_25M
+  ABOVE_25M
+}
+
+enum ExpectedInvestedVolume {
+  BETWEEN_100K_250K
+  BETWEEN_250K_500K
+  BETWEEN_500K_1M
+  ABOVE_1M
+}
+
+enum SourceOfFunds {
+  BUSINESS_INCOME
+  SALE_OF_ASSETS
+  INVESTMENT_RETURNS
+  REAL_ESTATE_SALE
+  INHERITANCE
+  PRIVATE_EQUITY_EXIT
+  CRYPTO_LIQUIDITY_EVENT
+  OTHER
 }

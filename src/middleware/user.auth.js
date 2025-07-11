@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import 'dotenv/config'
+import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { sendError } from '../utils/sendResponse';
 

@@ -1,5 +1,5 @@
-import passport from 'passport'
-import { Strategy as GoogleStrategy } from 'passport-google-oauth20'
+import passport from 'passport';
+import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import prisma from '../lib/prisma.js';
 import logger from '../utils/winston.logger.js';
 
@@ -9,7 +9,7 @@ passport.use(
             clientID: process.env.GOOGLE_CLIENT_ID,
             clientSecret: process.env.GOOGLE_CLIENT_SECRET,
             callbackURL: `${process.env.SERVER_BASE_URL}/auth/google/callback`,
-            scope: ['profile', 'email']
+            scope: ['profile', 'email'],
         },
         async function (accessToken, refreshToken, profile, done) {
             try {
@@ -31,7 +31,6 @@ passport.use(
         }
     )
 );
-
 
 // Serialize user
 passport.serializeUser((user, done) => {

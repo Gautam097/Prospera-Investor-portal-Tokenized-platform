@@ -10,7 +10,9 @@ async function startServer() {
         logger.info('Connected to the database with Prisma');
 
         app.listen(PORT, () => {
-            logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode: ${process.env.APP_URL}`);
+            logger.info(
+                `Server running on port ${PORT} in ${process.env.NODE_ENV} mode: ${process.env.APP_URL}`
+            );
         });
     } catch (error) {
         logger.error('Failed to connect to the database:', error);
@@ -19,7 +21,6 @@ async function startServer() {
 }
 
 startServer();
-
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {

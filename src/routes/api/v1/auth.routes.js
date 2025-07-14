@@ -15,6 +15,9 @@ router
 router.route('/loginInit').post(AuthController.loginInit);
 router.route('/verifyLoginOtp').post(AuthController.verifyLoginOtp);
 router.route('/verifyMfaAndLogin').post(AuthController.verifyMfaAndLogin);
+router.route('/forgotPasswordInit').post(AuthController.forgotPasswordInit);
+router.route('/verifyForgotPasswordOtp').post(AuthController.verifyForgotPasswordOtp);
+router.route('/resetPassword').post(AuthController.resetPassword);
 
 // GET ROUTES
 router.route('/getSecurityQuestions').get(AuthController.getSecurityQuestionsForRegisteration);

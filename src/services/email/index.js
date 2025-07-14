@@ -1,5 +1,5 @@
 import { SendEmailCommand, SendTemplatedEmailCommand } from '@aws-sdk/client-ses';
-import sesClient from '../../config/aws.js';
+import { sesClient } from '../../config/aws.js';
 
 export const sendEmail = async (options) => {
     const { to, subject, htmlBody, textBody = '', cc = [], bcc = [] } = options;

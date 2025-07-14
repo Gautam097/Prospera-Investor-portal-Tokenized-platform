@@ -1,3 +1,4 @@
+import { sendError } from '../utils/sendResponse.js';
 import logger from '../utils/winston.logger.js';
 
 export const errorHandler = (err, req, res, next) => {

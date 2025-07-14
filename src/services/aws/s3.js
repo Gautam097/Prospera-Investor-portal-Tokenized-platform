@@ -44,3 +44,7 @@ export const deleteFile = async (key) => {
 
     await s3Client.send(command);
 };
+
+export const getObjectCdnUrl = async (key) => {
+    return `${process.env.AWS_CDN_URL}/${key}`;
+}

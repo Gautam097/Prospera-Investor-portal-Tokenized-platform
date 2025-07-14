@@ -2,7 +2,7 @@ import multer from "multer";
 import fs from "fs/promises";
 import logger from "../../utils/winston.logger.js";
 import { sendError, sendSuccess } from "../../utils/sendResponse.js";
-import { generatePresignedUrl, uploadFile } from "../../services/aws/s3.js";
+import { getObjectCdnUrl, uploadFile } from "../../services/aws/s3.js";
 
 const upload = multer({ dest: "uploads/" });
 
@@ -18,7 +18,7 @@ export const uploadOnboardingQuestionnaireDocuments = [
 
         try {
             const key = await uploadFile(file.path, file.originalname, "onboarding-questionnaire-documents");
-            const url = await generatePresignedUrl(key);
+            const url = await getObjectCdnUrl(key);
 
             return sendSuccess(res, {
                 originalName: file.originalname,

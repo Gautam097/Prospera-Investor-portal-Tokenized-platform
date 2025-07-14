@@ -89,7 +89,7 @@ export async function registerInit(req, res) {
             },
         });
 
-        const result = await sendOTPByEmail(email, otp, expiresAt);
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
 
         if (!result.success) {
             return sendError(res, 'Failed to send OTP', 'Email Error', 500);
@@ -115,7 +115,7 @@ export async function verifyRegisterOtp(req, res) {
     try {
         const { email, otp } = req.body;
 
-        if (!email?.trim() || !otp) {
+        if (!email?.trim() || !otp || typeof otp !== 'string') {
             return sendError(res, 'Missing Fields', 'Email and OTP are required.', 400);
         }
 
@@ -463,7 +463,7 @@ export async function loginInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const result = await sendOTPByEmail(email, otp, expiresAt);
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
 
         if (!result.success) {
             return sendError(res, 'Failed to send OTP', 'Email Error', 500);
@@ -489,7 +489,7 @@ export async function verifyLoginOtp(req, res) {
     try {
         const { email, otp } = req.body;
 
-        if (!email?.trim() || !otp) {
+        if (!email?.trim() || !otp || typeof otp !== 'string') {
             return sendError(res, 'Missing Fields', 'Email and otp are required to login.', 400);
         }
 
@@ -603,7 +603,7 @@ export async function verifyMfaAndLogin(req, res) {
         const accessToken = generateAccessToken(user.id, user.role);
         const refreshToken = generateRefreshToken(user.id);
         console.log(refreshToken);
-        
+
         const hashedRefreshToken = await hashToken(refreshToken);
         console.log(hashedRefreshToken);
 
@@ -689,70 +689,183 @@ export async function getSecurityQuestionsForRegisteration(req, res) {
 
 export async function refreshAccessToken(req, res) {
     try {
-		let refreshToken = req.cookies?.refreshToken;
+        let refreshToken = req.cookies?.refreshToken;
 
-		if (!refreshToken && req.headers.authorization) {
-			const authHeader = req.headers.authorization;
-			if (authHeader.startsWith('Bearer ')) {
-				refreshToken = authHeader.split(' ')[1];
-			}
-		}
-        
-		if (!refreshToken) {
-			return sendError(res, 'No refresh token provided', 'Unauthorized', 401);
-		}
+        if (!refreshToken && req.headers.authorization) {
+            const authHeader = req.headers.authorization;
+            if (authHeader.startsWith('Bearer ')) {
+                refreshToken = authHeader.split(' ')[1];
+            }
+        }
 
-		const decoded = verifyRefreshToken(refreshToken);
-		if (!decoded) {
-			return sendError(res, 'Invalid or expired refresh token', 'Unauthorized', 401);
-		}
-        
-		const userId = decoded.userId;
+        if (!refreshToken) {
+            return sendError(res, 'No refresh token provided', 'Unauthorized', 401);
+        }
 
-		const user = await prisma.user.findUnique({
-			where: { id: userId },
-		});
+        const decoded = verifyRefreshToken(refreshToken);
+        if (!decoded) {
+            return sendError(res, 'Invalid or expired refresh token', 'Unauthorized', 401);
+        }
 
-		if (!user || !user.refreshToken) {
-			return sendError(res, 'User not found or not logged in', 'Unauthorized', 401);
-		}
+        const userId = decoded.userId;
 
-		const isValidToken = await bcrypt.compare(refreshToken, user.refreshToken);
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user || !user.refreshToken) {
+            return sendError(res, 'User not found or not logged in', 'Unauthorized', 401);
+        }
+
+        const isValidToken = await bcrypt.compare(refreshToken, user.refreshToken);
         if (!isValidToken) {
             return sendError(res, 'Refresh token mismatch', 'Unauthorized', 401);
         }
 
 
-		if (user.refreshTokenExp && new Date() > new Date(user.refreshTokenExp).getTime()) {
-			return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
-		}
+        if (user.refreshTokenExp && new Date() > new Date(user.refreshTokenExp).getTime()) {
+            return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
+        }
 
-		const newAccessToken = generateAccessToken(user.id, user.role);
-		const newRefreshToken = generateRefreshToken(user.id);
-		const newHashedRefreshToken = await hashToken(newRefreshToken);
+        const newAccessToken = generateAccessToken(user.id, user.role);
+        const newRefreshToken = generateRefreshToken(user.id);
+        const newHashedRefreshToken = await hashToken(newRefreshToken);
 
-		await prisma.user.update({
-			where: { id: user.id },
-			data: {
-				refreshToken: newHashedRefreshToken,
-				refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-			},
-		});
+        await prisma.user.update({
+            where: { id: user.id },
+            data: {
+                refreshToken: newHashedRefreshToken,
+                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+            },
+        });
 
-		setCookie(res, 'refreshToken', newRefreshToken, {
-			maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-		});
+        setCookie(res, 'refreshToken', newRefreshToken, {
+            maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+        });
 
-		setCookie(res, 'accessToken', newAccessToken, {
-			maxAge: 15 * 60 * 1000, // 15 minutes
-		});
+        setCookie(res, 'accessToken', newAccessToken, {
+            maxAge: 15 * 60 * 1000, // 15 minutes
+        });
 
-		return sendSuccess(res, {
-			accessToken: newAccessToken,
-			refreshToken: newRefreshToken,
-		}, 'Token refreshed', 200);
+        return sendSuccess(res, {
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+        }, 'Token refreshed', 200);
     } catch (error) {
         logger.error('getSecurityQuestionsForRegisteration Error:', error);
         return sendError(res, err.message, 'Internal Server Error', 500);
     }
+}
+
+export async function forgotPasswordInit(req, res) {
+    try {
+        const { email } = req.body;
+
+        if (!email || !validateEmail(email)) {
+            return sendError(res, 'Invalid email', 'Bad Request', 400);
+        }
+
+        const user = await prisma.user.findUnique({ where: { email } });
+        if (!user) {
+            return sendError(res, 'No user found with this email', 'Not Found', 404);
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
+
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
+
+        if (!result.success) {
+            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        }
+
+        await prisma.userOtp.create({
+            data: {
+                email,
+                code: otp,
+                purpose: 'PASSWORD_RESET',
+                expiresAt,
+            },
+        });
+
+        return sendSuccess(res, null, 'OTP sent to your email');
+    } catch (err) {
+        logger.error('forgotPasswordInit error:', err);
+        return sendError(res, err.message, 'Failed to initiate forgot password flow', 500);
+    }
+}
+
+export async function verifyForgotPasswordOtp(req, res) {
+    try {
+        const { email, otp } = req.body;
+
+        if (!email || !otp || typeof otp !== 'string' || !validateEmail(email)) {
+            return sendError(res, 'Invalid input', 'Bad Request', 400);
+        }
+
+        const record = await prisma.userOtp.findUnique({
+            where: {
+                email_code_purpose: {
+                    email,
+                    code: otp,
+                    purpose: 'PASSWORD_RESET',
+                },
+            },
+        });
+
+        if (!record) {
+            return sendError(res, 'Reset Password Request not found.', 'Unauthorized', 401);
+        }
+
+        if (new Date(record.expiresAt) < new Date()) {
+            await prisma.userOtp.delete({ where: { id: record.id } });
+            return sendError(res, 'OTP expired', 'Unauthorized', 401);
+        }
+
+        await prisma.userOtp.delete({ where: { id: record.id } });
+
+        return sendSuccess(res, null, 'OTP verified. You can now reset your password');
+    } catch (err) {
+        logger.error('verifyForgotPasswordOtp error:', err);
+        return sendError(res, err.message, 'OTP verification failed', 500);
+    }
+}
+
+export async function resetPassword(req, res) {
+	try {
+		const { email, newPassword } = req.body;
+
+		if (!email || !newPassword || !validateEmail(email)) {
+			return sendError(res, 'Invalid input', 'Bad Request', 400);
+		}
+
+		if (!validatePassword(newPassword)) {
+			return sendError(res, 'Weak password', 'Password must be at least 12 characters long and include at least one letter, one number, and one special character.', 400);
+		}
+
+		const user = await prisma.user.findUnique({ where: { email } });
+
+		if (!user) {
+			return sendError(res, 'User not found', 'Not Found', 404);
+		}
+
+		const isSamePassword = await compareHashedToken(newPassword, user.password);
+		if (isSamePassword) {
+			return sendError(res, 'New password cannot be same as old password', 'Bad Request', 400);
+		}
+
+		const hashedPassword = await hashToken(newPassword);
+
+		await prisma.user.update({
+			where: { email },
+			data: {
+				password: hashedPassword,
+			},
+		});
+
+		return sendSuccess(res, null, 'Password reset successfully');
+	} catch (err) {
+		logger.error('resetPassword error:', err);
+		return sendError(res, err.message, 'Password reset failed', 500);
+	}
 }

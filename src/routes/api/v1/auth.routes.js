@@ -5,30 +5,30 @@ import passport from 'passport';
 const router = express.Router();
 
 // POST ROUTES
-router.route('/registerInit').post(AuthController.registerInit);
-router.route('/verifyRegisterOtp').post(AuthController.verifyRegisterOtp);
-router.route('/submitSecurityQuestions').post(AuthController.submitSecurityQuestions);
-router.route('/completeMfa').post(AuthController.completeMfa);
-router
-    .route('/onboardingQuestionnaire')
-    .post(AuthController.submitOnboardingQuestionnaireAndRegister);
-router.route('/loginInit').post(AuthController.loginInit);
-router.route('/verifyLoginOtp').post(AuthController.verifyLoginOtp);
-router.route('/verifyMfaAndLogin').post(AuthController.verifyMfaAndLogin);
-router.route('/forgotPasswordInit').post(AuthController.forgotPasswordInit);
-router.route('/verifyForgotPasswordOtp').post(AuthController.verifyForgotPasswordOtp);
-router.route('/resetPassword').post(AuthController.resetPassword);
+router.route('/register/init').post(AuthController.registerInit);
+router.route('/register/resend-otp').post(AuthController.resendRegisterOtp);
+router.route('/register/verify-otp').post(AuthController.verifyRegisterOtp);
+router.route('/register/security-questions').post(AuthController.submitSecurityQuestions);
+router.route('/register/mfa-complete').post(AuthController.completeMfa);
+router.route('/register/complete').post(AuthController.submitOnboardingQuestionnaireAndRegister);
+
+router.route('/login/init').post(AuthController.loginInit);
+router.route('/login/resend-otp').post(AuthController.resendLoginOtp);
+router.route('/login/verify-otp').post(AuthController.verifyLoginOtp);
+router.route('/login/mfa-verify').post(AuthController.verifyMfaAndLogin);
+
+router.route('/forgot-password/init').post(AuthController.forgotPasswordInit);
+router.route('/forgot-password/resend-otp').post(AuthController.resendForgotPasswordOtp);
+router.route('/forgot-password/verify-otp').post(AuthController.verifyForgotPasswordOtp);
+router.route('/forgot-password/reset').post(AuthController.resetPassword);
 
 // GET ROUTES
-router.route('/getSecurityQuestions').get(AuthController.getSecurityQuestionsForRegisteration);
-router.route('/refreshAccessToken').get(AuthController.refreshAccessToken);
+router.route('/register/security-questions').get(AuthController.getSecurityQuestionsForRegisteration);
+
+router.route('/refresh-token').get(AuthController.refreshAccessToken);
+
 router.route('/google').get(passport.authenticate('google', { scope: ['profile', 'email'] }));
-router
-    .route('/google/callback')
-    .get(
-        passport.authenticate('google', { session: false, failureRedirect: '/' }),
-        AuthController.handleGoogleCallback
-    );
+router.route('/google/callback').get(passport.authenticate('google', { session: false, failureRedirect: '/' }), AuthController.handleGoogleCallback);
 
 // PUT ROUTES
 

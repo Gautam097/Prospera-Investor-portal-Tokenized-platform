@@ -16,6 +16,87 @@ import speakeasy from 'speakeasy';
 import qrcode from 'qrcode';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 
+/**
+ * @swagger
+ * /auth/register/init:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Initiate user registration
+ *     description: >
+ *       Validates user input, checks for existing accounts, hashes the password, stores a pending registration, and sends a registration OTP to the user's email.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *               - email
+ *               - phoneNumber
+ *               - password
+ *               - dob
+ *               - address
+ *               - city
+ *               - state
+ *               - zipCode
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 example: John Doe
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               phoneNumber:
+ *                 type: string
+ *                 example: "9876543210"
+ *               password:
+ *                 type: string
+ *                 format: password
+ *                 example: StrongPass!2024
+ *               dob:
+ *                 type: string
+ *                 format: date
+ *                 example: 1995-08-15
+ *               address:
+ *                 type: string
+ *                 example: 123 Main St
+ *               city:
+ *                 type: string
+ *                 example: Mumbai
+ *               state:
+ *                 type: string
+ *                 example: Maharashtra
+ *               zipCode:
+ *                 type: integer
+ *                 example: 400001
+ *     responses:
+ *       '200':
+ *         description: OTP sent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP sent to your email/phone
+ *       '400':
+ *         description: Bad request (validation error)
+ *       '409':
+ *         description: Conflict (user already exists)
+ *       '500':
+ *         description: Internal server error
+ */
 export async function registerInit(req, res) {
     try {
         const { name, email, phoneNumber, password, dob, address, city, state, zipCode } = req.body;
@@ -89,7 +170,7 @@ export async function registerInit(req, res) {
             },
         });
 
-        const result = await sendOTPByEmail(email, otp, expiresAt);
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
 
         if (!result.success) {
             return sendError(res, 'Failed to send OTP', 'Email Error', 500);
@@ -111,11 +192,203 @@ export async function registerInit(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/register/resend-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Resend registration OTP
+ *     description: |
+ *       Resends a registration OTP to the user's email if a pending registration exists and the request is not throttled. 
+ *       If an OTP was sent recently (within 30 seconds), the request is rejected to avoid spam.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *     responses:
+ *       '200':
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP resent to your email
+ *       '400':
+ *         description: Validation failed or step already completed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: No pending registration found
+ *       '429':
+ *         description: Too many requests (OTP already sent recently)
+ *       '500':
+ *         description: Failed to resend OTP due to server error
+ */
+export async function resendRegisterOtp(req, res) {
+    try {
+        const { email } = req.body;
+
+        if (!email?.trim()) {
+            return sendError(res, 'Missing Email', 'Email is required.', 400);
+        }
+
+        if (!validateEmail(email)) {
+            return sendError(res, 'Invalid email format', 'Bad Request', 400);
+        }
+
+        const pending = await prisma.pendingUserRegistration.findUnique({
+            where: { email },
+        });
+
+        if (!pending) {
+            return sendError(res, 'No pending registration found', 'Unauthorized', 401);
+        }
+
+        if (pending.currentStep !== 'INITIATED') {
+            return sendError(res, 'OTP already verified or step skipped', 'Unauthorized', 400);
+        }
+
+        const existingOtp = await prisma.userOtp.findFirst({
+            where: {
+                email,
+                purpose: 'REGISTER',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        // ⏳ Throttle: Wait 30s before allowing resend
+        if (
+            existingOtp &&
+            new Date(existingOtp.createdAt).getTime() > Date.now() - 30 * 1000
+        ) {
+            return sendError(
+                res,
+                'OTP already sent recently',
+                'Please wait 30 seconds before resending.',
+                429
+            );
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
+
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
+
+        if (!result.success) {
+            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_code_purpose: {
+                    email,
+                    code: existingOtp?.code ?? otp,
+                    purpose: 'REGISTER',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email,
+                code: otp,
+                expiresAt,
+                purpose: 'REGISTER',
+            },
+        });
+
+        return sendSuccess(res, null, 'OTP resent to your email');
+    } catch (err) {
+        logger.error('resendRegisterOtp error:', err);
+        return sendError(res, err.message, 'Failed to resend OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/register/verify-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Verify registration OTP
+ *     description: |
+ *       Verifies the OTP sent to the user's email during the registration process. 
+ *       If valid and not expired, the registration process proceeds to the next step.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - otp
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       '200':
+ *         description: OTP verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP verified. Please set security questions.
+ *       '400':
+ *         description: Bad request (e.g. OTP already verified or missing fields)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Invalid or expired OTP / No pending registration found
+ *       '500':
+ *         description: Internal server error during OTP verification
+ */
 export async function verifyRegisterOtp(req, res) {
     try {
         const { email, otp } = req.body;
 
-        if (!email?.trim() || !otp) {
+        if (!email?.trim() || !otp || typeof otp !== 'string') {
             return sendError(res, 'Missing Fields', 'Email and OTP are required.', 400);
         }
 
@@ -165,6 +438,79 @@ export async function verifyRegisterOtp(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/register/security-questions:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Submit security questions
+ *     description: |
+ *       Submits a list of at least 3 security questions for a pending registration.
+ *       Also generates a TOTP-based MFA secret and returns a QR code for app-based MFA setup.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - questions
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               questions:
+ *                 type: array
+ *                 minItems: 3
+ *                 items:
+ *                   type: object
+ *                   required:
+ *                     - question
+ *                     - answer
+ *                   properties:
+ *                     question:
+ *                       type: string
+ *                       example: What is your pet’s name?
+ *                     answer:
+ *                       type: string
+ *                       example: Fluffy
+ *     responses:
+ *       '200':
+ *         description: Security questions saved and MFA QR code returned
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     qrCode:
+ *                       type: string
+ *                       format: uri
+ *                       example: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...
+ *                 message:
+ *                   type: string
+ *                   example: Security questions saved. Scan MFA QR code
+ *       '400':
+ *         description: Bad request (missing or insufficient questions)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: OTP not verified yet
+ *       '404':
+ *         description: Pending registration not found
+ *       '500':
+ *         description: Internal server error during question submission
+ */
 export async function submitSecurityQuestions(req, res) {
     try {
         const { email, questions } = req.body;
@@ -210,6 +556,64 @@ export async function submitSecurityQuestions(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/register/mfa-complete:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Complete MFA verification for registration
+ *     description: |
+ *       Verifies the TOTP-based MFA token provided by the user.
+ *       The user must have already submitted security questions and scanned the MFA QR code.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - token
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               token:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       '200':
+ *         description: MFA verified and registration step advanced
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: MFA verified. Please complete onboarding questionnaire.
+ *       '400':
+ *         description: MFA not set up
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Unauthorized or invalid token
+ *       '404':
+ *         description: Pending registration not found
+ *       '500':
+ *         description: Internal server error during MFA verification
+ */
 export async function completeMfa(req, res) {
     try {
         const { email, token } = req.body;
@@ -265,6 +669,136 @@ export async function completeMfa(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/register/complete:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Complete user registration with onboarding details
+ *     description: |
+ *       Finalizes the user registration process by submitting onboarding questionnaire details and creating the actual user.
+ *       This step is allowed only after MFA setup is completed.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - employmentStatus
+ *               - annualIncome
+ *               - netWorth
+ *               - expectedInvestedVolume
+ *               - sourceOfFunds
+ *               - riskTolerance
+ *               - proofOfFundBankStatementUrl
+ *               - proofOfFundInvestmentStatementUrl
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               employmentStatus:
+ *                 type: string
+ *                 enum:
+ *                   - BUSINESS_OWNER
+ *                   - SENIOR_EXECUTIVE
+ *                   - PROFESSIONAL
+ *                   - INVESTOR
+ *                   - RETIRED
+ *                   - TRUST_BENEFICIARY
+ *                   - FAMILY_OFFICE_REPRESENTATIVE
+ *                   - OTHER
+ *                 example: INVESTOR
+ *               annualIncome:
+ *                 type: string
+ *                 enum:
+ *                   - BETWEEN_250K_500K
+ *                   - BETWEEN_500K_1M
+ *                   - BETWEEN_1M_5M
+ *                   - ABOVE_5M
+ *                 example: BETWEEN_500K_1M
+ *               netWorth:
+ *                 type: string
+ *                 enum:
+ *                   - BETWEEN_1M_5M
+ *                   - BETWEEN_5M_10M
+ *                   - BETWEEN_10M_25M
+ *                   - ABOVE_25M
+ *                 example: BETWEEN_5M_10M
+ *               expectedInvestedVolume:
+ *                 type: string
+ *                 enum:
+ *                   - BETWEEN_100K_250K
+ *                   - BETWEEN_250K_500K
+ *                   - BETWEEN_500K_1M
+ *                   - ABOVE_1M
+ *                 example: ABOVE_1M
+ *               sourceOfFunds:
+ *                 type: string
+ *                 enum:
+ *                   - BUSINESS_INCOME
+ *                   - SALE_OF_ASSETS
+ *                   - INVESTMENT_RETURNS
+ *                   - REAL_ESTATE_SALE
+ *                   - INHERITANCE
+ *                   - PRIVATE_EQUITY_EXIT
+ *                   - CRYPTO_LIQUIDITY_EVENT
+ *                   - OTHER
+ *                 example: INVESTMENT_RETURNS
+ *               riskTolerance:
+ *                 type: string
+ *                 enum:
+ *                   - LOW
+ *                   - MODERATE
+ *                   - HIGH
+ *                 example: MODERATE
+ *               proofOfFundBankStatementUrl:
+ *                 type: string
+ *                 format: uri
+ *                 example: https://cdn.prospera.global/documents/bank-proof.pdf
+ *               proofOfFundInvestmentStatementUrl:
+ *                 type: string
+ *                 format: uri
+ *                 example: https://cdn.prospera.global/documents/investment-proof.pdf
+ *     responses:
+ *       '200':
+ *         description: User successfully registered with onboarding details
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     userId:
+ *                       type: string
+ *                       format: uuid
+ *                       example: 3f71f4b3-2a0b-4f60-b519-b50b5e312ce9
+ *                     email:
+ *                       type: string
+ *                       format: email
+ *                       example: johndoe@example.com
+ *                 message:
+ *                   type: string
+ *                   example: User registered successfully with onboarding details
+ *       '400':
+ *         description: Validation failed or missing fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Unauthorized or incorrect registration step
+ *       '500':
+ *         description: Server error while creating user
+ */
 export async function submitOnboardingQuestionnaireAndRegister(req, res) {
     try {
         const {
@@ -418,6 +952,63 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/login/init:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Initiate login
+ *     description: |
+ *       Authenticates the user with email and password, and sends a one-time password (OTP) for MFA to their email if credentials are valid.  
+ *       Creates a new login session with emailVerified set to true.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - password
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               password:
+ *                 type: string
+ *                 format: password
+ *                 example: StrongPass!2024
+ *     responses:
+ *       '200':
+ *         description: OTP sent to email after successful email/password validation
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP sent to your email
+ *       '400':
+ *         description: Missing or invalid fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Invalid credentials or inactive account
+ *       '500':
+ *         description: Server error during login
+ */
 export async function loginInit(req, res) {
     try {
         const { email, password } = req.body;
@@ -463,7 +1054,7 @@ export async function loginInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const result = await sendOTPByEmail(email, otp, expiresAt);
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
 
         if (!result.success) {
             return sendError(res, 'Failed to send OTP', 'Email Error', 500);
@@ -485,11 +1076,204 @@ export async function loginInit(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/login/resend-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Resend login OTP
+ *     description: |
+ *       Resends the OTP for login if a valid session exists and an OTP hasn’t been sent recently (within 30 seconds).
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *     responses:
+ *       '200':
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP resent to your email
+ *       '400':
+ *         description: Invalid or missing email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: No valid login session found
+ *       '429':
+ *         description: Too many requests (OTP recently sent)
+ *       '500':
+ *         description: Server error while resending OTP
+ */
+export async function resendLoginOtp(req, res) {
+    try {
+        const { email } = req.body;
+
+        if (!email?.trim()) {
+            return sendError(res, 'Missing Email', 'Email is required.', 400);
+        }
+
+        if (!validateEmail(email)) {
+            return sendError(res, 'Invalid email format', 'Bad Request', 400);
+        }
+
+        const session = await prisma.loginSession.findFirst({
+            where: {
+                email,
+                emailVerified: true,
+                otpVerified: false,
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!session) {
+            return sendError(
+                res,
+                'No valid login session found',
+                'Please initiate login again.',
+                401
+            );
+        }
+
+        const existingOtp = await prisma.userOtp.findFirst({
+            where: {
+                email,
+                purpose: 'LOGIN',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (existingOtp && new Date(existingOtp.createdAt).getTime() > Date.now() - 30 * 1000) {
+            return sendError(
+                res,
+                'OTP already sent recently',
+                'Please wait 30 seconds before resending.',
+                429
+            );
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
+
+        if (!result.success) {
+            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_code_purpose: {
+                    email,
+                    code: existingOtp?.code ?? otp,
+                    purpose: 'LOGIN',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email,
+                code: otp,
+                expiresAt,
+                purpose: 'LOGIN',
+            },
+        });
+
+        return sendSuccess(res, null, 'OTP resent to your email');
+    } catch (err) {
+        logger.error('resendLoginOtp error:', err);
+        return sendError(res, err.message, 'Failed to resend OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/login/verify-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Verify login OTP
+ *     description: |
+ *       Verifies the OTP sent to the user's email during login. This must be done after email and password are successfully verified.  
+ *       If the OTP is valid and not expired, the login session is marked as OTP verified.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - otp
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       '200':
+ *         description: OTP verified successfully, proceed to MFA
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP verified. Proceed to MFA
+ *       '400':
+ *         description: Missing or invalid input
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Invalid or expired OTP / Unauthorized session
+ *       '500':
+ *         description: Server error during OTP verification
+ */
 export async function verifyLoginOtp(req, res) {
     try {
         const { email, otp } = req.body;
 
-        if (!email?.trim() || !otp) {
+        if (!email?.trim() || !otp || typeof otp !== 'string') {
             return sendError(res, 'Missing Fields', 'Email and otp are required to login.', 400);
         }
 
@@ -546,6 +1330,87 @@ export async function verifyLoginOtp(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/login/mfa-verify:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Final login step – Verify MFA
+ *     description: |
+ *       Verifies the MFA TOTP token after email/password and OTP steps are successfully completed.  
+ *       Returns access and refresh tokens upon successful login.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - token
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               token:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       '200':
+ *         description: Login successful, tokens issued
+ *         headers:
+ *           Set-Cookie:
+ *             description: Contains `accessToken` and `refreshToken` as HTTP-only cookies
+ *             schema:
+ *               type: string
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     accessToken:
+ *                       type: string
+ *                       example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+ *                     refreshToken:
+ *                       type: string
+ *                       example: dXNlciByZWZyZXNoIHRva2Vu...
+ *                     user:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           format: uuid
+ *                           example: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
+ *                         email:
+ *                           type: string
+ *                           example: johndoe@example.com
+ *                         name:
+ *                           type: string
+ *                           example: John Doe
+ *                 message:
+ *                   type: string
+ *                   example: Login successful
+ *       '400':
+ *         description: Missing fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Unauthorized or invalid MFA token
+ *       '404':
+ *         description: User not found
+ *       '500':
+ *         description: Internal server error
+ */
 export async function verifyMfaAndLogin(req, res) {
     try {
         const { email, token } = req.body;
@@ -603,7 +1468,7 @@ export async function verifyMfaAndLogin(req, res) {
         const accessToken = generateAccessToken(user.id, user.role);
         const refreshToken = generateRefreshToken(user.id);
         console.log(refreshToken);
-        
+
         const hashedRefreshToken = await hashToken(refreshToken);
         console.log(hashedRefreshToken);
 
@@ -667,6 +1532,50 @@ export async function handleGoogleCallback(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/register/security-questions:
+ *   get:
+ *     tags:
+ *       - auth
+ *     summary: Get random security questions for registration
+ *     description: |
+ *       Returns a random set of 3 security questions from the database to be answered by the user during registration.
+ *     responses:
+ *       '200':
+ *         description: Successfully retrieved 3 security questions
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                         format: uuid
+ *                         example: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
+ *                       question:
+ *                         type: string
+ *                         example: What was the name of your first pet?
+ *                 message:
+ *                   type: string
+ *                   example: Security Questions found successfully
+ *       '404':
+ *         description: No security questions found in the database
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '500':
+ *         description: Internal server error
+ */
 export async function getSecurityQuestionsForRegisteration(req, res) {
     try {
         const questions = await prisma.$queryRaw`
@@ -687,72 +1596,536 @@ export async function getSecurityQuestionsForRegisteration(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/refresh-token:
+ *   get:
+ *     tags:
+ *       - auth
+ *     summary: Refresh access token
+ *     description: |
+ *       Generates a new access and refresh token if the provided refresh token is valid and not expired.  
+ *       The refresh token can be sent either as an HTTP-only cookie or in the `Authorization` header as a Bearer token.
+ *     security:
+ *       - {}
+ *     responses:
+ *       '200':
+ *         description: New access and refresh tokens generated
+ *         headers:
+ *           Set-Cookie:
+ *             description: HTTP-only cookies for accessToken and refreshToken
+ *             schema:
+ *               type: string
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     accessToken:
+ *                       type: string
+ *                       example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+ *                     refreshToken:
+ *                       type: string
+ *                       example: new-refresh-token-value
+ *                 message:
+ *                   type: string
+ *                   example: Token refreshed
+ *       '401':
+ *         description: Refresh token missing, invalid, expired, or mismatched
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '500':
+ *         description: Server error during token refresh
+ */
 export async function refreshAccessToken(req, res) {
     try {
-		let refreshToken = req.cookies?.refreshToken;
+        let refreshToken = req.cookies?.refreshToken;
 
-		if (!refreshToken && req.headers.authorization) {
-			const authHeader = req.headers.authorization;
-			if (authHeader.startsWith('Bearer ')) {
-				refreshToken = authHeader.split(' ')[1];
-			}
-		}
-        
-		if (!refreshToken) {
-			return sendError(res, 'No refresh token provided', 'Unauthorized', 401);
-		}
+        if (!refreshToken && req.headers.authorization) {
+            const authHeader = req.headers.authorization;
+            if (authHeader.startsWith('Bearer ')) {
+                refreshToken = authHeader.split(' ')[1];
+            }
+        }
 
-		const decoded = verifyRefreshToken(refreshToken);
-		if (!decoded) {
-			return sendError(res, 'Invalid or expired refresh token', 'Unauthorized', 401);
-		}
-        
-		const userId = decoded.userId;
+        if (!refreshToken) {
+            return sendError(res, 'No refresh token provided', 'Unauthorized', 401);
+        }
 
-		const user = await prisma.user.findUnique({
-			where: { id: userId },
-		});
+        const decoded = verifyRefreshToken(refreshToken);
+        if (!decoded) {
+            return sendError(res, 'Invalid or expired refresh token', 'Unauthorized', 401);
+        }
 
-		if (!user || !user.refreshToken) {
-			return sendError(res, 'User not found or not logged in', 'Unauthorized', 401);
-		}
+        const userId = decoded.userId;
 
-		const isValidToken = await bcrypt.compare(refreshToken, user.refreshToken);
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user || !user.refreshToken) {
+            return sendError(res, 'User not found or not logged in', 'Unauthorized', 401);
+        }
+
+        const isValidToken = await bcrypt.compare(refreshToken, user.refreshToken);
         if (!isValidToken) {
             return sendError(res, 'Refresh token mismatch', 'Unauthorized', 401);
         }
 
 
-		if (user.refreshTokenExp && new Date() > new Date(user.refreshTokenExp).getTime()) {
-			return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
-		}
+        if (user.refreshTokenExp && new Date() > new Date(user.refreshTokenExp).getTime()) {
+            return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
+        }
 
-		const newAccessToken = generateAccessToken(user.id, user.role);
-		const newRefreshToken = generateRefreshToken(user.id);
-		const newHashedRefreshToken = await hashToken(newRefreshToken);
+        const newAccessToken = generateAccessToken(user.id, user.role);
+        const newRefreshToken = generateRefreshToken(user.id);
+        const newHashedRefreshToken = await hashToken(newRefreshToken);
 
-		await prisma.user.update({
-			where: { id: user.id },
-			data: {
-				refreshToken: newHashedRefreshToken,
-				refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-			},
-		});
+        await prisma.user.update({
+            where: { id: user.id },
+            data: {
+                refreshToken: newHashedRefreshToken,
+                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+            },
+        });
 
-		setCookie(res, 'refreshToken', newRefreshToken, {
-			maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-		});
+        setCookie(res, 'refreshToken', newRefreshToken, {
+            maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+        });
 
-		setCookie(res, 'accessToken', newAccessToken, {
-			maxAge: 15 * 60 * 1000, // 15 minutes
-		});
+        setCookie(res, 'accessToken', newAccessToken, {
+            maxAge: 15 * 60 * 1000, // 15 minutes
+        });
 
-		return sendSuccess(res, {
-			accessToken: newAccessToken,
-			refreshToken: newRefreshToken,
-		}, 'Token refreshed', 200);
+        return sendSuccess(res, {
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+        }, 'Token refreshed', 200);
     } catch (error) {
         logger.error('getSecurityQuestionsForRegisteration Error:', error);
         return sendError(res, err.message, 'Internal Server Error', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/forgot-password/init:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Initiate forgot password flow
+ *     description: |
+ *       Sends an OTP to the user's email address to begin the password reset process.  
+ *       The OTP is valid for 5 minutes.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *     responses:
+ *       '200':
+ *         description: OTP sent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP sent to your email
+ *       '400':
+ *         description: Invalid or missing email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '404':
+ *         description: User not found with the given email
+ *       '500':
+ *         description: Server error during forgot password initiation
+ */
+export async function forgotPasswordInit(req, res) {
+    try {
+        const { email } = req.body;
+
+        if (!email || !validateEmail(email)) {
+            return sendError(res, 'Invalid email', 'Bad Request', 400);
+        }
+
+        const user = await prisma.user.findUnique({ where: { email } });
+        if (!user) {
+            return sendError(res, 'No user found with this email', 'Not Found', 404);
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
+
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
+
+        if (!result.success) {
+            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        }
+
+        await prisma.userOtp.create({
+            data: {
+                email,
+                code: otp,
+                purpose: 'PASSWORD_RESET',
+                expiresAt,
+            },
+        });
+
+        return sendSuccess(res, null, 'OTP sent to your email');
+    } catch (err) {
+        logger.error('forgotPasswordInit error:', err);
+        return sendError(res, err.message, 'Failed to initiate forgot password flow', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/forgot-password/resend-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Resend forgot password OTP
+ *     description: |
+ *       Resends an OTP to the user's email to initiate the password reset process.  
+ *       Prevents abuse by blocking requests made within 30 seconds of a previous OTP.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP resent to your email
+ *       400:
+ *         description: Invalid email format
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: User not found with given email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       429:
+ *         description: Too many requests — OTP sent too recently
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal server error while resending OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+export async function resendForgotPasswordOtp(req, res) {
+    try {
+        const { email } = req.body;
+
+        if (!email || !validateEmail(email)) {
+            return sendError(res, 'Invalid email format', 'Bad Request', 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { email },
+        });
+
+        if (!user) {
+            return sendError(res, 'No user found with this email', 'Not Found', 404);
+        }
+
+        const existingOtp = await prisma.userOtp.findFirst({
+            where: {
+                email,
+                purpose: 'PASSWORD_RESET',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (
+            existingOtp &&
+            new Date(existingOtp.createdAt).getTime() > Date.now() - 30 * 1000
+        ) {
+            return sendError(
+                res,
+                'OTP already sent recently',
+                'Please wait 30 seconds before requesting again.',
+                429
+            );
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
+
+        const result = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
+        if (!result.success) {
+            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_code_purpose: {
+                    email,
+                    code: existingOtp?.code ?? otp,
+                    purpose: 'PASSWORD_RESET',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email,
+                code: otp,
+                expiresAt,
+                purpose: 'PASSWORD_RESET',
+            },
+        });
+
+        return sendSuccess(res, null, 'OTP resent to your email');
+    } catch (err) {
+        logger.error('resendForgotPasswordOtp error:', err);
+        return sendError(res, err.message, 'Failed to resend OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/forgot-password/verify-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Verify OTP for forgot password
+ *     description: |
+ *       Verifies the OTP sent during the forgot password process.  
+ *       If valid and not expired, allows the user to proceed to reset their password.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - otp
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       '200':
+ *         description: OTP verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP verified. You can now reset your password
+ *       '400':
+ *         description: Invalid or missing fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Invalid or expired OTP
+ *       '500':
+ *         description: Server error during OTP verification
+ */
+export async function verifyForgotPasswordOtp(req, res) {
+    try {
+        const { email, otp } = req.body;
+
+        if (!email || !otp || typeof otp !== 'string' || !validateEmail(email)) {
+            return sendError(res, 'Invalid input', 'Bad Request', 400);
+        }
+
+        const record = await prisma.userOtp.findUnique({
+            where: {
+                email_code_purpose: {
+                    email,
+                    code: otp,
+                    purpose: 'PASSWORD_RESET',
+                },
+            },
+        });
+
+        if (!record) {
+            return sendError(res, 'Reset Password Request not found.', 'Unauthorized', 401);
+        }
+
+        if (new Date(record.expiresAt) < new Date()) {
+            await prisma.userOtp.delete({ where: { id: record.id } });
+            return sendError(res, 'OTP expired', 'Unauthorized', 401);
+        }
+
+        await prisma.userOtp.delete({ where: { id: record.id } });
+
+        return sendSuccess(res, null, 'OTP verified. You can now reset your password');
+    } catch (err) {
+        logger.error('verifyForgotPasswordOtp error:', err);
+        return sendError(res, err.message, 'OTP verification failed', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/forgot-password/reset:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Reset password
+ *     description: |
+ *       Resets the user's password after successful OTP verification during the forgot password flow.  
+ *       Password must meet complexity requirements and be different from the old password.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - newPassword
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: johndoe@example.com
+ *               newPassword:
+ *                 type: string
+ *                 example: MyN3wSecureP@ssw0rd
+ *     responses:
+ *       '200':
+ *         description: Password reset successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: Password reset successfully
+ *       '400':
+ *         description: Invalid input or weak password
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '404':
+ *         description: User not found
+ *       '500':
+ *         description: Server error during password reset
+ */
+export async function resetPassword(req, res) {
+    try {
+        const { email, newPassword } = req.body;
+
+        if (!email || !newPassword || !validateEmail(email)) {
+            return sendError(res, 'Invalid input', 'Bad Request', 400);
+        }
+
+        if (!validatePassword(newPassword)) {
+            return sendError(res, 'Weak password', 'Password must be at least 12 characters long and include at least one letter, one number, and one special character.', 400);
+        }
+
+        const user = await prisma.user.findUnique({ where: { email } });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Not Found', 404);
+        }
+
+        const isSamePassword = await compareHashedToken(newPassword, user.password);
+        if (isSamePassword) {
+            return sendError(res, 'New password cannot be same as old password', 'Bad Request', 400);
+        }
+
+        const hashedPassword = await hashToken(newPassword);
+
+        await prisma.user.update({
+            where: { email },
+            data: {
+                password: hashedPassword,
+            },
+        });
+
+        return sendSuccess(res, null, 'Password reset successfully');
+    } catch (err) {
+        logger.error('resetPassword error:', err);
+        return sendError(res, err.message, 'Password reset failed', 500);
     }
 }

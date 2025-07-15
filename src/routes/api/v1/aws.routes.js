@@ -5,7 +5,7 @@ const router = express.Router();
 import * as AwsController from '../../../controllers/aws/aws.controller.js';
 
 // POST ROUTES
-router.route('/upload-onboarding-questionnaire-documents').post(AwsController.uploadOnboardingQuestionnaireDocuments);
+router.route('/onboarding-questionnaire').post(AwsController.uploadOnboardingQuestionnaireDocuments);
 
 // GET ROUTES
 

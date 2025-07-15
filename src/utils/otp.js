@@ -1,6 +1,5 @@
 import { sendEmail } from '../services/email/index.js';
-import { createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
-import { sendError, sendSuccess } from './sendResponse.js';
+import { createForgotPasswordOtpTemplate, createLoginOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
 
 export function generateOTP(length = 6) {
     return Math.floor(100000 + Math.random() * 900000)
@@ -8,11 +7,24 @@ export function generateOTP(length = 6) {
         .slice(0, length);
 }
 
-export async function sendOTPByEmail(email, otp, expiresAt) {
+export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER') {
     try {
-        console.log(`Sending OTP ${otp} to ${email}`);
+        console.log(`Sending OTP ${otp} to ${email} for ${purpose}`);
 
-        const template = await createRegistrationEmailOtpTemplate(otp, expiresAt);
+        let template;
+
+        switch (purpose) {
+            case 'LOGIN':
+                template = await createLoginOtpTemplate(otp, expiresAt);
+                break;
+            case 'PASSWORD_RESET':
+                template = await createForgotPasswordOtpTemplate(otp, expiresAt);
+                break;
+            case 'REGISTER':
+            default:
+                template = await createRegistrationEmailOtpTemplate(otp, expiresAt);
+                break;
+        }
 
         const result = await sendEmail({
             to: email,
@@ -20,8 +32,6 @@ export async function sendOTPByEmail(email, otp, expiresAt) {
             textBody: template.textBody,
             htmlBody: template.htmlBody,
         });
-
-        console.log('Email send result:', result);
 
         return {
             success: result.success,

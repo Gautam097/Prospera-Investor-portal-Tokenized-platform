@@ -13,6 +13,7 @@ import routes from './routes/index.js';
 import corsOptions from './middleware/cors.config.js';
 import * as ServerStatus from './utils/serverInfo.js';
 import { sendSuccess } from './utils/sendResponse.js';
+import { swaggerSpec, swaggerUi } from './config/swagger.js';
 
 // Load environment variables
 dotenv.config();
@@ -66,6 +67,7 @@ app.get('/health', ServerStatus.getServerLoadInfo, (req, res) => {
 
 // Routes
 app.use('/api', routes);
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // 404 handler
 app.use('*', (req, res) => {

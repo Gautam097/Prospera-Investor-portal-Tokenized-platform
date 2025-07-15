@@ -18,6 +18,7 @@
         "db:seed": "prisma db seed",
         "db:studio": "prisma studio",
         "db:reset": "prisma migrate reset",
+        "swagger:generate": "node scripts/swagger/generate-swagger.js",
         "build": "node scripts/build.js"
     },
     "dependencies": {
@@ -49,7 +50,7 @@
         "redis": "^4.6.10",
         "speakeasy": "^2.0.0",
         "swagger-jsdoc": "^6.2.8",
-        "swagger-ui-express": "^5.0.0",
+        "swagger-ui-express": "^5.0.1",
         "winston": "^3.11.0"
     },
     "devDependencies": {

@@ -9,7 +9,7 @@ const router = express.Router();
 // Use routes
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
-router.use('/security-question', securityQuestionsRoutes);
-router.use('/aws', awsRoutes);
+router.use('/security-questions', securityQuestionsRoutes);
+router.use('/uploads', awsRoutes);
 
 export default router;

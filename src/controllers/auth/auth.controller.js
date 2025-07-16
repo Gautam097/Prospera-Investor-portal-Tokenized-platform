@@ -15,6 +15,7 @@ import { validateEmail, validatePassword } from '../../validators/index.js';
 import speakeasy from 'speakeasy';
 import qrcode from 'qrcode';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
+import { generate, getApplicantInfo } from '../../services/sumsub/index.js';
 
 /**
  * @swagger
@@ -949,6 +950,122 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
     } catch (error) {
         logger.error('completeRegistration error:', err);
         return sendError(res, err.message, 'Final registration step failed', 500);
+    }
+}
+
+export async function startKycRedirect(req, res) {
+    try {
+        const { userId } = req.body;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { profile: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        if (user.verficationStatus === 'KYC_AND_KYB_VERIFIED') {
+            return sendError(res, 'Already verified or pending verification', 'Bad Request', 400);
+        }
+
+        const url = await generate(userId);
+
+        await prisma.user.update({
+            where: { id: userId },
+            data: {
+                verficationStatus: 'PENDING',
+                profile: {
+                    update: {
+                        kycStartedAt: new Date(),
+                    },
+                }
+            },
+        });
+        if (user.verficationStatus === 'UNVERIFIED') {
+        }
+
+        return sendSuccess(res, url, 'Redirect to KYC portal');
+    } catch (error) {
+        logger.error('completeRegistration error:', error);
+        return sendError(res, error.message, 'Final registration step failed', 500);
+    }
+}
+
+export async function handleSumsubWebhook(req, res) {
+    try {
+        const event = req.body;
+        console.log("webhook triggered", event);
+
+        const {
+            externalUserId,
+            reviewStatus,
+            reviewResult,
+            applicantType, // instead of "type"
+        } = event;
+
+        const reviewAnswer = reviewResult?.reviewAnswer;
+
+        if (!externalUserId || !reviewStatus || !reviewAnswer) {
+            return sendError(res, 'Missing fields from Sumsub webhook', 'Bad Request', 400);
+        }
+
+        if (reviewStatus !== 'completed') {
+            return sendSuccess(res, null, 'No action needed (not completed)');
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: externalUserId },
+            include: { profile: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found for externalUserId', 'Not Found', 404);
+        }
+
+        const currentStatus = user.verficationStatus;
+        let newStatus = null;
+
+        if (reviewAnswer === 'GREEN') {
+            if (applicantType === 'individual') {
+                newStatus = currentStatus === 'KYB_VERIFIED'
+                    ? 'KYC_AND_KYB_VERIFIED'
+                    : 'KYC_VERIFIED';
+            } else if (applicantType === 'company') {
+                newStatus = currentStatus === 'KYC_VERIFIED'
+                    ? 'KYC_AND_KYB_VERIFIED'
+                    : 'KYB_VERIFIED';
+            }
+        } else {
+            logger.warn(`Sumsub reviewAnswer=${reviewAnswer} for userId=${externalUserId}`);
+        }
+
+        if (newStatus) {
+            await prisma.user.update({
+                where: { id: externalUserId },
+                data: {
+                    verficationStatus: newStatus,
+                },
+            });
+        }
+
+        return sendSuccess(res, null, 'Webhook handled');
+    } catch (error) {
+        logger.error('handleSumsubWebhook error:', error);
+        return sendError(res, error.message, 'Webhook handling failed', 500);
+    }
+}
+
+export async function getApplicantInfom(req,res) {
+    try {
+        const { applicantId } = req.params;
+        const user = await getApplicantInfo(applicantId);
+        console.log(user);
+        
+        return sendSuccess(res, user, 'Applicant info retrieved');
+    } catch (error) {
+        
     }
 }
 

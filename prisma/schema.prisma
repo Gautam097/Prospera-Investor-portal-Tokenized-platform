@@ -24,6 +24,7 @@ model User {
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
 
+  verficationStatus      UserVerificationStatus @default(UNVERIFIED)
   profile                UserProfile?
   onboardingQuestionnaire OnboardingQuestionnaire?
 
@@ -35,6 +36,14 @@ enum Role {
   USER
   ADMIN
   MODERATOR
+}
+
+enum UserVerificationStatus {
+  UNVERIFIED
+  PENDING
+  KYC_VERIFIED
+  KYB_VERIFIED
+  KYC_AND_KYB_VERIFIED
 }
 
 model UserSecurityQuestion {
@@ -51,17 +60,19 @@ model UserSecurityQuestion {
 
 
 model UserProfile {
-  id         String   @id @default(cuid())
-  userId     String   @unique
-  name       String?
-  phoneNumber String?
-  dob        DateTime?
-  address    String?
-  city       String?
-  state      String?
-  zipCode    Int?
+  id                     String   @id @default(cuid())
+  userId                 String   @unique
+  name                   String?
+  phoneNumber            String?
+  dob                    DateTime?
+  address                String?
+  city                   String?
+  state                  String?
+  zipCode                Int?
+  sumsubApplicantId      String?
+  kycStartedAt           DateTime?
 
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
 }

@@ -106,7 +106,7 @@ async function checkUserStatus(userId) {
     }
 }
 
-export async function generate(userId) {
+export async function generateKycUrl(userId) {
     const externalUserId = userId;
     const levelName = 'prospera-investor-liveness-id-and-email';
 

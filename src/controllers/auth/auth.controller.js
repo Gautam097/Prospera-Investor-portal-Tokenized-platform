@@ -15,7 +15,7 @@ import { validateEmail, validatePassword } from '../../validators/index.js';
 import speakeasy from 'speakeasy';
 import qrcode from 'qrcode';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
-import { generate, getApplicantInfo } from '../../services/sumsub/index.js';
+import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
 
 /**
  * @swagger
@@ -25,7 +25,8 @@ import { generate, getApplicantInfo } from '../../services/sumsub/index.js';
  *       - auth
  *     summary: Initiate user registration
  *     description: >
- *       Validates user input, checks for existing accounts, hashes the password, stores a pending registration, and sends a registration OTP to the user's email.
+ *       Validates user input, checks for existing accounts, hashes the password, stores a pending registration,
+ *       and sends a registration OTP to the user's email.
  *     requestBody:
  *       required: true
  *       content:
@@ -42,6 +43,8 @@ import { generate, getApplicantInfo } from '../../services/sumsub/index.js';
  *               - city
  *               - state
  *               - zipCode
+ *               - userType
+ *               - investorType
  *             properties:
  *               name:
  *                 type: string
@@ -73,6 +76,18 @@ import { generate, getApplicantInfo } from '../../services/sumsub/index.js';
  *               zipCode:
  *                 type: integer
  *                 example: 400001
+ *               userType:
+ *                 type: string
+ *                 enum:
+ *                   - INDIVIDUAL
+ *                   - BUSINESS
+ *                 example: INDIVIDUAL
+ *               investorType:
+ *                 type: string
+ *                 enum:
+ *                   - RETAIL_INVESTOR
+ *                   - ACCELERATE_INVESTOR
+ *                 example: RETAIL_INVESTOR
  *     responses:
  *       '200':
  *         description: OTP sent successfully
@@ -93,14 +108,47 @@ import { generate, getApplicantInfo } from '../../services/sumsub/index.js';
  *                   example: OTP sent to your email/phone
  *       '400':
  *         description: Bad request (validation error)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Validation error
  *       '409':
  *         description: Conflict (user already exists)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User already exists
  *       '500':
  *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
  */
 export async function registerInit(req, res) {
     try {
-        const { name, email, phoneNumber, password, dob, address, city, state, zipCode } = req.body;
+        const { name, email, phoneNumber, password, dob, address, city, state, zipCode, userType, investorType } = req.body;
 
         if (
             !name ||
@@ -111,7 +159,9 @@ export async function registerInit(req, res) {
             !address ||
             !city ||
             !state ||
-            !zipCode
+            !zipCode ||
+            !userType ||
+            !investorType
         ) {
             return sendError(res, 'Missing required fields', 'Bad Request', 400);
         }
@@ -154,6 +204,8 @@ export async function registerInit(req, res) {
                 city,
                 state,
                 zipCode: zipCode ? Number(zipCode) : null,
+                userType,
+                investorType,
                 securityQuestions: null,
                 mfaSecret: null,
                 currentStep: 'INITIATED',
@@ -168,6 +220,8 @@ export async function registerInit(req, res) {
                 city,
                 state,
                 zipCode: zipCode ? Number(zipCode) : null,
+                userType,
+                investorType,
             },
         });
 
@@ -908,6 +962,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 password: pending.password,
                 role: 'USER',
                 mfaSecret: pending.mfaSecret,
+                userType: pending.userType,
+                investorType: pending.investorType,
                 profile: {
                     create: {
                         name: pending.name,
@@ -966,27 +1022,44 @@ export async function startKycRedirect(req, res) {
             return sendError(res, 'User not found', 'Unauthorized', 401);
         }
 
-        if (user.verficationStatus === 'KYC_AND_KYB_VERIFIED') {
-            return sendError(res, 'Already verified or pending verification', 'Bad Request', 400);
+        if (
+            user.verficationStatus === 'KYC_VERIFIED' ||
+            user.verficationStatus === 'KYB_VERIFIED' ||
+            user.verficationStatus === 'KYC_AND_KYB_VERIFIED'
+        ) {
+            return sendError(res, 'Already verified', 'Bad Request', 400);
         }
 
-        const url = await generate(userId);
+        let verificationType = '';
+        let redirectUrl = '';
 
-        await prisma.user.update({
-            where: { id: userId },
-            data: {
-                verficationStatus: 'PENDING',
-                profile: {
-                    update: {
-                        kycStartedAt: new Date(),
-                    },
-                }
-            },
-        });
+        if (user.userType === 'INDIVIDUAL') {
+            verificationType = 'KYC';
+            redirectUrl = await generateKycUrl(userId); // you need to implement this
+        } else if (user.userType === 'BUSINESS') {
+            verificationType = 'KYB';
+            // redirectUrl = await generateKybUrl(userId); // you need to implement this
+            redirectUrl = 'kyb url'; // you need to implement this
+        } else {
+            return sendError(res, 'Invalid user type', 'Bad Request', 400);
+        }
+
+        // If user is UNVERIFIED, update to PENDING and log start time
         if (user.verficationStatus === 'UNVERIFIED') {
+            await prisma.user.update({
+                where: { id: userId },
+                data: {
+                    verficationStatus: 'PENDING',
+                    profile: {
+                        update: {
+                            kycStartedAt: new Date(),
+                        },
+                    },
+                },
+            });
         }
 
-        return sendSuccess(res, url, 'Redirect to KYC portal');
+        return sendSuccess(res, redirectUrl, `Redirect to ${verificationType} portal`);
     } catch (error) {
         logger.error('completeRegistration error:', error);
         return sendError(res, error.message, 'Final registration step failed', 500);
@@ -1057,15 +1130,15 @@ export async function handleSumsubWebhook(req, res) {
     }
 }
 
-export async function getApplicantInfom(req,res) {
+export async function getApplicantInfom(req, res) {
     try {
         const { applicantId } = req.params;
         const user = await getApplicantInfo(applicantId);
         console.log(user);
-        
+
         return sendSuccess(res, user, 'Applicant info retrieved');
     } catch (error) {
-        
+
     }
 }
 

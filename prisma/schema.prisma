@@ -14,6 +14,8 @@ model User {
   id                     String                 @id @default(cuid())
   email                  String                 @unique
   password               String
+  name                   String?
+  phoneNumber            String?
   isActive               Boolean                @default(true)
   role                   Role                   @default(USER)
   refreshToken           String?
@@ -24,6 +26,9 @@ model User {
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
 
+  userType               UserType  @default(INDIVIDUAL)
+  investorType           InvestorType  @default(RETAIL_INVESTOR)
+  verficationStatus      UserVerificationStatus @default(UNVERIFIED)
   profile                UserProfile?
   onboardingQuestionnaire OnboardingQuestionnaire?
 
@@ -35,6 +40,24 @@ enum Role {
   USER
   ADMIN
   MODERATOR
+}
+
+enum UserVerificationStatus {
+  UNVERIFIED
+  PENDING
+  KYC_VERIFIED
+  KYB_VERIFIED
+  KYC_AND_KYB_VERIFIED
+}
+
+enum UserType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum InvestorType {
+  RETAIL_INVESTOR
+  ACCELERATE_INVESTOR
 }
 
 model UserSecurityQuestion {
@@ -51,17 +74,17 @@ model UserSecurityQuestion {
 
 
 model UserProfile {
-  id         String   @id @default(cuid())
-  userId     String   @unique
-  name       String?
-  phoneNumber String?
-  dob        DateTime?
-  address    String?
-  city       String?
-  state      String?
-  zipCode    Int?
+  id                     String   @id @default(cuid())
+  userId                 String   @unique
+  dob                    DateTime?
+  address                String?
+  city                   String?
+  state                  String?
+  zipCode                Int?
+  sumsubApplicantId      String?
+  kycStartedAt           DateTime?
 
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
 }
@@ -80,6 +103,9 @@ model PendingUserRegistration {
 
   securityQuestions         Json?
   mfaSecret                 String?
+
+  userType                  UserType  @default(INDIVIDUAL)
+  investorType              InvestorType  @default(RETAIL_INVESTOR)
 
   currentStep               RegistrationStep @default(INITIATED)
   createdAt                 DateTime @default(now())
@@ -102,8 +128,8 @@ model UserOtp {
   expiresAt    DateTime
   createdAt    DateTime @default(now())
 
-  @@unique([email, code, purpose])
-  @@index([email, purpose])
+  @@unique([email, phoneNumber, purpose], name: "email_phone_purpose_unique")
+  @@index([email, phoneNumber, purpose])
 }
 
 enum OtpPurpose {

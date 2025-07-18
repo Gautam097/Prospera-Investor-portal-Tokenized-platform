@@ -12,6 +12,10 @@ router.route('/register/security-questions').post(AuthController.submitSecurityQ
 router.route('/register/mfa-complete').post(AuthController.completeMfa);
 router.route('/register/complete').post(AuthController.submitOnboardingQuestionnaireAndRegister);
 
+router.route('/kyc/start').post(AuthController.startKycRedirect);
+router.route('/kyc/callback').post(AuthController.handleSumsubWebhook);
+router.route('/kyc/:applicantId').post(AuthController.getApplicantInfom);
+
 router.route('/login/init').post(AuthController.loginInit);
 router.route('/login/resend-otp').post(AuthController.resendLoginOtp);
 router.route('/login/verify-otp').post(AuthController.verifyLoginOtp);

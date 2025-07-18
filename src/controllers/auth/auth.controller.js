@@ -14,7 +14,10 @@ import { getRedirectUrl } from '../../utils/redirect.utils.js';
 import { validateEmail, validatePassword } from '../../validators/index.js';
 import speakeasy from 'speakeasy';
 import qrcode from 'qrcode';
-import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
+import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
+import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
+import pkg from 'phone';
+const phone = pkg.default;
 
 /**
  * @swagger
@@ -24,7 +27,8 @@ import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
  *       - auth
  *     summary: Initiate user registration
  *     description: >
- *       Validates user input, checks for existing accounts, hashes the password, stores a pending registration, and sends a registration OTP to the user's email.
+ *       Validates user input, checks for existing accounts, hashes the password, stores a pending registration,
+ *       and sends a registration OTP to the user's email.
  *     requestBody:
  *       required: true
  *       content:
@@ -41,6 +45,8 @@ import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
  *               - city
  *               - state
  *               - zipCode
+ *               - userType
+ *               - investorType
  *             properties:
  *               name:
  *                 type: string
@@ -72,6 +78,18 @@ import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
  *               zipCode:
  *                 type: integer
  *                 example: 400001
+ *               userType:
+ *                 type: string
+ *                 enum:
+ *                   - INDIVIDUAL
+ *                   - BUSINESS
+ *                 example: INDIVIDUAL
+ *               investorType:
+ *                 type: string
+ *                 enum:
+ *                   - RETAIL_INVESTOR
+ *                   - ACCELERATE_INVESTOR
+ *                 example: RETAIL_INVESTOR
  *     responses:
  *       '200':
  *         description: OTP sent successfully
@@ -92,14 +110,47 @@ import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
  *                   example: OTP sent to your email/phone
  *       '400':
  *         description: Bad request (validation error)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Validation error
  *       '409':
  *         description: Conflict (user already exists)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User already exists
  *       '500':
  *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
  */
 export async function registerInit(req, res) {
     try {
-        const { name, email, phoneNumber, password, dob, address, city, state, zipCode } = req.body;
+        const { name, email, phoneNumber, password, dob, address, city, state, zipCode, userType, investorType } = req.body;
 
         if (
             !name ||
@@ -110,7 +161,9 @@ export async function registerInit(req, res) {
             !address ||
             !city ||
             !state ||
-            !zipCode
+            !zipCode ||
+            !userType ||
+            !investorType
         ) {
             return sendError(res, 'Missing required fields', 'Bad Request', 400);
         }
@@ -133,8 +186,8 @@ export async function registerInit(req, res) {
             );
         }
 
-        const phoneRegex = /^[0-9]{10,15}$/;
-        if (!phoneRegex.test(phoneNumber)) {
+        const phoneResult = phone(phoneNumber);
+        if (!phoneResult.isValid) {
             return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
         }
 
@@ -153,6 +206,8 @@ export async function registerInit(req, res) {
                 city,
                 state,
                 zipCode: zipCode ? Number(zipCode) : null,
+                userType,
+                investorType,
                 securityQuestions: null,
                 mfaSecret: null,
                 currentStep: 'INITIATED',
@@ -167,21 +222,37 @@ export async function registerInit(req, res) {
                 city,
                 state,
                 zipCode: zipCode ? Number(zipCode) : null,
+                userType,
+                investorType,
             },
         });
 
-        const result = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
+        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'REGISTER');
 
-        if (!result.success) {
-            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        if (!resultEmail.success && !resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
         }
 
-        await prisma.userOtp.create({
-            data: {
-                email,
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email,
+                    phoneNumber,
+                    purpose: 'REGISTER',
+                },
+            },
+            update: {
                 code: otp,
-                purpose: 'REGISTER',
                 expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email,
+                phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'REGISTER',
             },
         });
 
@@ -248,7 +319,7 @@ export async function registerInit(req, res) {
  */
 export async function resendRegisterOtp(req, res) {
     try {
-        const { email } = req.body;
+        const { email, phoneNumber } = req.body;
 
         if (!email?.trim()) {
             return sendError(res, 'Missing Email', 'Email is required.', 400);
@@ -258,8 +329,13 @@ export async function resendRegisterOtp(req, res) {
             return sendError(res, 'Invalid email format', 'Bad Request', 400);
         }
 
+        const phoneResult = phone(phoneNumber);
+        if (!phoneResult.isValid) {
+            return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
+        }
+
         const pending = await prisma.pendingUserRegistration.findUnique({
-            where: { email },
+            where: { email, phoneNumber },
         });
 
         if (!pending) {
@@ -273,6 +349,7 @@ export async function resendRegisterOtp(req, res) {
         const existingOtp = await prisma.userOtp.findFirst({
             where: {
                 email,
+                phoneNumber,
                 purpose: 'REGISTER',
             },
             orderBy: { createdAt: 'desc' },
@@ -294,17 +371,18 @@ export async function resendRegisterOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
 
-        const result = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
+        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'REGISTER');
 
-        if (!result.success) {
-            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        if (!resultEmail.success && !resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
         }
 
         await prisma.userOtp.upsert({
             where: {
-                email_code_purpose: {
+                email_phone_purpose_unique: {
                     email,
-                    code: existingOtp?.code ?? otp,
+                    phoneNumber,
                     purpose: 'REGISTER',
                 },
             },
@@ -315,6 +393,7 @@ export async function resendRegisterOtp(req, res) {
             },
             create: {
                 email,
+                phoneNumber,
                 code: otp,
                 expiresAt,
                 purpose: 'REGISTER',
@@ -411,6 +490,7 @@ export async function verifyRegisterOtp(req, res) {
         const otpRecord = await prisma.userOtp.findFirst({
             where: {
                 email,
+                phoneNumber: pending.phoneNumber,
                 code: otp,
                 purpose: 'REGISTER',
                 expiresAt: { gt: new Date() },
@@ -906,11 +986,13 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 email: pending.email,
                 password: pending.password,
                 role: 'USER',
+                name: pending.name,
+                phoneNumber: pending.phoneNumber,
                 mfaSecret: pending.mfaSecret,
+                userType: pending.userType,
+                investorType: pending.investorType,
                 profile: {
                     create: {
-                        name: pending.name,
-                        phoneNumber: pending.phoneNumber,
                         dob: pending.dob,
                         address: pending.address,
                         city: pending.city,
@@ -949,6 +1031,143 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
     } catch (error) {
         logger.error('completeRegistration error:', err);
         return sendError(res, err.message, 'Final registration step failed', 500);
+    }
+}
+
+export async function startKycRedirect(req, res) {
+    try {
+        const { userId } = req.body;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { profile: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        if (
+            user.verficationStatus === 'KYC_VERIFIED' ||
+            user.verficationStatus === 'KYB_VERIFIED' ||
+            user.verficationStatus === 'KYC_AND_KYB_VERIFIED'
+        ) {
+            return sendError(res, 'Already verified', 'Bad Request', 400);
+        }
+
+        if (user.investorType !== 'ACCELERATE_INVESTOR') {
+            return sendError(res, 'Access denied', 'Only Accelerate Investors can proceed with KYC/KYB', 403);
+        }
+
+        let verificationType = '';
+        let redirectUrl = '';
+
+        if (user.userType === 'INDIVIDUAL') {
+            verificationType = 'KYC';
+            redirectUrl = await generateKycUrl(userId); // you need to implement this
+        } else if (user.userType === 'BUSINESS') {
+            verificationType = 'KYB';
+            // redirectUrl = await generateKybUrl(userId); // you need to implement this
+            redirectUrl = 'kyb url'; // you need to implement this
+        } else {
+            return sendError(res, 'Invalid user type', 'Bad Request', 400);
+        }
+
+        // If user is UNVERIFIED, update to PENDING and log start time
+        if (user.verficationStatus === 'UNVERIFIED') {
+            await prisma.user.update({
+                where: { id: userId },
+                data: {
+                    verficationStatus: 'PENDING',
+                    profile: {
+                        update: {
+                            kycStartedAt: new Date(),
+                        },
+                    },
+                },
+            });
+        }
+
+        return sendSuccess(res, redirectUrl, `Redirect to ${verificationType} portal`);
+    } catch (error) {
+        logger.error('completeRegistration error:', error);
+        return sendError(res, error.message, 'Final registration step failed', 500);
+    }
+}
+
+export async function handleSumsubWebhook(req, res) {
+    try {
+        const event = req.body;
+        console.log("webhook triggered", event);
+
+        const {
+            externalUserId,
+            reviewStatus,
+            reviewResult,
+            applicantType, // instead of "type"
+        } = event;
+
+        const reviewAnswer = reviewResult?.reviewAnswer;
+
+        if (!externalUserId || !reviewStatus || !reviewAnswer) {
+            return sendError(res, 'Missing fields from Sumsub webhook', 'Bad Request', 400);
+        }
+
+        if (reviewStatus !== 'completed') {
+            return sendSuccess(res, null, 'No action needed (not completed)');
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: externalUserId },
+            include: { profile: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found for externalUserId', 'Not Found', 404);
+        }
+
+        const currentStatus = user.verficationStatus;
+        let newStatus = null;
+
+        if (reviewAnswer === 'GREEN') {
+            if (applicantType === 'individual') {
+                newStatus = currentStatus === 'KYB_VERIFIED'
+                    ? 'KYC_AND_KYB_VERIFIED'
+                    : 'KYC_VERIFIED';
+            } else if (applicantType === 'company') {
+                newStatus = currentStatus === 'KYC_VERIFIED'
+                    ? 'KYC_AND_KYB_VERIFIED'
+                    : 'KYB_VERIFIED';
+            }
+        } else {
+            logger.warn(`Sumsub reviewAnswer=${reviewAnswer} for userId=${externalUserId}`);
+        }
+
+        if (newStatus) {
+            await prisma.user.update({
+                where: { id: externalUserId },
+                data: {
+                    verficationStatus: newStatus,
+                },
+            });
+        }
+
+        return sendSuccess(res, null, 'Webhook handled');
+    } catch (error) {
+        logger.error('handleSumsubWebhook error:', error);
+        return sendError(res, error.message, 'Webhook handling failed', 500);
+    }
+}
+
+export async function getApplicantInfom(req, res) {
+    try {
+        const { applicantId } = req.params;
+        const user = await getApplicantInfo(applicantId);
+        console.log(user);
+
+        return sendSuccess(res, user, 'Applicant info retrieved');
+    } catch (error) {
+
     }
 }
 
@@ -1054,15 +1273,29 @@ export async function loginInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const result = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'LOGIN');
 
-        if (!result.success) {
-            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        if (!resultEmail.success && !resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
         }
 
-        await prisma.userOtp.create({
-            data: {
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'LOGIN',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
                 email,
+                phoneNumber: user.phoneNumber,
                 code: otp,
                 expiresAt,
                 purpose: 'LOGIN',
@@ -1141,6 +1374,16 @@ export async function resendLoginOtp(req, res) {
             return sendError(res, 'Invalid email format', 'Bad Request', 400);
         }
 
+        const user = await prisma.user.findUnique({
+            where: { email },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        const phoneNumber = user.phoneNumber;
+
         const session = await prisma.loginSession.findFirst({
             where: {
                 email,
@@ -1162,6 +1405,7 @@ export async function resendLoginOtp(req, res) {
         const existingOtp = await prisma.userOtp.findFirst({
             where: {
                 email,
+                phoneNumber,
                 purpose: 'LOGIN',
             },
             orderBy: { createdAt: 'desc' },
@@ -1179,17 +1423,18 @@ export async function resendLoginOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const result = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
+        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'LOGIN');
 
-        if (!result.success) {
-            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        if (!resultEmail.success && !resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
         }
 
         await prisma.userOtp.upsert({
             where: {
-                email_code_purpose: {
+                email_phone_purpose_unique: {
                     email,
-                    code: existingOtp?.code ?? otp,
+                    phoneNumber,
                     purpose: 'LOGIN',
                 },
             },
@@ -1200,13 +1445,14 @@ export async function resendLoginOtp(req, res) {
             },
             create: {
                 email,
+                phoneNumber,
                 code: otp,
                 expiresAt,
                 purpose: 'LOGIN',
             },
         });
 
-        return sendSuccess(res, null, 'OTP resent to your email');
+        return sendSuccess(res, null, 'OTP resent to your Email/Phone Number');
     } catch (err) {
         logger.error('resendLoginOtp error:', err);
         return sendError(res, err.message, 'Failed to resend OTP', 500);
@@ -1295,14 +1541,13 @@ export async function verifyLoginOtp(req, res) {
             );
         }
 
-        const record = await prisma.userOtp.findUnique({
+        const record = await prisma.userOtp.findFirst({
             where: {
-                email_code_purpose: {
-                    email,
-                    code: otp,
-                    purpose: 'LOGIN',
-                },
+                email,
+                code: otp,
+                purpose: 'LOGIN',
             },
+            orderBy: { createdAt: 'desc' },
         });
 
         if (!record) {
@@ -1783,18 +2028,32 @@ export async function forgotPasswordInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const result = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
 
-        if (!result.success) {
-            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        if (!resultEmail.success && !resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
         }
 
-        await prisma.userOtp.create({
-            data: {
-                email,
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'PASSWORD_RESET',
+                },
+            },
+            update: {
                 code: otp,
-                purpose: 'PASSWORD_RESET',
                 expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'PASSWORD_RESET',
             },
         });
 
@@ -1910,16 +2169,18 @@ export async function resendForgotPasswordOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const result = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
-        if (!result.success) {
-            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
+
+        if (!resultEmail.success && !resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
         }
 
         await prisma.userOtp.upsert({
             where: {
-                email_code_purpose: {
+                email_phone_purpose_unique: {
                     email,
-                    code: existingOtp?.code ?? otp,
+                    phoneNumber: user.phoneNumber,
                     purpose: 'PASSWORD_RESET',
                 },
             },
@@ -1930,6 +2191,7 @@ export async function resendForgotPasswordOtp(req, res) {
             },
             create: {
                 email,
+                phoneNumber: user.phoneNumber,
                 code: otp,
                 expiresAt,
                 purpose: 'PASSWORD_RESET',
@@ -2007,14 +2269,24 @@ export async function verifyForgotPasswordOtp(req, res) {
             return sendError(res, 'Invalid input', 'Bad Request', 400);
         }
 
-        const record = await prisma.userOtp.findUnique({
+        const user = await prisma.user.findUnique({
+            where: { email },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        const phoneNumber = user.phoneNumber;
+
+
+        const record = await prisma.userOtp.findFirst({
             where: {
-                email_code_purpose: {
-                    email,
-                    code: otp,
-                    purpose: 'PASSWORD_RESET',
-                },
+                email,
+                phoneNumber,
+                purpose: 'PASSWORD_RESET',
             },
+            orderBy: { createdAt: 'desc' },
         });
 
         if (!record) {

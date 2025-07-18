@@ -45,6 +45,10 @@ Useful links:
                 name: 'security-question',
                 description: 'Endpoints related to security-question operations such as adding, editing, deleting, etc.',
             },
+            {
+                name: 'users',
+                description: 'Endpoints related to users operations.',
+            },
         ],
         components: {
             schemas: {

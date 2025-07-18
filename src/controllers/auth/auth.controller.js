@@ -1034,6 +1034,70 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/kyc/start:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Start KYC/KYB redirect
+ *     description: >
+ *       Initiates the KYC (for individuals) or KYB (for businesses) process for Accelerate Investors.
+ *       Redirect URL is returned for the appropriate verification type.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - userId
+ *             properties:
+ *               userId:
+ *                 type: string
+ *                 example: clxk5a4vm0000ta0dcf7w89jk
+ *     responses:
+ *       200:
+ *         description: Redirect URL generated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: string
+ *                   example: "https://sumsub.com/kyc-link"
+ *                 message:
+ *                   type: string
+ *                   example: "Redirect to KYC portal"
+ *       400:
+ *         description: Invalid user type or already verified
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: User not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only Accelerate Investors can proceed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Final registration step failed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function startKycRedirect(req, res) {
     try {
         const { userId } = req.body;
@@ -2028,8 +2092,8 @@ export async function forgotPasswordInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD');
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -2040,7 +2104,7 @@ export async function forgotPasswordInit(req, res) {
                 email_phone_purpose_unique: {
                     email,
                     phoneNumber: user.phoneNumber,
-                    purpose: 'PASSWORD_RESET',
+                    purpose: 'FORGOT_PASSWORD',
                 },
             },
             update: {
@@ -2053,7 +2117,7 @@ export async function forgotPasswordInit(req, res) {
                 phoneNumber: user.phoneNumber,
                 code: otp,
                 expiresAt,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
         });
 
@@ -2149,7 +2213,7 @@ export async function resendForgotPasswordOtp(req, res) {
         const existingOtp = await prisma.userOtp.findFirst({
             where: {
                 email,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
             orderBy: { createdAt: 'desc' },
         });
@@ -2169,8 +2233,8 @@ export async function resendForgotPasswordOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD');
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -2181,7 +2245,7 @@ export async function resendForgotPasswordOtp(req, res) {
                 email_phone_purpose_unique: {
                     email,
                     phoneNumber: user.phoneNumber,
-                    purpose: 'PASSWORD_RESET',
+                    purpose: 'FORGOT_PASSWORD',
                 },
             },
             update: {
@@ -2194,7 +2258,7 @@ export async function resendForgotPasswordOtp(req, res) {
                 phoneNumber: user.phoneNumber,
                 code: otp,
                 expiresAt,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
         });
 
@@ -2284,7 +2348,7 @@ export async function verifyForgotPasswordOtp(req, res) {
             where: {
                 email,
                 phoneNumber,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
             orderBy: { createdAt: 'desc' },
         });

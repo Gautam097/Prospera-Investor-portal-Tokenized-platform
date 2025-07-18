@@ -42,6 +42,7 @@ enum InvestorType {
 enum OtpPurpose {
   LOGIN
   REGISTER
+  FORGOT_PASSWORD
   PASSWORD_RESET
 }
 
@@ -182,6 +183,17 @@ model OnboardingQuestionnaire {
   user                               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("onboarding_questionnaires")
+}
+
+model PasswordChangeRequest {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  newPassword   String
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+
+  @@map("password_change_request")
 }
 
 // --------------------------------------------------

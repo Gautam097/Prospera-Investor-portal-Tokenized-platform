@@ -50,7 +50,19 @@ Useful links:
                 description: 'Endpoints related to users operations.',
             },
         ],
+        security: [
+            {
+                bearerAuth: [],
+            },
+        ],
         components: {
+            securitySchemes: {
+                bearerAuth: {
+                    type: 'http',
+                    scheme: 'bearer',
+                    bearerFormat: 'JWT',
+                },
+            },
             schemas: {
                 ErrorResponse: {
                     type: 'object',

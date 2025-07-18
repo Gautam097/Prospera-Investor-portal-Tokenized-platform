@@ -1034,6 +1034,70 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/kyc/start:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Start KYC/KYB redirect
+ *     description: >
+ *       Initiates the KYC (for individuals) or KYB (for businesses) process for Accelerate Investors.
+ *       Redirect URL is returned for the appropriate verification type.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - userId
+ *             properties:
+ *               userId:
+ *                 type: string
+ *                 example: clxk5a4vm0000ta0dcf7w89jk
+ *     responses:
+ *       200:
+ *         description: Redirect URL generated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: string
+ *                   example: "https://sumsub.com/kyc-link"
+ *                 message:
+ *                   type: string
+ *                   example: "Redirect to KYC portal"
+ *       400:
+ *         description: Invalid user type or already verified
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: User not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Only Accelerate Investors can proceed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Final registration step failed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function startKycRedirect(req, res) {
     try {
         const { userId } = req.body;

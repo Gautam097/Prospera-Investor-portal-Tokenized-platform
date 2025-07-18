@@ -186,12 +186,11 @@ model OnboardingQuestionnaire {
 }
 
 model PasswordChangeRequest {
-  id            String   @id
-  userId        String
+  id            String   @id @default(cuid())
+  userId        String   @unique
   newPassword   String
   createdAt     DateTime @default(now())
 
-  @@unique([userId], name: "user_pending_change_unique")
   @@index([userId])
 
   @@map("password_change_request")

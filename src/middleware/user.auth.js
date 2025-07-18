@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
-import { prisma } from '@/lib/prisma';
-import { sendError } from '@/utils/response';
-import logger from '@/utils/logger';
+import prisma from '../lib/prisma.js';
+import logger from '../utils/winston.logger.js';
+import { sendError } from '../utils/sendResponse.js';
 
 export default async function userAuth(req, res, next) {
     try {
@@ -11,8 +11,8 @@ export default async function userAuth(req, res, next) {
         const authHeader = req.headers.authorization;
         if (authHeader && authHeader.startsWith('Bearer ')) {
             token = authHeader.split(' ')[1];
-        } else if (req.cookies && req.cookies.token) {
-            token = req.cookies.token;
+        } else if (req.cookies && req.cookies.accessToken) {
+            token = req.cookies.accessToken;
         }
 
         if (!token) {

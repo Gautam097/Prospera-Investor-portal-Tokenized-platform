@@ -1029,8 +1029,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
             'User registered successfully with onboarding details'
         );
     } catch (error) {
-        logger.error('completeRegistration error:', err);
-        return sendError(res, err.message, 'Final registration step failed', 500);
+        logger.error('completeRegistration error:', error);
+        return sendError(res, error.message, 'Final registration step failed', 500);
     }
 }
 

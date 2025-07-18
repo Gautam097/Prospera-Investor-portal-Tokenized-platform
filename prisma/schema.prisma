@@ -1,5 +1,6 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// --------------------------------------------------
+// GENERATOR & DATASOURCE
+// --------------------------------------------------
 
 generator client {
   provider = "prisma-client-js"
@@ -10,31 +11,9 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id                     String                 @id @default(cuid())
-  email                  String                 @unique
-  password               String
-  name                   String?
-  phoneNumber            String?
-  isActive               Boolean                @default(true)
-  role                   Role                   @default(USER)
-  refreshToken           String?
-  refreshTokenExp        DateTime?
-  lastLogin              DateTime?
-  mfaSecret              String?
-  securityQuestions      UserSecurityQuestion[]
-  createdAt              DateTime               @default(now())
-  updatedAt              DateTime               @updatedAt
-
-  userType               UserType  @default(INDIVIDUAL)
-  investorType           InvestorType  @default(RETAIL_INVESTOR)
-  verficationStatus      UserVerificationStatus @default(UNVERIFIED)
-  profile                UserProfile?
-  onboardingQuestionnaire OnboardingQuestionnaire?
-
-  @@map("users")
-  @@index([email])
-}
+// --------------------------------------------------
+// ENUMS
+// --------------------------------------------------
 
 enum Role {
   USER
@@ -60,55 +39,10 @@ enum InvestorType {
   ACCELERATE_INVESTOR
 }
 
-model UserSecurityQuestion {
-  id        String   @id @default(cuid())
-  userId    String
-  question  String
-  answer    String
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("user_security_questions")
-  @@index([userId])
-}
-
-
-model UserProfile {
-  id                     String   @id @default(cuid())
-  userId                 String   @unique
-  dob                    DateTime?
-  address                String?
-  city                   String?
-  state                  String?
-  zipCode                Int?
-  sumsubApplicantId      String?
-  kycStartedAt           DateTime?
-
-  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("user_profiles")
-}
-
-
-model PendingUserRegistration {
-  email                     String   @id
-  name                      String
-  phoneNumber               String
-  password                  String
-  dob                       DateTime
-  address                   String?
-  city                      String?
-  state                     String?
-  zipCode                   Int?
-
-  securityQuestions         Json?
-  mfaSecret                 String?
-
-  userType                  UserType  @default(INDIVIDUAL)
-  investorType              InvestorType  @default(RETAIL_INVESTOR)
-
-  currentStep               RegistrationStep @default(INITIATED)
-  createdAt                 DateTime @default(now())
+enum OtpPurpose {
+  LOGIN
+  REGISTER
+  PASSWORD_RESET
 }
 
 enum RegistrationStep {
@@ -117,67 +51,6 @@ enum RegistrationStep {
   SECURITY_QUESTIONS_VERIFIED
   MFA_SETUP_COMPLETED
   ONBOARDING_QUESTIONNAIRE_COMPLETED
-}
-
-model UserOtp {
-  id           String   @id @default(cuid())
-  email        String
-  phoneNumber  String?
-  code         String
-  purpose      OtpPurpose
-  expiresAt    DateTime
-  createdAt    DateTime @default(now())
-
-  @@unique([email, phoneNumber, purpose], name: "email_phone_purpose_unique")
-  @@index([email, phoneNumber, purpose])
-}
-
-enum OtpPurpose {
-  LOGIN
-  REGISTER
-  PASSWORD_RESET
-}
-
-model LoginSession {
-  id             String   @id @default(cuid())
-  email          String
-  emailVerified  Boolean  @default(false)  // email+password check passed
-  otpVerified    Boolean  @default(false)  // OTP validated
-  mfaVerified    Boolean  @default(false)  // MFA validated (final step)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  @@index([email])
-}
-
-model SecurityQuestion {
-  id                 String   @id @default(cuid())
-  question           String   @db.VarChar(255)
-  maxAnswerLength    Int
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-}
-
-model OnboardingQuestionnaire {
-  id                                 String   @id @default(cuid())
-  userId                             String   @unique
-  employmentStatus                   EmploymentStatus
-  annualIncome                       AnnualIncome
-  netWorth                           NetWorth
-  expectedInvestedVolume             ExpectedInvestedVolume
-  sourceOfFunds                      SourceOfFunds
-
-  proofOfFundBankStatementUrl        String
-  proofOfFundInvestmentStatementUrl  String
-
-  riskTolerance                      RiskTolerance
-
-  createdAt                          DateTime @default(now())
-  updatedAt                          DateTime @updatedAt
-
-  user                               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("onboarding_questionnaires")
 }
 
 enum RiskTolerance {
@@ -227,4 +100,148 @@ enum SourceOfFunds {
   PRIVATE_EQUITY_EXIT
   CRYPTO_LIQUIDITY_EVENT
   OTHER
+}
+
+// --------------------------------------------------
+// USER CORE MODELS
+// --------------------------------------------------
+
+model User {
+  id                     String                 @id @default(cuid())
+  email                  String                 @unique
+  password               String
+  name                   String?
+  phoneNumber            String?
+  isActive               Boolean                @default(true)
+  role                   Role                   @default(USER)
+  refreshToken           String?
+  refreshTokenExp        DateTime?
+  lastLogin              DateTime?
+  mfaSecret              String?
+
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  userType               UserType               @default(INDIVIDUAL)
+  investorType           InvestorType           @default(RETAIL_INVESTOR)
+  verficationStatus      UserVerificationStatus @default(UNVERIFIED)
+
+  profile                UserProfile?
+  securityQuestions      UserSecurityQuestion[]
+  onboardingQuestionnaire OnboardingQuestionnaire?
+
+  @@map("users")
+  @@index([email])
+}
+
+model UserProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  dob               DateTime?
+  address           String?
+  city              String?
+  state             String?
+  zipCode           Int?
+  sumsubApplicantId String?
+  kycStartedAt      DateTime?
+
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model UserSecurityQuestion {
+  id        String   @id @default(cuid())
+  userId    String
+  question  String
+  answer    String
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_security_questions")
+  @@index([userId])
+}
+
+model OnboardingQuestionnaire {
+  id                                 String   @id @default(cuid())
+  userId                             String   @unique
+
+  employmentStatus                   EmploymentStatus
+  annualIncome                       AnnualIncome
+  netWorth                           NetWorth
+  expectedInvestedVolume             ExpectedInvestedVolume
+  sourceOfFunds                      SourceOfFunds
+
+  proofOfFundBankStatementUrl        String
+  proofOfFundInvestmentStatementUrl  String
+  riskTolerance                      RiskTolerance
+
+  createdAt                          DateTime @default(now())
+  updatedAt                          DateTime @updatedAt
+
+  user                               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("onboarding_questionnaires")
+}
+
+// --------------------------------------------------
+// REGISTRATION / LOGIN FLOW
+// --------------------------------------------------
+
+model PendingUserRegistration {
+  email              String   @id
+  name               String
+  phoneNumber        String
+  password           String
+  dob                DateTime
+  address            String?
+  city               String?
+  state              String?
+  zipCode            Int?
+
+  securityQuestions  Json?
+  mfaSecret          String?
+
+  userType           UserType     @default(INDIVIDUAL)
+  investorType       InvestorType @default(RETAIL_INVESTOR)
+
+  currentStep        RegistrationStep @default(INITIATED)
+  createdAt          DateTime @default(now())
+}
+
+model LoginSession {
+  id            String   @id @default(cuid())
+  email         String
+  emailVerified Boolean  @default(false)
+  otpVerified   Boolean  @default(false)
+  mfaVerified   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([email])
+}
+
+model UserOtp {
+  id          String   @id @default(cuid())
+  email       String
+  phoneNumber String?
+  code        String
+  purpose     OtpPurpose
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([email, phoneNumber, purpose], name: "email_phone_purpose_unique")
+  @@index([email, phoneNumber, purpose])
+}
+
+// --------------------------------------------------
+// STATIC SECURITY QUESTION BANK
+// --------------------------------------------------
+
+model SecurityQuestion {
+  id              String   @id @default(cuid())
+  question        String   @db.VarChar(255)
+  maxAnswerLength Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

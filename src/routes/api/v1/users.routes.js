@@ -3,8 +3,17 @@ import express from 'express';
 const router = express.Router();
 
 // TODO: Import user controllers
-import { getUsers } from '../../../controllers/users/users.controller.js';
+import userAuth from '../../../middleware/user.auth.js';
+import * as UserController from '../../../controllers/users/users.controller.js';
 
-router.get('/', getUsers);
+// POST ROUTES
+router.route('/password/reset/initiate').post(userAuth, UserController.resetPassword);
+router.route('/password/reset/verify').post(userAuth, UserController.verifyOtpAndUpdatePassword);
+
+// GET ROUTES
+
+// PUT ROUTES
+
+// DELETE ROUTES
 
 export default router;

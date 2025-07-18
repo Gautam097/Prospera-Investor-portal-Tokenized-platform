@@ -21,13 +21,6 @@ export async function sendMessage(options) {
             to: to
         });
 
-        console.log('Message sent successfully:', {
-            sid: message.sid,
-            to: message.to,
-            status: message.status,
-            dateCreated: message.dateCreated
-        });
-
         return {
             success: true,
             message,

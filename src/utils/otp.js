@@ -1,5 +1,6 @@
 import { sendEmail } from '../services/email/index.js';
 import { createForgotPasswordOtpTemplate, createLoginOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
+import { sendMessage } from '../services/twilio/twilio.js';
 
 export function generateOTP(length = 6) {
     return Math.floor(100000 + Math.random() * 900000)
@@ -42,6 +43,44 @@ export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER'
         return {
             success: false,
             error: err,
+        };
+    }
+}
+
+export async function sendOTPBySms(phoneNumber, otp, expiresAt, purpose = 'REGISTER') {
+    try {
+        console.log(`Sending OTP ${otp} to ${phoneNumber} via SMS for ${purpose}`);
+
+        let messageBody;
+
+        switch (purpose) {
+            case 'LOGIN':
+                messageBody = `Your login OTP is ${otp}. It expires at ${expiresAt}.`;
+                break;
+            case 'PASSWORD_RESET':
+                messageBody = `Use ${otp} to reset your password. OTP expires at ${expiresAt}.`;
+                break;
+            case 'REGISTER':
+            default:
+                messageBody = `Welcome! Your registration OTP is ${otp}. It expires at ${expiresAt}.`;
+                break;
+        }
+
+        const result = await sendMessage({
+            to: phoneNumber,
+            messageBody,
+        });
+
+        return {
+            success: result.success,
+            message: result.message,
+            sid: result?.message?.sid,
+        };
+    } catch (error) {
+        console.error('sendOTPBySms error:', error);
+        return {
+            success: false,
+            error: error.message,
         };
     }
 }

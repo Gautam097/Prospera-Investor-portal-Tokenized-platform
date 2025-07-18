@@ -2028,8 +2028,8 @@ export async function forgotPasswordInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD');
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -2040,7 +2040,7 @@ export async function forgotPasswordInit(req, res) {
                 email_phone_purpose_unique: {
                     email,
                     phoneNumber: user.phoneNumber,
-                    purpose: 'PASSWORD_RESET',
+                    purpose: 'FORGOT_PASSWORD',
                 },
             },
             update: {
@@ -2053,7 +2053,7 @@ export async function forgotPasswordInit(req, res) {
                 phoneNumber: user.phoneNumber,
                 code: otp,
                 expiresAt,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
         });
 
@@ -2149,7 +2149,7 @@ export async function resendForgotPasswordOtp(req, res) {
         const existingOtp = await prisma.userOtp.findFirst({
             where: {
                 email,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
             orderBy: { createdAt: 'desc' },
         });
@@ -2169,8 +2169,8 @@ export async function resendForgotPasswordOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'PASSWORD_RESET');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD');
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD');
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -2181,7 +2181,7 @@ export async function resendForgotPasswordOtp(req, res) {
                 email_phone_purpose_unique: {
                     email,
                     phoneNumber: user.phoneNumber,
-                    purpose: 'PASSWORD_RESET',
+                    purpose: 'FORGOT_PASSWORD',
                 },
             },
             update: {
@@ -2194,7 +2194,7 @@ export async function resendForgotPasswordOtp(req, res) {
                 phoneNumber: user.phoneNumber,
                 code: otp,
                 expiresAt,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
         });
 
@@ -2284,7 +2284,7 @@ export async function verifyForgotPasswordOtp(req, res) {
             where: {
                 email,
                 phoneNumber,
-                purpose: 'PASSWORD_RESET',
+                purpose: 'FORGOT_PASSWORD',
             },
             orderBy: { createdAt: 'desc' },
         });

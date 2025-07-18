@@ -254,9 +254,205 @@ export async function verifyOtpAndUpdatePassword(req, res) {
             where: { userId: user.id },
         });
 
-        return sendSuccess(res, 'Password has been successfully updated');
+        return sendSuccess(res, null, 'Password has been successfully updated');
     } catch (error) {
         logger.error('verifyOtpAndUpdatePassword error:', error);
         return sendError(res, error.message || 'Internal Server Error', 'Failed to update password', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users:
+ *   get:
+ *     summary: Get authenticated user's profile
+ *     description: Retrieves user data excluding sensitive fields like password, MFA secret, and refresh tokens.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: User profile fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                     email:
+ *                       type: string
+ *                     name:
+ *                       type: string
+ *                     phoneNumber:
+ *                       type: string
+ *                     profile:
+ *                       type: object
+ *                       properties:
+ *                         dob:
+ *                           type: string
+ *                           format: date
+ *                         address:
+ *                           type: string
+ *                         city:
+ *                           type: string
+ *                         state:
+ *                           type: string
+ *                         zipCode:
+ *                           type: string
+ *                 message:
+ *                   type: string
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: User not found
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function getUser(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: {
+                profile: true,
+            },
+        });
+
+        if (!user) {
+            return sendError(res, 'Not Found', 'User not found', 404);
+        }
+
+        const {
+            password,
+            role,
+            mfaSecret,
+            refreshToken,
+            refreshTokenExp,
+            profile,
+            ...safeUser
+        } = user;
+
+        const { sumsubApplicantId, kycStartedAt, ...safeProfile } = profile || {};
+
+        safeUser.profile = safeProfile;
+
+        return sendSuccess(res, safeUser, 'User fetched successfully');
+    } catch (error) {
+        logger.error('getUser error:', error);
+        return sendError(
+            res,
+            error.message || 'Internal Server Error',
+            'Failed to fetch user data',
+            500
+        );
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/personal-info:
+ *   put:
+ *     summary: Update authenticated user's personal info
+ *     description: Updates name and profile fields (dob, address, city, state, zip code) for the current user.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 example: "John Doe"
+ *               dob:
+ *                 type: string
+ *                 format: date
+ *                 example: "1990-01-01"
+ *               address:
+ *                 type: string
+ *                 example: "123 Main St"
+ *               city:
+ *                 type: string
+ *                 example: "San Francisco"
+ *               state:
+ *                 type: string
+ *                 example: "CA"
+ *               zipCode:
+ *                 type: string
+ *                 example: "94105"
+ *     responses:
+ *       200:
+ *         description: Personal info updated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: string
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: Personal information updated successfully
+ *       400:
+ *         description: No valid data provided
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Failed to update personal info
+ */
+export async function updateUserPersonalInfo(req, res) {
+    try {
+        const { userId } = req.user;
+        const { name, dob, address, city, state, zipCode } = req.body;
+
+        if (!name && !dob && !address && !city && !state && !zipCode) {
+            return sendError(res, 'No valid data provided', 'Bad Request', 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { profile: true },
+        });
+
+        await prisma.user.update({
+            where: { id: userId },
+            data: {
+                name: name ?? user.name,
+            },
+        });
+
+        await prisma.userProfile.update({
+            where: { userId },
+            data: {
+                dob: dob ? new Date(dob) : user.profile.dob,
+                address: address ?? user.profile.address,
+                city: city ?? user.profile.city,
+                state: state ?? user.profile.state,
+                zipCode: zipCode ?? user.profile.zipCode,
+            },
+        });
+
+        return sendSuccess(res, null, 'Personal information updated successfully');
+    } catch (error) {
+        logger.error('updateUserPersonalInfo error:', error);
+        return sendError(res, error.message || 'Internal Server Error', 'Failed to update personal info', 500);
     }
 }

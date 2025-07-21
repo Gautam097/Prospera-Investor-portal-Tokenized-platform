@@ -202,3 +202,36 @@ export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
 		`,
     };
 }
+
+export function createEmailChangeNotificationTemplate(oldEmail, newEmail) {
+    const subject = 'Your Prospera Email Address Has Been Changed';
+    const textBody = `Your Prospera account email was changed from ${oldEmail} to ${newEmail}. If this wasn't you, contact support immediately.`;
+    const htmlBody = `
+    <!DOCTYPE html>
+    <html>
+        <head>
+            <meta charset="UTF-8" />
+            <title>Email Change Notification</title>
+        </head>
+        <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
+            <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                <h2 style="color: #c0392b;">Email Address Changed</h2>
+                <p style="font-size: 16px; color: #333;">
+                    Your Prospera account email has been changed.
+                </p>
+                <p style="font-size: 16px; color: #333;">
+                    Previous Email: <strong>${oldEmail}</strong><br/>
+                    New Email: <strong>${newEmail}</strong>
+                </p>
+                <p style="font-size: 14px; color: #555;">
+                    If this change was not made by you, please contact our support team immediately to secure your account.
+                </p>
+                <hr style="margin: 30px 0;" />
+                <p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Prospera Team</strong></p>
+            </div>
+        </body>
+    </html>
+    `;
+
+    return { subject, textBody, htmlBody };
+}

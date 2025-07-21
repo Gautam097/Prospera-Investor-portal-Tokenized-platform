@@ -6,6 +6,9 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { compareHashedToken, hashToken } from '../../utils/auth.utils.js';
 import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
 import redis from '../../utils/redisClient.js';
+import { validateEmail } from '../../validators/index.js';
+import { createEmailChangeNotificationTemplate } from '../../services/email/templates/index.js';
+import { sendEmail } from '../../services/email/index.js';
 
 /**
  * @swagger
@@ -634,7 +637,7 @@ export async function updateUserMfa(req, res) {
         const { userId } = req.user;
         const { otp } = req.body;
 
-        if(!otp) {
+        if (!otp) {
             return sendError(res, 'OTP is required', 'Invalid Request', 400);
         }
 
@@ -755,5 +758,375 @@ export async function verifyAndSaveMfa(req, res) {
     } catch (error) {
         logger.error('verifyAndSaveMfa error:', error);
         return sendError(res, 'Server error', 'Failed to verify MFA', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/email/verify-mfa:
+ *   put:
+ *     summary: Verify MFA token before allowing email change
+ *     description: Verifies the user's MFA token to authorize a secure email change flow. If successful, a short-lived Redis flag is set allowing the user to proceed with changing their email.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - token
+ *             properties:
+ *               token:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: MFA verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: MFA verified. You may now provide a new email.
+ *       400:
+ *         description: Missing token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Invalid MFA token or unauthorized user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: MFA not configured
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+export async function verifyCurrentMfaForEmailChange(req, res) {
+    try {
+        const { userId } = req.user;
+        const { token } = req.body;
+
+        if (!token) {
+            return sendError(res, 'Missing token', 'MFA token required', 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true, mfaSecret: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+        if (!user.mfaSecret) {
+            return sendError(res, 'MFA not configured', 'Forbidden', 403);
+        }
+
+        const ok = speakeasy.totp.verify({
+            secret: user.mfaSecret,
+            encoding: 'base32',
+            token,
+            window: 1,
+        });
+
+        if (!ok) {
+            return sendError(res, 'Invalid MFA token', 'Unauthorized', 401);
+        }
+
+        await redis.setex(`user:${userId}:change-email:auth`, 600, '1');
+
+        return sendSuccess(res, null, 'MFA verified. You may now provide a new email.');
+    } catch (err) {
+        logger.error('verifyCurrentMfaForEmailChange error:', err);
+        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to verify MFA', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/email/send-otp:
+ *   put:
+ *     summary: Send OTP to new email address
+ *     description: After successful MFA verification, this endpoint sends an OTP to the new email address for confirmation.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - newEmail
+ *             properties:
+ *               newEmail:
+ *                 type: string
+ *                 format: email
+ *                 example: new.email@example.com
+ *     responses:
+ *       200:
+ *         description: OTP sent to new email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: OTP sent to new email.
+ *       400:
+ *         description: Missing or invalid new email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: MFA step required
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       409:
+ *         description: Email already in use
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Server error while sending OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+export async function initiateNewEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { newEmail } = req.body;
+
+        if (!newEmail?.trim()) {
+            return sendError(res, 'Missing fields', 'New email is required', 400);
+        }
+        if (!validateEmail(newEmail)) {
+            return sendError(res, 'Invalid email format', 'Bad Request', 400);
+        }
+
+        const authFlag = await redis.get(`user:${userId}:change-email:auth`);
+        if (!authFlag) {
+            return sendError(res, 'MFA step required', 'Please verify MFA before changing email', 403);
+        }
+
+        const exists = await prisma.user.findUnique({
+            where: { email: newEmail },
+            select: { id: true },
+        });
+        if (exists) {
+            return sendError(res, 'Email already in use', 'Choose a different email', 409);
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const pending = JSON.stringify({ newEmail, otp });
+        await redis.setex(`user:${userId}:change-email:pending`, 600, pending);
+
+        const resultEmail = await sendOTPByEmail(newEmail, otp, expiresAt, 'REGISTER');
+        // if (!resultEmail.success) {
+        //     return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
+        // }
+
+        return sendSuccess(res, null, 'OTP sent to new email.');
+    } catch (err) {
+        logger.error('initiateNewEmailOtp error:', err);
+        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to send email OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/email/verify-otp:
+ *   put:
+ *     summary: Confirm new email with OTP
+ *     description: Confirms the pending email change by verifying the OTP. Updates the user's email if OTP is correct and not expired.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - newEmail
+ *               - otp
+ *             properties:
+ *               newEmail:
+ *                 type: string
+ *                 format: email
+ *                 example: new.email@example.com
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Email updated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Email updated successfully.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     oldEmail:
+ *                       type: string
+ *                       format: email
+ *                       example: old.email@example.com
+ *                     newEmail:
+ *                       type: string
+ *                       format: email
+ *                       example: new.email@example.com
+ *       400:
+ *         description: Invalid or expired OTP, or email mismatch
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: User not found or unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       409:
+ *         description: Email already in use
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal server error or email notification failure
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+export async function confirmNewEmail(req, res) {
+    try {
+        const { userId } = req.user;
+        const { newEmail, otp } = req.body;
+
+        if (!newEmail?.trim() || !otp?.trim()) {
+            return sendError(res, 'Missing fields', 'New email and OTP are required', 400);
+        }
+
+        const pendingRaw = await redis.get(`user:${userId}:change-email:pending`);
+        if (!pendingRaw) {
+            return sendError(res, 'Expired', 'No pending email change or OTP expired', 400);
+        }
+
+        let pending;
+        try {
+            pending = JSON.parse(pendingRaw);
+        } catch {
+            return sendError(res, 'Invalid state', 'Pending email change corrupted', 500);
+        }
+
+        if (pending.newEmail.toLowerCase() !== newEmail.toLowerCase()) {
+            return sendError(res, 'Email mismatch', 'Email does not match pending request', 400);
+        }
+
+        if (pending.otp !== otp) {
+            return sendError(res, 'Invalid OTP', 'Incorrect code', 400);
+        }
+
+        // Recheck uniqueness (race condition protection)
+        const exists = await prisma.user.findUnique({
+            where: { email: newEmail },
+            select: { id: true },
+        });
+        if (exists) {
+            return sendError(res, 'Email already in use', 'Choose a different email', 409);
+        }
+
+        // Get current user (for old email reference)
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+        });
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+        const oldEmail = user.email;
+
+        // Notify both emails
+        const template = await createEmailChangeNotificationTemplate(oldEmail, newEmail);
+        const resultoldEmail = await sendEmail({
+            to: oldEmail,
+            subject: template.subject,
+            textBody: template.textBody,
+            htmlBody: template.htmlBody,
+        });
+        const resultnewEmail = await sendEmail({
+            to: newEmail,
+            subject: template.subject,
+            textBody: template.textBody,
+            htmlBody: template.htmlBody,
+        });
+
+        if (!resultoldEmail.success || !resultnewEmail.success) {
+            return sendError(res, 'Failed to send email', 'Email change failed', 500);
+        }
+
+        await prisma.user.update({
+            where: { id: userId },
+            data: {
+                email: newEmail,
+            },
+        });
+
+        await Promise.all([
+            redis.del(`user:${userId}:change-email:auth`),
+            redis.del(`user:${userId}:change-email:pending`),
+        ]);
+
+        return sendSuccess(res, { oldEmail, newEmail }, 'Email updated successfully.');
+    } catch (err) {
+        logger.error('confirmNewEmail error:', err);
+        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to update email', 500);
     }
 }

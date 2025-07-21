@@ -17,6 +17,10 @@ router.route('/').get(userAuth, UserController.getUser);
 // PUT ROUTES
 router.route('/update/personal-info').put(userAuth, UserController.updateUserPersonalInfo);
 
+router.route('/update/email/verify-mfa').put(userAuth, UserController.verifyCurrentMfaForEmailChange);
+router.route('/update/email/send-otp').put(userAuth, UserController.initiateNewEmailOtp);
+router.route('/update/email/verify-otp').put(userAuth, UserController.confirmNewEmail);
+
 router.route('/update/mfa/init').put(userAuth, UserController.sendMfaOtp);
 router.route('/update/mfa/verify-otp').put(userAuth, UserController.updateUserMfa);
 router.route('/update/mfa/verify-mfa').put(userAuth, UserController.verifyAndSaveMfa);

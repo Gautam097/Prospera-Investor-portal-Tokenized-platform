@@ -1,8 +1,11 @@
 import prisma from '../../lib/prisma.js';
 import logger from '../../utils/winston.logger.js';
+import speakeasy from 'speakeasy';
+import qrcode from 'qrcode';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { compareHashedToken, hashToken } from '../../utils/auth.utils.js';
 import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
+import redis from '../../utils/redisClient.js';
 
 /**
  * @swagger
@@ -454,5 +457,74 @@ export async function updateUserPersonalInfo(req, res) {
     } catch (error) {
         logger.error('updateUserPersonalInfo error:', error);
         return sendError(res, error.message || 'Internal Server Error', 'Failed to update personal info', 500);
+    }
+}
+
+export async function updateUserMfa(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { profile: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        const mfaSecret = speakeasy.generateSecret({
+            name: `Prospera Investor Portal: ${user.email}`,
+            issuer: 'Prospera Investor Portal',
+        });
+
+        const qrCode = await qrcode.toDataURL(mfaSecret.otpauth_url);
+
+        // Store temp secret in Redis for 10 minutes
+        await redis.setex(`user:${userId}:mfa:temp`, 600, mfaSecret.base32);
+
+        return sendSuccess(res, { qrCode }, 'Scan this QR code using your Authenticator app');
+    } catch (error) {
+        logger.error('updateUserMfa error:', error);
+        return sendError(res, error.message || 'Internal Server Error', 'Failed to update mfa info', 500);
+    }
+}
+
+export async function verifyAndSaveMfa(req, res) {
+    try {
+        const { userId } = req.user;
+        const { token } = req.body;
+
+        if (!token) {
+            return sendError(res, 'Missing Token', 'MFA token is required', 400);
+        }
+
+        const tempSecret = await redis.get(`user:${userId}:mfa:temp`);
+        if (!tempSecret) {
+            return sendError(res, 'Session expired', 'MFA secret not found or expired', 400);
+        }
+
+        const isVerified = speakeasy.totp.verify({
+            secret: tempSecret,
+            encoding: 'base32',
+            token,
+            window: 1,
+        });
+
+        if (!isVerified) {
+            return sendError(res, 'Invalid code', 'MFA token verification failed', 400);
+        }
+
+        await prisma.user.update({
+            where: { id: userId },
+            data: { mfaSecret: tempSecret },
+        });
+
+        await redis.del(`user:${userId}:mfa:temp`);
+
+        return sendSuccess(res, null, 'MFA updated successfully.');
+    } catch (error) {
+        logger.error('verifyAndSaveMfa error:', error);
+        return sendError(res, 'Server error', 'Failed to verify MFA', 500);
     }
 }

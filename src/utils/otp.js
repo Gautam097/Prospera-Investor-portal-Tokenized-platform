@@ -1,5 +1,5 @@
 import { sendEmail } from '../services/email/index.js';
-import { createForgotPasswordOtpTemplate, createLoginOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
+import { createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
 import { sendMessage } from '../services/twilio/twilio.js';
 
 export function generateOTP(length = 6) {
@@ -23,6 +23,9 @@ export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER'
                 break;
             case 'PASSWORD_RESET':
                 template = await createPasswordResetOtpTemplate(otp, expiresAt);
+                break;
+            case 'MFA_UPDATE':
+                template = await createMfaUpdateOtpTemplate(otp, expiresAt);
                 break;
             case 'REGISTER':
             default:

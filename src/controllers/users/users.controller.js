@@ -460,9 +460,190 @@ export async function updateUserPersonalInfo(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /users/update/mfa/init:
+ *   put:
+ *     summary: Send OTP for MFA setup or update
+ *     description: Sends a time-limited OTP to the authenticated user's email for MFA verification.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OTP sent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: string
+ *                   nullable: true
+ *                   example: null
+ *                 message:
+ *                   type: string
+ *                   example: OTP sent to your email.
+ *       401:
+ *         description: Unauthorized - User not found or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       500:
+ *         description: Internal Server Error - Email not sent or unexpected issue
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Failed to send MFA otp
+ */
+export async function sendMfaOtp(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+        await redis.setex(`user:${userId}:mfa:otp`, 600, otp);
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'MFA_UPDATE');
+
+        if (!resultEmail.success) {
+            return sendError(res, 'Failed to send OTP', 'Email Error', 500);
+        }
+
+        return sendSuccess(res, null, 'OTP sent to your email.');
+    } catch (error) {
+        logger.error('sendMfaOtp error:', error);
+        return sendError(res, error.message || 'Internal Server Error', 'Failed to send MFA otp', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/mfa/verify-otp:
+ *   put:
+ *     summary: Initiate MFA secret and return QR code
+ *     description: |
+ *       Verifies OTP sent to user's email and returns a QR code for configuring an MFA app (e.g. Google Authenticator).
+ *       The secret used to generate the QR code is temporarily stored in Redis and will expire in 10 minutes.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - otp
+ *             properties:
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: QR code generated for MFA setup
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     qrCode:
+ *                       type: string
+ *                       format: uri
+ *                       example: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."
+ *                 message:
+ *                   type: string
+ *                   example: Scan this QR code using your Authenticator app
+ *       400:
+ *         description: Invalid OTP or request
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: OTP is incorrect or expired
+ *       401:
+ *         description: Unauthorized - User not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       500:
+ *         description: Server error - Failed to update MFA info
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Failed to update mfa info
+ */
 export async function updateUserMfa(req, res) {
     try {
         const { userId } = req.user;
+        const { otp } = req.body;
+
+        if(!otp) {
+            return sendError(res, 'OTP is required', 'Invalid Request', 400);
+        }
+
+        const cachedOtp = await redis.get(`user:${userId}:mfa:otp`);
+        if (!cachedOtp || otp !== cachedOtp) {
+            return sendError(res, 'Invalid OTP', 'OTP is incorrect or expired', 400);
+        }
+
+        await redis.del(`user:${userId}:mfa:otp`);
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -490,6 +671,54 @@ export async function updateUserMfa(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /users/update/mfa/verify-mfa:
+ *   put:
+ *     summary: Verify MFA token and store secret
+ *     description: Verifies the TOTP token entered by the user against the temporary MFA secret stored in Redis. If valid, saves the MFA secret in the user's record.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - token
+ *             properties:
+ *               token:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: MFA updated successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SuccessResponse'
+ *       400:
+ *         description: Invalid token or session expired
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized – Invalid user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function verifyAndSaveMfa(req, res) {
     try {
         const { userId } = req.user;

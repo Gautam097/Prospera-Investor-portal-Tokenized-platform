@@ -1,6 +1,7 @@
 import express from 'express';
 import * as AuthController from '../../../controllers/auth/auth.controller.js';
 import passport from 'passport';
+import userAuth from '../../../middleware/user.auth.js';
 
 const router = express.Router();
 
@@ -31,11 +32,15 @@ router.route('/register/security-questions').get(AuthController.getSecurityQuest
 
 router.route('/refresh-token').get(AuthController.refreshAccessToken);
 
+router.route('/sessions').get(userAuth, AuthController.getUserSessions);
+
 router.route('/google').get(passport.authenticate('google', { scope: ['profile', 'email'] }));
 router.route('/google/callback').get(passport.authenticate('google', { session: false, failureRedirect: '/' }), AuthController.handleGoogleCallback);
 
 // PUT ROUTES
 
-// PUT ROUTES
+// DELETE ROUTES
+router.route('/sessions/remove').delete(userAuth, AuthController.removeUserSession);
+router.route('/sessions/remove-others').delete(userAuth, AuthController.logoutAllOtherSessions);
 
 export default router;

@@ -16,8 +16,10 @@ router.route('/').get(userAuth, UserController.getUser);
 
 // PUT ROUTES
 router.route('/update/personal-info').put(userAuth, UserController.updateUserPersonalInfo);
-router.route('/update/mfa/init').put(userAuth, UserController.updateUserMfa);
-router.route('/update/mfa/verify').put(userAuth, UserController.verifyAndSaveMfa);
+
+router.route('/update/mfa/init').put(userAuth, UserController.sendMfaOtp);
+router.route('/update/mfa/verify-otp').put(userAuth, UserController.updateUserMfa);
+router.route('/update/mfa/verify-mfa').put(userAuth, UserController.verifyAndSaveMfa);
 
 // DELETE ROUTES
 

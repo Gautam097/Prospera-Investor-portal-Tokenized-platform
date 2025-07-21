@@ -14,6 +14,8 @@ import { getRedirectUrl } from '../../utils/redirect.utils.js';
 import { validateEmail, validatePassword } from '../../validators/index.js';
 import speakeasy from 'speakeasy';
 import qrcode from 'qrcode';
+import { UAParser } from 'ua-parser-js';
+import geoip from 'geoip-lite';
 import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
 import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
 import pkg from 'phone';
@@ -1741,9 +1743,9 @@ export async function verifyMfaAndLogin(req, res) {
             return sendError(res, 'Email/password or OTP step incomplete.', 'Unauthorized', 401);
         }
 
-        // if (session.mfaVerified) {
-        //     return sendError(res, 'MFA already verified for this session.', 'Unauthorized', 400);
-        // }
+        if (session.mfaVerified) {
+            return sendError(res, 'MFA already verified for this session.', 'Unauthorized', 400);
+        }
 
         const user = await prisma.user.findUnique({
             where: { email },
@@ -1776,16 +1778,52 @@ export async function verifyMfaAndLogin(req, res) {
 
         const accessToken = generateAccessToken(user.id, user.role);
         const refreshToken = generateRefreshToken(user.id);
-        console.log(refreshToken);
 
         const hashedRefreshToken = await hashToken(refreshToken);
-        console.log(hashedRefreshToken);
+
+        const activeSessions = await prisma.userSession.findMany({
+            where: {
+                userId: user.id,
+                isCurrent: true,
+            },
+            orderBy: {
+                createdAt: 'asc',
+            },
+        });
+
+        if (activeSessions.length >= 3) {
+            const oldestSession = activeSessions[0];
+            await prisma.userSession.delete({
+                where: {
+                    id: oldestSession.id,
+                },
+            });
+        }
+
+        const parser = new UAParser(req.headers['user-agent']);
+        const ua = parser.getResult();
+
+        const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+
+        const geo = geoip.lookup(ip);
+
+        await prisma.userSession.create({
+            data: {
+                userId: user.id,
+                device: ua.device.model || 'Unknown',
+                os: ua.os.name || 'Unknown',
+                browser: ua.browser.name || 'Unknown',
+                location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
+                ipAddress: ip,
+                refreshToken: hashedRefreshToken,
+                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+                isCurrent: true,
+            },
+        });
 
         await prisma.user.update({
             where: { email },
             data: {
-                refreshToken: hashedRefreshToken,
-                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
                 lastLogin: new Date(),
             },
         });
@@ -1806,7 +1844,7 @@ export async function verifyMfaAndLogin(req, res) {
                 user: {
                     id: user.id,
                     email: user.email,
-                    name: user.profile?.name,
+                    name: user.name,
                 },
             },
             'Login successful',
@@ -1976,33 +2014,48 @@ export async function refreshAccessToken(req, res) {
 
         const userId = decoded.userId;
 
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
+        const session = await prisma.userSession.findFirst({
+            where: {
+                userId
+            },
         });
 
-        if (!user || !user.refreshToken) {
-            return sendError(res, 'User not found or not logged in', 'Unauthorized', 401);
+        if (!session) {
+            return sendError(res, 'Session not found', 'Unauthorized', 401);
         }
 
-        const isValidToken = await bcrypt.compare(refreshToken, user.refreshToken);
+        const isValidToken = await bcrypt.compare(refreshToken, session.refreshToken);
         if (!isValidToken) {
             return sendError(res, 'Refresh token mismatch', 'Unauthorized', 401);
         }
 
 
-        if (user.refreshTokenExp && new Date() > new Date(user.refreshTokenExp).getTime()) {
+        if (session.refreshTokenExp && new Date() > new Date(session.refreshTokenExp).getTime()) {
             return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
         }
 
-        const newAccessToken = generateAccessToken(user.id, user.role);
-        const newRefreshToken = generateRefreshToken(user.id);
+        const newAccessToken = generateAccessToken(userId, decoded.role);
+        const newRefreshToken = generateRefreshToken(userId);
         const newHashedRefreshToken = await hashToken(newRefreshToken);
 
-        await prisma.user.update({
-            where: { id: user.id },
+        const parser = new UAParser(req.headers['user-agent']);
+        const ua = parser.getResult();
+
+        const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+
+        const geo = geoip.lookup(ip);
+
+        await prisma.userSession.update({
+            where: { id: session.id },
             data: {
+                device: ua.device.model || 'Unknown',
+                os: ua.os.name || 'Unknown',
+                browser: ua.browser.name || 'Unknown',
+                location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
+                ipAddress: ip,
                 refreshToken: newHashedRefreshToken,
                 refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+                lastActive: new Date(),
             },
         });
 
@@ -2463,5 +2516,142 @@ export async function resetPassword(req, res) {
     } catch (err) {
         logger.error('resetPassword error:', err);
         return sendError(res, err.message, 'Password reset failed', 500);
+    }
+}
+
+export async function getUserSessions(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const sessions = await prisma.userSession.findMany({
+            where: { userId },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        return sendSuccess(res, sessions, 'User sessions fetched successfully', 200);
+    } catch (err) {
+        logger.error('getUserSessions error:', err);
+        return sendError(res, 'Internal Server Error', err.message || 'Failed to fetch sessions', 500);
+    }
+}
+
+export async function removeUserSession(req, res) {
+    try {
+        const { userId } = req.user;
+        const { sessionId } = req.body;
+
+        if (!sessionId) {
+            return sendError(res, 'Missing fields', 'Session ID is required', 400);
+        }
+
+        const session = await prisma.userSession.findUnique({
+            where: { id: sessionId },
+        });
+
+        if (!session) {
+            return sendError(res, 'Session not found', 'Invalid session ID', 404);
+        }
+
+        if (session.userId !== userId) {
+            return sendError(res, 'Unauthorized', 'You do not have permission to delete this session', 403);
+        }
+
+        let refreshToken;
+
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            refreshToken = authHeader.split(' ')[1];
+        } else if (req.cookies && req.cookies.refreshToken) {
+            refreshToken = req.cookies.refreshToken;
+        }
+
+        if (!refreshToken) {
+            return sendError(res, 'Unauthorized', 'Missing refresh token', 401);
+        }
+        console.log(refreshToken);
+
+        const payload = verifyRefreshToken(refreshToken);
+        console.log(payload);
+
+        if (!payload || payload.userId !== userId) {
+            return sendError(res, 'Unauthorized', 'Invalid refresh token', 401);
+        }
+
+        const hashedCurrentToken = await hashToken(refreshToken);
+        const currentSession = await prisma.userSession.findFirst({
+            where: {
+                userId,
+                refreshToken: hashedCurrentToken,
+            },
+        });
+
+        if (currentSession?.id === sessionId) {
+            return sendError(res, 'Forbidden', 'You cannot remove your active session', 403);
+        }
+
+        await prisma.userSession.delete({
+            where: { id: sessionId },
+        });
+
+        return sendSuccess(res, null, 'Session removed successfully', 200);
+    } catch (err) {
+        logger.error('removeUserSession error:', err);
+        return sendError(res, 'Internal Server Error', err.message || 'Failed to remove session', 500);
+    }
+}
+
+export async function logoutAllOtherSessions(req, res) {
+    try {
+        const { userId } = req.user;
+
+        let currentRefreshToken;
+
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            currentRefreshToken = authHeader.split(' ')[1];
+        } else if (req.cookies && req.cookies.refreshToken) {
+            currentRefreshToken = req.cookies.refreshToken;
+        }
+
+        if (!currentRefreshToken) {
+            return sendError(res, 'No refresh token found', 'Unauthorized', 401);
+        }
+
+        const payload = verifyRefreshToken(currentRefreshToken);
+        if (!payload || payload.userId !== userId) {
+            return sendError(res, 'Invalid refresh token', 'Unauthorized', 401);
+        }
+
+        // Fetch all user sessions
+        const allSessions = await prisma.userSession.findMany({
+            where: { userId },
+        });
+
+        // Identify current session (using refresh token match)
+        let currentSession = null;
+        for (const session of allSessions) {
+            const isMatch = await bcrypt.compare(currentRefreshToken, session.refreshToken);
+            if (isMatch) {
+                currentSession = session;
+                break;
+            }
+        }
+
+        if (!currentSession) {
+            return sendError(res, 'Current session not found', 'Unauthorized', 401);
+        }
+
+        // Delete all sessions except current
+        await prisma.userSession.deleteMany({
+            where: {
+                userId,
+                id: { not: currentSession.id },
+            },
+        });
+
+        return sendSuccess(res, null, 'All other sessions removed.', 200);
+    } catch (err) {
+        logger.error('logoutAllOtherSessions error:', err);
+        return sendError(res, err.message, 'Failed to logout other sessions', 500);
     }
 }

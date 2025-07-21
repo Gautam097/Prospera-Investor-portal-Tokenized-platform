@@ -4,6 +4,8 @@
 
 generator client {
   provider = "prisma-client-js"
+  binaryTargets = ["native"]  // <- Only build for Alpine Linux (not all OSes)
+  engineType = "binary"       // <- Avoids bundling WASM or Node-API
 }
 
 datasource db {
@@ -131,6 +133,8 @@ model User {
   securityQuestions      UserSecurityQuestion[]
   onboardingQuestionnaire OnboardingQuestionnaire?
 
+  sessions               UserSession[]
+
   @@map("users")
   @@index([email])
 }
@@ -194,6 +198,28 @@ model PasswordChangeRequest {
   @@index([userId])
 
   @@map("password_change_request")
+}
+
+model UserSession {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  device      String
+  os          String
+  browser     String
+  location    String?
+  ipAddress   String?
+
+  refreshToken     String
+  refreshTokenExp  DateTime
+
+  isCurrent   Boolean  @default(false)
+  lastActive  DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([refreshToken])
 }
 
 // --------------------------------------------------

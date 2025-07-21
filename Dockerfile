@@ -1,27 +1,41 @@
+# Stage 1: Install production dependencies
+FROM node:18-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --only=production && npm cache clean --force
+
+# Stage 2: Build Prisma Client
+FROM node:18-alpine AS prisma
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci && npm cache clean --force
+
+COPY prisma ./prisma/
+RUN npx prisma generate && npm prune --production
+
+# Stage 3: Final runtime
 FROM node:18-alpine
 
+RUN apk add --no-cache dumb-init && \
+    addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
 WORKDIR /app
+RUN chmod 777 /app/logs
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=prisma /app/node_modules/.prisma ./node_modules/.prisma
+COPY --chown=nodejs:nodejs package.json ./
+COPY --chown=nodejs:nodejs prisma ./prisma/
+COPY --chown=nodejs:nodejs src ./src/
+COPY --chown=nodejs:nodejs server.js ./
 
-# Copy package files
-COPY package*.json ./
+# Strip junk from node_modules
+RUN find node_modules -name "*.md" -delete && \
+    find node_modules -name "*.map" -delete && \
+    find node_modules -type d -name "test" -o -name "tests" | xargs rm -rf
 
-# Install dependencies
-RUN npm ci --only=production
+RUN mkdir -p uploads && chown nodejs:nodejs uploads
 
-# Copy source code
-COPY . .
-
-# Generate Prisma client
-RUN npx prisma generate
-
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs
-RUN adduser -S nodejs -u 1001
-
-# Change ownership of the app directory
-RUN chown -R nodejs:nodejs /app
 USER nodejs
-
-EXPOSE 3000
-
-CMD ["npm", "start"]
+EXPOSE 8080
+CMD ["dumb-init", "node", "server.js"]

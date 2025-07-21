@@ -1,0 +1,14 @@
+node_modules
+uploads
+.env
+.env.*
+*.log
+.git
+Dockerfile
+.dockerignore
+*.md
+*.ts
+coverage
+tests
+.vscode
+.idea

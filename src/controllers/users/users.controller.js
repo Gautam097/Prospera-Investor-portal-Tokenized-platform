@@ -9,6 +9,7 @@ import redis from '../../utils/redisClient.js';
 import { validateEmail } from '../../validators/index.js';
 import { createEmailChangeNotificationTemplate } from '../../services/email/templates/index.js';
 import { sendEmail } from '../../services/email/index.js';
+import phone from 'phone';
 
 /**
  * @swagger
@@ -956,10 +957,10 @@ export async function initiateNewEmailOtp(req, res) {
         const pending = JSON.stringify({ newEmail, otp });
         await redis.setex(`user:${userId}:change-email:pending`, 600, pending);
 
-        const resultEmail = await sendOTPByEmail(newEmail, otp, expiresAt, 'REGISTER');
-        // if (!resultEmail.success) {
-        //     return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
-        // }
+        const resultEmail = await sendOTPByEmail(newEmail, otp, expiresAt, 'EMAIL_UPDATE');
+        if (!resultEmail.success) {
+            return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
+        }
 
         return sendSuccess(res, null, 'OTP sent to new email.');
     } catch (err) {
@@ -1125,6 +1126,171 @@ export async function confirmNewEmail(req, res) {
         ]);
 
         return sendSuccess(res, { oldEmail, newEmail }, 'Email updated successfully.');
+    } catch (err) {
+        logger.error('confirmNewEmail error:', err);
+        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to update email', 500);
+    }
+}
+
+export async function verifyCurrentMfaForPhoneNumberChange(req, res) {
+    try {
+        const { userId } = req.user;
+        const { token } = req.body;
+
+        if (!token) {
+            return sendError(res, 'Missing token', 'MFA token required', 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { phoneNumber: true, mfaSecret: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+        if (!user.mfaSecret) {
+            return sendError(res, 'MFA not configured', 'Forbidden', 403);
+        }
+
+        const ok = speakeasy.totp.verify({
+            secret: user.mfaSecret,
+            encoding: 'base32',
+            token,
+            window: 1,
+        });
+
+        if (!ok) {
+            return sendError(res, 'Invalid MFA token', 'Unauthorized', 401);
+        }
+
+        await redis.setex(`user:${userId}:change-phone-number:auth`, 600, '1');
+
+        return sendSuccess(res, null, 'MFA verified. You may now provide a new email.');
+    } catch (err) {
+        logger.error('verifyCurrentMfaForEmailChange error:', err);
+        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to verify MFA', 500);
+    }
+}
+
+export async function initiateNewPhoneNumberOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { newPhoneNumber } = req.body;
+
+        if (!newPhoneNumber) {
+            return sendError(res, 'Missing fields', 'New Phone Number is required', 400);
+        }
+
+        const phoneResult = phone(newPhoneNumber);
+        if (!phoneResult.isValid) {
+            return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
+        }
+
+        const authFlag = await redis.get(`user:${userId}:change-phone-number:auth`);
+        if (!authFlag) {
+            return sendError(res, 'MFA step required', 'Please verify MFA before changing Phone Number', 403);
+        }
+
+        const exists = await prisma.user.findUnique({
+            where: { phoneNumber: newPhoneNumber },
+            select: { id: true },
+        });
+        if (exists) {
+            return sendError(res, 'Phone Number already in use', 'Choose a different phone Number', 409);
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const pending = JSON.stringify({ newPhoneNumber, otp });
+        await redis.setex(`user:${userId}:change-phone-number:pending`, 600, pending);
+
+        const resultSms = await sendOTPBySms(newPhoneNumber, otp, expiresAt, 'NUMBER_UPDATE');
+        if (!resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
+        }
+
+        return sendSuccess(res, null, 'OTP sent to new Phone Number.');
+    } catch (err) {
+        logger.error('initiateNewEmailOtp error:', err);
+        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to send email OTP', 500);
+    }
+}
+
+export async function confirmNewPhoneNumber(req, res) {
+    try {
+        const { userId } = req.user;
+        const { newPhoneNumber, otp } = req.body;
+
+        if (!newPhoneNumber) {
+            return sendError(res, 'Missing fields', 'New email and OTP are required', 400);
+        }
+
+        const pendingRaw = await redis.get(`user:${userId}:change-phone-number:pending`);
+        if (!pendingRaw) {
+            return sendError(res, 'Expired', 'No pending email change or OTP expired', 400);
+        }
+
+        let pending;
+        try {
+            pending = JSON.parse(pendingRaw);
+        } catch {
+            return sendError(res, 'Invalid state', 'Pending email change corrupted', 500);
+        }
+
+        if (pending.otp !== otp) {
+            return sendError(res, 'Invalid OTP', 'Incorrect code', 400);
+        }
+
+        // Recheck uniqueness (race condition protection)
+        const exists = await prisma.user.findUnique({
+            where: { phoneNumber: newPhoneNumber },
+            select: { id: true },
+        });
+
+        if (exists) {
+            return sendError(res, 'Phone Number already in use', 'Choose a different phone number', 409);
+        }
+
+        // Get current user (for old email reference)
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+        });
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+        const oldPhoneNumber = user.phoneNumber;
+
+        // Notify both emails
+        const resultOldNumber = await sendMessage({
+            to: oldPhoneNumber,
+            messageBody: `Your Number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for prospera`,
+        });
+
+        const resultNewNumber = await sendMessage({
+            to: oldPhoneNumber,
+            messageBody: `Your Number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for prospera`,
+        });
+
+        if (!resultOldNumber.success || !resultNewNumber.success) {
+            return sendError(res, 'Failed to send phone Number', 'Phone Number change failed', 500);
+        }
+
+        await prisma.user.update({
+            where: { id: userId },
+            data: {
+                phoneNumber: newPhoneNumber,
+            },
+        });
+
+        await Promise.all([
+            redis.del(`user:${userId}:change-phone-number:auth`),
+            redis.del(`user:${userId}:change-phone-number:pending`),
+        ]);
+
+        return sendSuccess(res, { oldPhoneNumber, newPhoneNumber }, 'Phone Number updated successfully.');
     } catch (err) {
         logger.error('confirmNewEmail error:', err);
         return sendError(res, 'Internal Server Error', err.message ?? 'Failed to update email', 500);

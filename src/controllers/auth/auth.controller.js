@@ -2519,6 +2519,47 @@ export async function resetPassword(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/sessions:
+ *   get:
+ *     summary: Get user session history
+ *     description: Retrieves a list of all login sessions for the authenticated user.
+ *     tags:
+ *       - auth
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: User sessions fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: User sessions fetched successfully
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/UserSession'
+ *       401:
+ *         description: Unauthorized – Invalid or expired token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function getUserSessions(req, res) {
     try {
         const { userId } = req.user;
@@ -2535,6 +2576,73 @@ export async function getUserSessions(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/sessions/remove:
+ *   delete:
+ *     summary: Remove a user session
+ *     description: Deletes a specific user session by session ID, except the currently active session.
+ *     tags:
+ *       - auth
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               sessionId:
+ *                 type: string
+ *                 example: "sess_01GZ59ZK2B6CV3TZVE6Q7GVD5V"
+ *             required:
+ *               - sessionId
+ *     responses:
+ *       200:
+ *         description: Session removed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Session removed successfully
+ *       400:
+ *         description: Missing session ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Attempt to delete active session or forbidden action
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Session not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function removeUserSession(req, res) {
     try {
         const { userId } = req.user;
@@ -2600,6 +2708,43 @@ export async function removeUserSession(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/sessions/remove-others:
+ *   delete:
+ *     summary: Logout all other sessions
+ *     description: Removes all user sessions except the current active one.
+ *     tags:
+ *       - auth
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: All other sessions removed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: All other sessions removed.
+ *       401:
+ *         description: Unauthorized - Missing or invalid refresh token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function logoutAllOtherSessions(req, res) {
     try {
         const { userId } = req.user;

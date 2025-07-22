@@ -1,46 +1,35 @@
-# Stage 1: Install Node.js deps
+# Stage 1: deps
 FROM node:18-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --only=production && npm cache clean --force
 
-# Stage 2: Build Prisma Client
+# Stage 2: prisma
 FROM node:18-alpine AS prisma
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci && npm cache clean --force
 COPY prisma ./prisma/
-RUN npx prisma generate && npm prune --production
+RUN npx prisma generate
+RUN rm -rf node_modules/.bin prisma
 
-# Stage 3: Final runtime image with Redis and Node.js
+# Final stage
 FROM node:18-alpine
 
-# Install Redis and supervisor
-RUN apk update && apk add --no-cache dumb-init redis supervisor
+RUN apk add --no-cache dumb-init
 
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
+RUN addgroup -S nodejs -g 1001 && adduser -S nodejs -u 1001
+USER nodejs
 
 WORKDIR /app
 
-# Copy built dependencies
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=prisma /app/node_modules/.prisma ./node_modules/.prisma
-
-# Copy app source
 COPY package.json ./
-COPY prisma ./prisma/
 COPY src ./src/
 COPY server.js ./
 COPY .env .env
 
-# Copy supervisor config
-COPY supervisord.conf /etc/supervisord.conf
+EXPOSE 8080
 
-# Permissions
-RUN chown -R nodejs:nodejs /app
-
-USER nodejs
-EXPOSE 8080 6379
-
-CMD ["dumb-init", "supervisord", "-c", "/etc/supervisord.conf"]
+CMD ["dumb-init", "node", "server.js"]

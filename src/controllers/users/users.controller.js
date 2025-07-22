@@ -9,7 +9,9 @@ import redis from '../../utils/redisClient.js';
 import { validateEmail } from '../../validators/index.js';
 import { createEmailChangeNotificationTemplate } from '../../services/email/templates/index.js';
 import { sendEmail } from '../../services/email/index.js';
-import phone from 'phone';
+import pkg from 'phone';
+import { sendMessage } from '../../services/twilio/twilio.js';
+const phone = pkg.default;
 
 /**
  * @swagger
@@ -1192,7 +1194,7 @@ export async function initiateNewPhoneNumberOtp(req, res) {
             return sendError(res, 'MFA step required', 'Please verify MFA before changing Phone Number', 403);
         }
 
-        const exists = await prisma.user.findUnique({
+        const exists = await prisma.user.findFirst({
             where: { phoneNumber: newPhoneNumber },
             select: { id: true },
         });
@@ -1244,7 +1246,7 @@ export async function confirmNewPhoneNumber(req, res) {
         }
 
         // Recheck uniqueness (race condition protection)
-        const exists = await prisma.user.findUnique({
+        const exists = await prisma.user.findFirst({
             where: { phoneNumber: newPhoneNumber },
             select: { id: true },
         });
@@ -1256,7 +1258,7 @@ export async function confirmNewPhoneNumber(req, res) {
         // Get current user (for old email reference)
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { email: true },
+            select: { phoneNumber: true },
         });
         if (!user) {
             return sendError(res, 'User not found', 'Unauthorized', 401);
@@ -1270,11 +1272,11 @@ export async function confirmNewPhoneNumber(req, res) {
         });
 
         const resultNewNumber = await sendMessage({
-            to: oldPhoneNumber,
+            to: newPhoneNumber,
             messageBody: `Your Number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for prospera`,
         });
 
-        if (!resultOldNumber.success || !resultNewNumber.success) {
+        if (!resultOldNumber.success && !resultNewNumber.success) {
             return sendError(res, 'Failed to send phone Number', 'Phone Number change failed', 500);
         }
 

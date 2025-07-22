@@ -21,6 +21,10 @@ router.route('/update/email/verify-mfa').put(userAuth, UserController.verifyCurr
 router.route('/update/email/send-otp').put(userAuth, UserController.initiateNewEmailOtp);
 router.route('/update/email/verify-otp').put(userAuth, UserController.confirmNewEmail);
 
+router.route('/update/phone-number/verify-mfa').put(userAuth, UserController.verifyCurrentMfaForPhoneNumberChange);
+router.route('/update/phone-number/send-otp').put(userAuth, UserController.initiateNewPhoneNumberOtp);
+router.route('/update/phone-number/verify-otp').put(userAuth, UserController.confirmNewPhoneNumber);
+
 router.route('/update/mfa/init').put(userAuth, UserController.sendMfaOtp);
 router.route('/update/mfa/verify-otp').put(userAuth, UserController.updateUserMfa);
 router.route('/update/mfa/verify-mfa').put(userAuth, UserController.verifyAndSaveMfa);

@@ -1,7 +1,9 @@
 import app from './src/app.js';
 import prisma from './src/config/database.js';
 import logger from './src/utils/winston.logger.js';
+import dotenv from 'dotenv';
 
+dotenv.config();
 const PORT = process.env.PORT || 3000;
 
 async function startServer() {

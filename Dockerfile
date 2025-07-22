@@ -1,4 +1,4 @@
-# Stage 1: Install production dependencies
+# Stage 1: Install Node.js deps
 FROM node:18-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -9,33 +9,38 @@ FROM node:18-alpine AS prisma
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci && npm cache clean --force
-
 COPY prisma ./prisma/
 RUN npx prisma generate && npm prune --production
 
-# Stage 3: Final runtime
+# Stage 3: Final runtime image with Redis and Node.js
 FROM node:18-alpine
 
-RUN apk add --no-cache dumb-init && \
-    addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
+# Install Redis and supervisor
+RUN apk update && apk add --no-cache dumb-init redis supervisor
+
+# Create non-root user
+RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
 
 WORKDIR /app
-RUN chmod 777 /app/logs
+
+# Copy built dependencies
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=prisma /app/node_modules/.prisma ./node_modules/.prisma
-COPY --chown=nodejs:nodejs package.json ./
-COPY --chown=nodejs:nodejs prisma ./prisma/
-COPY --chown=nodejs:nodejs src ./src/
-COPY --chown=nodejs:nodejs server.js ./
 
-# Strip junk from node_modules
-RUN find node_modules -name "*.md" -delete && \
-    find node_modules -name "*.map" -delete && \
-    find node_modules -type d -name "test" -o -name "tests" | xargs rm -rf
+# Copy app source
+COPY package.json ./
+COPY prisma ./prisma/
+COPY src ./src/
+COPY server.js ./
+COPY .env .env
 
-RUN mkdir -p uploads && chown nodejs:nodejs uploads
+# Copy supervisor config
+COPY supervisord.conf /etc/supervisord.conf
+
+# Permissions
+RUN chown -R nodejs:nodejs /app
 
 USER nodejs
-EXPOSE 8080
-CMD ["dumb-init", "node", "server.js"]
+EXPOSE 8080 6379
+
+CMD ["dumb-init", "supervisord", "-c", "/etc/supervisord.conf"]

@@ -44,6 +44,9 @@ enum OtpPurpose {
   REGISTER
   FORGOT_PASSWORD
   PASSWORD_RESET
+  MFA_UPDATE
+  EMAIL_UPDATE
+  PHONE_UPDATE
 }
 
 enum RegistrationStep {
@@ -262,6 +265,7 @@ model UserOtp {
   email       String
   phoneNumber String?
   code        String
+  secret      String?
   purpose     OtpPurpose
   expiresAt   DateTime
   createdAt   DateTime @default(now())

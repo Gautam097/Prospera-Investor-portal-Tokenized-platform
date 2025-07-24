@@ -321,7 +321,7 @@ export async function registerInit(req, res) {
  */
 export async function resendRegisterOtp(req, res) {
     try {
-        const { email, phoneNumber } = req.body;
+        const { email } = req.body;
 
         if (!email?.trim()) {
             return sendError(res, 'Missing Email', 'Email is required.', 400);
@@ -331,15 +331,11 @@ export async function resendRegisterOtp(req, res) {
             return sendError(res, 'Invalid email format', 'Bad Request', 400);
         }
 
-        const phoneResult = phone(phoneNumber);
-        if (!phoneResult.isValid) {
-            return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
-        }
-
         const pending = await prisma.pendingUserRegistration.findUnique({
-            where: { email, phoneNumber },
+            where: { email },
         });
 
+        const phoneNumber = pending.phoneNumber;
         if (!pending) {
             return sendError(res, 'No pending registration found', 'Unauthorized', 401);
         }

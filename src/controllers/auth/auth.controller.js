@@ -1023,7 +1023,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
 
         return sendSuccess(
             res,
-            { userId: user.id, email },
+            { userId: user.id, email, investorType: user.investorType },
             'User registered successfully with onboarding details'
         );
     } catch (error) {

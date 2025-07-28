@@ -321,7 +321,7 @@ export async function registerInit(req, res) {
  */
 export async function resendRegisterOtp(req, res) {
     try {
-        const { email, phoneNumber } = req.body;
+        const { email } = req.body;
 
         if (!email?.trim()) {
             return sendError(res, 'Missing Email', 'Email is required.', 400);
@@ -331,15 +331,11 @@ export async function resendRegisterOtp(req, res) {
             return sendError(res, 'Invalid email format', 'Bad Request', 400);
         }
 
-        const phoneResult = phone(phoneNumber);
-        if (!phoneResult.isValid) {
-            return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
-        }
-
         const pending = await prisma.pendingUserRegistration.findUnique({
-            where: { email, phoneNumber },
+            where: { email },
         });
 
+        const phoneNumber = pending.phoneNumber;
         if (!pending) {
             return sendError(res, 'No pending registration found', 'Unauthorized', 401);
         }
@@ -1025,9 +1021,66 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
 
         await prisma.pendingUserRegistration.delete({ where: { email } });
 
+        await prisma.loginSession.create({
+            data: {
+                email,
+                emailVerified: true,
+            },
+        });
+
+        const accessToken = generateAccessToken(user.id, user.role);
+        const refreshToken = generateRefreshToken(user.id);
+
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        const parser = new UAParser(req.headers['user-agent']);
+        const ua = parser.getResult();
+
+        const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+
+        const geo = geoip.lookup(ip);
+
+        await prisma.userSession.create({
+            data: {
+                userId: user.id,
+                device: ua.device.model || 'Unknown',
+                os: ua.os.name || 'Unknown',
+                browser: ua.browser.name || 'Unknown',
+                location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
+                ipAddress: ip,
+                refreshToken: hashedRefreshToken,
+                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+                isCurrent: true,
+            },
+        });
+
+        await prisma.user.update({
+            where: { email },
+            data: {
+                lastLogin: new Date(),
+            },
+        });
+
+        setCookie(res, 'refreshToken', refreshToken, {
+            maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+        });
+
+        setCookie(res, 'accessToken', accessToken, {
+            maxAge: 15 * 60 * 1000, // 15 minutes
+        });
+
         return sendSuccess(
             res,
-            { userId: user.id, email },
+            {
+                userId: user.id,
+                email,
+                investorType: user.investorType,
+                userType: user.userType,
+                auth: {
+                    accessToken,
+                    refreshToken,
+                }
+            },
             'User registered successfully with onboarding details'
         );
     } catch (error) {
@@ -1102,7 +1155,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
  */
 export async function startKycRedirect(req, res) {
     try {
-        const { userId } = req.body;
+        const { userId } = req.user;
 
         const user = await prisma.user.findUnique({
             where: { id: userId },

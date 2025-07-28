@@ -13,7 +13,7 @@ router.route('/register/security-questions').post(AuthController.submitSecurityQ
 router.route('/register/mfa-complete').post(AuthController.completeMfa);
 router.route('/register/complete').post(AuthController.submitOnboardingQuestionnaireAndRegister);
 
-router.route('/kyc/start').post(AuthController.startKycRedirect);
+router.route('/kyc/start').get(userAuth, AuthController.startKycRedirect);
 router.route('/kyc/callback').post(AuthController.handleSumsubWebhook);
 router.route('/kyc/:applicantId').post(AuthController.getApplicantInfom);
 

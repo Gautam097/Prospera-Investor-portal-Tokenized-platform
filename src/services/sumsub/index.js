@@ -14,10 +14,8 @@ function createSignature(url, method, data = null) {
     const signature = crypto.createHmac('sha256', SUMSUB_SECRET_KEY);
     signature.update(`${ts}${method.toUpperCase()}${url}`);
 
-    if (data instanceof FormData) {
-        signature.update(data.getBuffer());
-    } else if (data) {
-        signature.update(data);
+    if (data) {
+        signature.update(typeof data === 'string' ? data : JSON.stringify(data));
     }
 
     return {
@@ -29,14 +27,25 @@ function createSignature(url, method, data = null) {
 }
 
 async function getWebSDKLink(levelName, userId) {
-    const url = `/resources/sdkIntegrations/levels/${encodeURIComponent(levelName)}/websdkLink?externalUserId=${userId}`;
+    const urlPath = `/resources/sdkIntegrations/levels/${encodeURIComponent(levelName)}/websdkLink?externalUserId=${userId}`;
     const method = 'POST';
-    const headers = createSignature(url, method);
+
+    // Body with return URLs
+    const body = JSON.stringify({
+        successUrl: `${process.env.CLIENT_BASE_URL}/Home`,
+        errorUrl: `${process.env.CLIENT_BASE_URL}/kyc-failed`
+    });
+
+    const headers = {
+        ...createSignature(urlPath, method, body),
+        'Content-Type': 'application/json',
+    };
 
     try {
-        const response = await fetch(SUMSUB_BASE_URL + url, {
+        const response = await fetch(SUMSUB_BASE_URL + urlPath, {
             method,
             headers,
+            body,
         });
 
         const data = await response.json();

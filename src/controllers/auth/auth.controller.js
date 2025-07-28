@@ -1155,7 +1155,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
  */
 export async function startKycRedirect(req, res) {
     try {
-        const { userId } = req.body;
+        const { userId } = req.user;
 
         const user = await prisma.user.findUnique({
             where: { id: userId },

@@ -1021,9 +1021,66 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
 
         await prisma.pendingUserRegistration.delete({ where: { email } });
 
+        await prisma.loginSession.create({
+            data: {
+                email,
+                emailVerified: true,
+            },
+        });
+
+        const accessToken = generateAccessToken(user.id, user.role);
+        const refreshToken = generateRefreshToken(user.id);
+
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        const parser = new UAParser(req.headers['user-agent']);
+        const ua = parser.getResult();
+
+        const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+
+        const geo = geoip.lookup(ip);
+
+        await prisma.userSession.create({
+            data: {
+                userId: user.id,
+                device: ua.device.model || 'Unknown',
+                os: ua.os.name || 'Unknown',
+                browser: ua.browser.name || 'Unknown',
+                location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
+                ipAddress: ip,
+                refreshToken: hashedRefreshToken,
+                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+                isCurrent: true,
+            },
+        });
+
+        await prisma.user.update({
+            where: { email },
+            data: {
+                lastLogin: new Date(),
+            },
+        });
+
+        setCookie(res, 'refreshToken', refreshToken, {
+            maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+        });
+
+        setCookie(res, 'accessToken', accessToken, {
+            maxAge: 15 * 60 * 1000, // 15 minutes
+        });
+
         return sendSuccess(
             res,
-            { userId: user.id, email, investorType: user.investorType, userType: user.userType },
+            {
+                userId: user.id,
+                email,
+                investorType: user.investorType,
+                userType: user.userType,
+                auth: {
+                    accessToken,
+                    refreshToken,
+                }
+            },
             'User registered successfully with onboarding details'
         );
     } catch (error) {

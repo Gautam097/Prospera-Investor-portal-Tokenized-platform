@@ -129,12 +129,16 @@ model User {
   userType               UserType               @default(INDIVIDUAL)
   investorType           InvestorType           @default(RETAIL_INVESTOR)
   verficationStatus      UserVerificationStatus @default(UNVERIFIED)
+  preferredCurrencyId    String?
+  preferredCurrency      SupportedCurrency?     @relation("UserPreferredCurrency", fields: [preferredCurrencyId], references: [id])
 
+  // Relations
   profile                UserProfile?
   securityQuestions      UserSecurityQuestion[]
-  onboardingQuestionnaire OnboardingQuestionnaire?
-
   sessions               UserSession[]
+  onboardingQuestionnaire OnboardingQuestionnaire?
+  tokenHoldings          TokenHoldings?
+  wallet                 Wallet?
 
   @@map("users")
   @@index([email])
@@ -284,4 +288,102 @@ model SecurityQuestion {
   maxAnswerLength Int
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// --------------------------------------------------
+// WALLET MODELS
+// --------------------------------------------------
+
+model SupportedToken {
+  id             String          @id @default(cuid())
+  symbol         String          @unique @map("symbol")           // e.g., BTC, ETH, PROSPERA
+  name           String                                           // Bitcoin, Ethereum, etc.
+  logoUrl        String?                                          // Optional
+  isActive       Boolean         @default(true)
+
+  // Relations
+  cryptoHoldings CryptoHolding[]
+
+  @@map("supported_tokens")
+}
+
+model SupportedCurrency {
+  id             String          @id @default(cuid())
+  code           String          @unique @map("code")
+  name           String
+  symbol         String
+  isActive       Boolean         @default(true)
+
+  // Relations
+  fiatHoldings   FiatHolding[]
+  preferredByUsers User[]        @relation("UserPreferredCurrency")
+
+  @@map("supported_currencies")
+}
+
+model TokenPrice {
+  id           String    @id @default(cuid())
+  tokenSymbol  String                                           // e.g., BTC, ETH, PROSPERA
+  currency     String                                           // e.g., USD, INR
+  price        Decimal   @db.Decimal(18, 8)                     // Price of 1 token in this currency
+  timestamp    DateTime  @default(now())
+
+  @@unique([tokenSymbol, currency])
+  @@map("token_prices")
+}
+
+model TokenHoldings {
+  id             String   @id @default(cuid())
+  userId         String   @unique @map("user_id")
+  liquidTokens   Decimal  @default(0) @db.Decimal(18, 8) @map("liquid_tokens")  // Available for staking
+  stakedTokens   Decimal  @default(0) @db.Decimal(18, 8) @map("staked_tokens")  // Currently staked
+  lastUpdated    DateTime @default(now()) @updatedAt @map("last_updated")
+
+  // Relations
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("token_holdings")
+}
+
+model Wallet {
+  id              String         @id @default(cuid())
+  userId          String         @unique @map("user_id")
+
+  // Relations
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cryptoHoldings  CryptoHolding[]
+  fiatHoldings    FiatHolding[]
+  // transactions    Transaction[]
+
+  @@map("wallet")
+}
+
+model CryptoHolding {
+  id          String         @id @default(cuid())
+  walletId    String         @map("wallet_id")
+  tokenId     String         @map("token_id")
+  amount      Decimal        @default(0) @db.Decimal(18, 8)
+  updatedAt   DateTime       @default(now()) @updatedAt
+
+  // Relations
+  wallet      Wallet         @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  token       SupportedToken @relation(fields: [tokenId], references: [id])
+
+  @@unique([walletId, tokenId])
+  @@map("crypto_holdings")
+}
+
+model FiatHolding {
+  id          String            @id @default(cuid())
+  walletId    String            @map("wallet_id")
+  currencyId  String            @map("currency_id")
+  amount      Decimal           @default(0) @db.Decimal(18, 2)
+  updatedAt   DateTime          @default(now()) @updatedAt
+
+  // Relations
+  wallet      Wallet            @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  currency    SupportedCurrency @relation(fields: [currencyId], references: [id])
+
+  @@unique([walletId, currencyId])
+  @@map("fiat_holdings")
 }

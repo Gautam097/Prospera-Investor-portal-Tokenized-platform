@@ -52,7 +52,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // Health check endpoint
-app.get('/health', ServerStatus.getServerLoadInfo, (req, res) => {
+app.get('/api/health', ServerStatus.getServerLoadInfo, (req, res) => {
     const uptime = ServerStatus.calculateUptime();
     const serverLoadInfo = req.serverLoadInfo;
     const response = {

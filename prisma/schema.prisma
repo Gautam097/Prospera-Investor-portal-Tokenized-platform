@@ -299,38 +299,65 @@ model SupportedToken {
   code           String          @unique @map("code")             // e.g., BTC, ETH, PROSPERA
   name           String                                           // Bitcoin, Ethereum, etc.
   symbol         String
-  logoUrl        String?                                          // Optional
+  logoUrl        String?
   isActive       Boolean         @default(true)
 
   // Relations
   cryptoHoldings CryptoHolding[]
+  tokenPrices    TokenPrice[]
 
   @@map("supported_tokens")
 }
 
 model SupportedCurrency {
-  id             String          @id @default(cuid())
-  code           String          @unique @map("code")
+  id             String           @id @default(cuid())
+  code           String           @unique @map("code")
   name           String
   symbol         String
-  isActive       Boolean         @default(true)
+  isActive       Boolean          @default(true)
 
-  // Relations
-  fiatHoldings   FiatHolding[]
-  preferredByUsers User[]        @relation("UserPreferredCurrency")
+  // Required reverse relations 👇
+  tokenPrices              TokenPrice[]     @relation("TokenPriceCurrency")         // For TokenPrice.quoteCurrency
+  pricedAsCurrency         CurrencyPrice[]  @relation("PricedCurrency")             // For CurrencyPrice.currency
+  usedAsReferenceCurrency  CurrencyPrice[]  @relation("ReferenceCurrency")          // For CurrencyPrice.referenceCurrency
+
+  // Other relations
+  fiatHoldings       FiatHolding[]
+  preferredByUsers   User[]           @relation("UserPreferredCurrency")
 
   @@map("supported_currencies")
 }
 
 model TokenPrice {
-  id           String    @id @default(cuid())
-  tokenSymbol  String                                           // e.g., BTC, ETH, PROSPERA
-  currency     String                                           // e.g., USD, INR
-  price        Decimal   @db.Decimal(18, 8)                     // Price of 1 token in this currency
-  timestamp    DateTime  @default(now())
+  id              String            @id @default(cuid())
 
-  @@unique([tokenSymbol, currency])
+  token           SupportedToken    @relation(fields: [tokenId], references: [id])
+  tokenId         String
+
+  quoteCurrency   SupportedCurrency @relation("TokenPriceCurrency", fields: [quoteCurrencyId], references: [id])
+  quoteCurrencyId String
+
+  price           Decimal           @db.Decimal(18, 8)
+  timestamp       DateTime          @default(now())
+
+  @@unique([tokenId, quoteCurrencyId])
   @@map("token_prices")
+}
+
+model CurrencyPrice {
+  id                    String            @id @default(cuid())
+
+  currency              SupportedCurrency @relation("PricedCurrency", fields: [currencyId], references: [id])
+  currencyId            String
+
+  referenceCurrency     SupportedCurrency @relation("ReferenceCurrency", fields: [referenceCurrencyId], references: [id])
+  referenceCurrencyId   String
+
+  price                 Decimal           @db.Decimal(18, 8)
+  timestamp             DateTime          @default(now())
+
+  @@unique([currencyId, referenceCurrencyId])
+  @@map("currency_prices")
 }
 
 model TokenHoldings {

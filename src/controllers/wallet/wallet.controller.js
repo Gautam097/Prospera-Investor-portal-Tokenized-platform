@@ -2,6 +2,7 @@ import prisma from '../../lib/prisma.js';
 import logger from '../../utils/winston.logger.js';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
+import { formatStatus, formatTransactionType } from '../../utils/index.js';
 
 export const seedWalletForUser = async (req, res) => {
     try {
@@ -138,8 +139,6 @@ export async function getUserWalletDetails(req, res) {
             },
         });
 
-        console.log(fiatPrices);
-
         const fiatPriceMap = Object.fromEntries(
             fiatPrices.map(p => [p.currency.code, Number(p.price)])
         );
@@ -220,5 +219,74 @@ export async function getUserWalletDetails(req, res) {
     } catch (error) {
         console.error('Error fetching wallet details:', error);
         res.status(500).json({ message: 'Internal server error' });
+    }
+}
+
+export async function getUserRecentWalletTransactions(req, res) {
+    try {
+        const { userId } = req.user;
+
+        if (!userId) {
+            return res.status(401).json({ message: 'Unauthorized: User ID missing' });
+        }
+
+        // Pagination
+        const pageSize = 10;
+        const page = parseInt(req.query.page) || 1;
+        const skip = (page - 1) * pageSize;
+
+        // Filters
+        const fromDate = req.query.fromDate ? new Date(req.query.fromDate) : undefined;
+        const toDate = req.query.toDate ? new Date(req.query.toDate) : undefined;
+        const typeFilter = req.query.type
+            ? req.query.type.split(',')  // allow ?type=PURCHASE,SELL
+            : ['PURCHASE', 'SELL', 'FIAT_DEPOSIT', 'FIAT_WITHDRAW', 'CRYPTO_SEND', 'CRYPTO_RECEIVE'];
+        const statusFilter = req.query.status ? req.query.status.toUpperCase() : undefined;
+
+        // Build Prisma filter
+        const where = {
+            userId,
+            type: { in: typeFilter },
+            ...(statusFilter && { status: statusFilter }),
+            ...(fromDate || toDate
+                ? {
+                    timestamp: {
+                        ...(fromDate && { gte: fromDate }),
+                        ...(toDate && { lte: toDate }),
+                    },
+                }
+                : {}),
+        };
+
+        const transactions = await prisma.transaction.findMany({
+            where,
+            orderBy: {
+                timestamp: 'desc',
+            },
+            skip,
+            take: pageSize,
+        });
+
+        const formatted = transactions.map(tx => ({
+            date: tx.timestamp.toISOString().split('T')[0],
+            amount: `${tx.currencySymbol ?? ''}${Number(tx.amount).toLocaleString()}`,
+            action: formatTransactionType(tx.type),
+            status: formatStatus(tx.status),
+        }));
+
+        return res.json({
+            page,
+            pageSize,
+            filters: {
+                type: typeFilter,
+                status: statusFilter ?? 'ALL',
+                fromDate: fromDate?.toISOString() ?? null,
+                toDate: toDate?.toISOString() ?? null,
+            },
+            transactions: formatted,
+        });
+    } catch (err) {
+        console.error('Error fetching wallet transactions:', err);
+        return res.status(500).json({ message: 'Internal server error' });
     }
 }

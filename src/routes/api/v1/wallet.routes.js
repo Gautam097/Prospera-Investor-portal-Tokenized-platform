@@ -10,6 +10,7 @@ router.route('/seedWalletForUser').post(userAuth, WalletController.seedWalletFor
 
 // GET ROUTES
 router.route('/').get(userAuth, WalletController.getUserWalletDetails);
+router.route('/transactions').get(userAuth, WalletController.getUserRecentWalletTransactions);
 
 // POST ROUTES
 

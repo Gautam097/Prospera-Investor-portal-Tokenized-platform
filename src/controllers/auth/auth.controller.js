@@ -2067,11 +2067,26 @@ export async function refreshAccessToken(req, res) {
 
         const userId = decoded.userId;
 
-        const session = await prisma.userSession.findFirst({
+        // Get all sessions for the user
+        const sessions = await prisma.userSession.findMany({
             where: {
-                userId
+                userId: userId
             },
         });
+
+        if (!sessions || sessions.length === 0) {
+            return sendError(res, 'No sessions found', 'Unauthorized', 401);
+        }
+
+        // Find the session that matches this refresh token
+        let session = null;
+        for (const sess of sessions) {
+            const isValidToken = await bcrypt.compare(refreshToken, sess.refreshToken);
+            if (isValidToken) {
+                session = sess;
+                break;
+            }
+        }
 
         if (!session) {
             return sendError(res, 'Session not found', 'Unauthorized', 401);

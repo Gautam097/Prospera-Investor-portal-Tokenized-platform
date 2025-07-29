@@ -101,7 +101,7 @@ export const seedWalletForUser = async (req, res) => {
 export async function getUserWalletDetails(req, res) {
     try {
         const { userId } = req.user;
-        if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+        if (!userId) return sendError(res, 'Unauthorized', 'Unauthorized', 401);
 
         // Fetch user wallet and preferences
         const user = await prisma.user.findUnique({
@@ -118,7 +118,7 @@ export async function getUserWalletDetails(req, res) {
             },
         });
 
-        if (!user?.wallet) return res.status(404).json({ message: 'Wallet not found' });
+        if (!user?.wallet) return sendError(res, 'Wallet not found', 'Wallet not found', 404);
 
         const preferredCurrencyCode = user.preferredCurrency?.code || 'USD';
 
@@ -202,7 +202,7 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         // Final Response
         // ================================
-        return res.status(200).json({
+        return sendSuccess(res, {
             walletId: user.wallet.id,
             preferredCurrency: preferredCurrencyCode,
             totalBalance: (totalFiat + totalCrypto).toFixed(2),
@@ -217,17 +217,16 @@ export async function getUserWalletDetails(req, res) {
             },
         });
     } catch (error) {
-        console.error('Error fetching wallet details:', error);
-        res.status(500).json({ message: 'Internal server error' });
+        logger.error('getUser error:', error);
+        return sendError(res, error, 'Error fetching wallet details');
     }
 }
 
 export async function getUserRecentWalletTransactions(req, res) {
     try {
         const { userId } = req.user;
-
         if (!userId) {
-            return res.status(401).json({ message: 'Unauthorized: User ID missing' });
+            return sendError(res, 'User ID missing', 'Unauthorized', 401);
         }
 
         // Pagination
@@ -239,7 +238,7 @@ export async function getUserRecentWalletTransactions(req, res) {
         const fromDate = req.query.fromDate ? new Date(req.query.fromDate) : undefined;
         const toDate = req.query.toDate ? new Date(req.query.toDate) : undefined;
         const typeFilter = req.query.type
-            ? req.query.type.split(',')  // allow ?type=PURCHASE,SELL
+            ? req.query.type.split(',')
             : ['PURCHASE', 'SELL', 'FIAT_DEPOSIT', 'FIAT_WITHDRAW', 'CRYPTO_SEND', 'CRYPTO_RECEIVE'];
         const statusFilter = req.query.status ? req.query.status.toUpperCase() : undefined;
 
@@ -260,9 +259,7 @@ export async function getUserRecentWalletTransactions(req, res) {
 
         const transactions = await prisma.transaction.findMany({
             where,
-            orderBy: {
-                timestamp: 'desc',
-            },
+            orderBy: { timestamp: 'desc' },
             skip,
             take: pageSize,
         });
@@ -274,7 +271,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             status: formatStatus(tx.status),
         }));
 
-        return res.json({
+        return sendSuccess(res, {
             page,
             pageSize,
             filters: {
@@ -286,7 +283,6 @@ export async function getUserRecentWalletTransactions(req, res) {
             transactions: formatted,
         });
     } catch (err) {
-        console.error('Error fetching wallet transactions:', err);
-        return res.status(500).json({ message: 'Internal server error' });
+        return sendError(res, err, 'Error fetching wallet transactions');
     }
 }

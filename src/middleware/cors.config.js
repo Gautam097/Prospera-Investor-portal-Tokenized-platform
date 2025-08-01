@@ -1,5 +1,6 @@
 const allowedOrigins = [
     '*',
+    'https://devinvestor.prospera.global',
 ];
 
 const corsOptions = {

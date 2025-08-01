@@ -27,6 +27,7 @@ app.use(helmet.crossOriginResourcePolicy({ policy: 'cross-origin' }));
 
 // CORS
 app.use(crossOrigin(corsOptions));
+app.options('*', cors(corsOptions)); // handle preflight
 
 app.use(cookieParser());
 

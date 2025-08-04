@@ -1,5 +1,6 @@
 import express from 'express';
 import crossOrigin from 'cors';
+import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import compression from 'compression';

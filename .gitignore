@@ -19,6 +19,7 @@ pids
 *.seed
 *.pid.lock
 audit.json
+keys/*.key
 
 # Coverage directory used by tools like istanbul
 coverage/

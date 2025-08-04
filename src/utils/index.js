@@ -2,6 +2,8 @@ export function formatTransactionType(type) {
     switch (type) {
         case 'PURCHASE':
             return 'Purchase';
+        case 'BANK_TRANSFER':
+            return 'Bank Transfer';
         case 'SELL':
             return 'Sell';
         case 'CRYPTO_SEND':

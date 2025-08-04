@@ -107,6 +107,7 @@ enum SourceOfFunds {
 }
 
 enum TransactionType {
+  BANK_TRANSFER
   PURCHASE
   SELL
   STAKE
@@ -158,6 +159,7 @@ model User {
   tokenHoldings          TokenHoldings?
   wallet                 Wallet?
   transactions           Transaction[]
+  depositAddresses       DepositAddress[]
 
   @@map("users")
   @@index([email])
@@ -314,19 +316,36 @@ model SecurityQuestion {
 // --------------------------------------------------
 
 model SupportedToken {
-  id             String          @id @default(cuid())
-  code           String          @unique @map("code")             // e.g., BTC, ETH, PROSPERA
-  name           String                                           // Bitcoin, Ethereum, etc.
-  symbol         String
-  logoUrl        String?
-  isActive       Boolean         @default(true)
+  id                    String           @id @default(cuid())
+  code                  String           @unique @map("code")             // e.g., BTC, ETH, USDC
+  name                  String                                            // Bitcoin, Ethereum, etc.
+  symbol                String
+  logoUrl               String?
+  isActive              Boolean          @default(true)
 
   // Relations
-  cryptoHoldings CryptoHolding[]
-  tokenPrices    TokenPrice[]
-  transactions   Transaction[]
+  supportedNetworks     SupportedNetwork[] @relation("TokenNetworks")
+  cryptoHoldings        CryptoHolding[]
+  tokenPrices           TokenPrice[]
+  transactions          Transaction[]
+  depositAddresses      DepositAddress[]
 
   @@map("supported_tokens")
+}
+
+model SupportedNetwork {
+  id                        String            @id @default(cuid())
+  name                      String            // e.g., Ethereum, Polygon
+  code                      String            @unique                        // e.g., ETH, POLYGON
+  fireblocksAssetSuffix     String  // e.g., "ETH", "POLYGON" to build fireblocks assetId: "USDC-ETH"
+  logoUrl                   String?
+  isActive                  Boolean           @default(true)
+
+  // Relations
+  supportedTokens           SupportedToken[] @relation("TokenNetworks")
+  depositAddresses          DepositAddress[]
+
+  @@map("supported_networks")
 }
 
 model SupportedCurrency {
@@ -436,6 +455,25 @@ model FiatHolding {
   @@map("fiat_holdings")
 }
 
+model DepositAddress {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+
+  tokenId     String   @map("token_id")
+  token       SupportedToken @relation(fields: [tokenId], references: [id])
+
+  networkId   String   @map("network_id")
+  network     SupportedNetwork @relation(fields: [networkId], references: [id])
+
+  assetId     String
+  address     String   @unique
+  tag         String?
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, tokenId, networkId])
+}
+
 model Transaction {
   id             String              @id @default(cuid())
   userId         String              @map("user_id")
@@ -443,15 +481,33 @@ model Transaction {
   type           TransactionType
   status         TransactionStatus   @default(PENDING)
   amount         Decimal             @db.Decimal(18, 8)
-  currencySymbol String?             // USD, BTC, etc. (for display)
+  currencySymbol String?             // e.g., USD
   tokenId        String?             @map("token_id")
-  notes          String?
-  initiatedBy    String?             // USER, ADMIN, SYSTEM
   timestamp      DateTime            @default(now())
 
+  // Metadata (for BANK_TRANSFER)
+  bankName              String?
+  accountNumber         String?
+  swiftCode             String?
+  beneficiaryName       String?
+  beneficiaryAddress    String?
+  isNostro              Boolean?      @default(false)
+  correspondentBankName String?
+  nostroAccountNumber   String?
+  nostroSwiftCode       String?
+  nostroBankAccount     String?
+  nostroBankCountry     String?
+  swiftFee              Decimal?      @db.Decimal(18, 2)
+
+  // Metadata (for CRYPTO_TRANSFER)
+  fireblocksTransactionId   String?   @unique
+  network                   String?   // e.g., Ethereum, Solana, etc.
+  txHash                    String?   // blockchain tx hash
+  depositAddress            String?   // your platform wallet address for that token
+
   // Relations
-  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  wallet         Wallet?             @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  user           User                @relation(fields: [userId], references: [id])
+  wallet         Wallet?             @relation(fields: [walletId], references: [id])
   token          SupportedToken?     @relation(fields: [tokenId], references: [id])
 
   @@map("transactions")

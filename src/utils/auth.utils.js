@@ -5,13 +5,13 @@ const accessSecret = process.env.JWT_SECRET;
 const refreshSecret = process.env.JWT_REFRESH_SECRET;
 
 export const generateAccessToken = (userId, role) => {
-    return jwt.sign({ userId, role }, accessSecret, {
+    return jwt.sign({ userId, role }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRES_IN || '15m',
     });
 };
 
 export const generateRefreshToken = (userId) => {
-    return jwt.sign({ userId }, refreshSecret, {
+    return jwt.sign({ userId }, process.env.JWT_REFRESH_SECRET, {
         expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
     });
 };
@@ -26,7 +26,7 @@ export const compareHashedToken = async (token, hashedToken) => {
 
 export function verifyRefreshToken(token) {
 	try {
-		return jwt.verify(token, refreshSecret);
+		return jwt.verify(token, process.env.JWT_REFRESH_SECRET);
 	} catch (err) {
 		console.error('Invalid refresh token:', err.message);
 		return null;

@@ -29,6 +29,7 @@ COPY package.json ./
 COPY src ./src/
 COPY server.js ./
 COPY .env .env
+COPY keys ./keys/
 
 EXPOSE 8080
 

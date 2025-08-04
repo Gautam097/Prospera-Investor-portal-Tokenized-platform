@@ -19,6 +19,7 @@ import geoip from 'geoip-lite';
 import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
 import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
 import pkg from 'phone';
+import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 const phone = pkg.default;
 
 /**
@@ -979,6 +980,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
             return sendError(res, 'Registration is not ready for onboarding', 'Unauthorized', 401);
         }
 
+        const defaultCurrency = await getDefaultPerferedCurrency();
+
         const user = await prisma.user.create({
             data: {
                 email: pending.email,
@@ -989,6 +992,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 mfaSecret: pending.mfaSecret,
                 userType: pending.userType,
                 investorType: pending.investorType,
+                preferredCurrencyId: defaultCurrency.id,
                 profile: {
                     create: {
                         dob: pending.dob,

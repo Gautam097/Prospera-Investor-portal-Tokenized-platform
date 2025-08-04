@@ -333,6 +333,7 @@ export async function getUser(req, res) {
             where: { id: userId },
             include: {
                 profile: true,
+                preferredCurrency: true,
             },
         });
 

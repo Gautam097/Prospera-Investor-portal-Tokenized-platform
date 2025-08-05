@@ -49,6 +49,10 @@ Useful links:
                 name: 'users',
                 description: 'Endpoints related to users operations.',
             },
+            {
+                name: 'wallet',
+                description: 'Endpoints related to wallet operations.',
+            },
         ],
         security: [
             {

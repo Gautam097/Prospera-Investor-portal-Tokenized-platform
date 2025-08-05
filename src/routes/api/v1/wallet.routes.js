@@ -12,8 +12,8 @@ router.route('/addWalletMoneyBankTransfer').post(userAuth, WalletController.addW
 router.route('/confirmBankTransfer').post(userAuth, WalletController.confirmBankTransfer);
 
 // GET ROUTES
-router.route('/getSupportedAssetsAndNetworks').get(userAuth, WalletController.getSupportedAssetsAndNetworks);
-router.route('/getReceivingAddress').get(userAuth, WalletController.getReceivingAddress);
+router.route('/supported-assets').get(userAuth, WalletController.getSupportedAssetsAndNetworks);
+router.route('/receive-address').get(userAuth, WalletController.getReceivingAddress);
 router.route('/').get(userAuth, WalletController.getUserWalletDetails);
 router.route('/transactions').get(userAuth, WalletController.getUserRecentWalletTransactions);
 

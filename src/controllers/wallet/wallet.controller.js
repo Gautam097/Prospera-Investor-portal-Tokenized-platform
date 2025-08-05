@@ -92,6 +92,25 @@ export const seedWalletForUser = async (req, res) => {
             }
         }
 
+        // 4. Seed TokenHoldings if not already present
+        const tokenHoldings = await prisma.tokenHoldings.findUnique({
+            where: { userId },
+        });
+
+        if (!tokenHoldings) {
+            await prisma.tokenHoldings.create({
+                data: {
+                    userId,
+                    liquidTokens: new Decimal('1000'), // or 0 if you want to seed empty
+                    stakedTokens: new Decimal('0'),
+                },
+            });
+            console.log(`Seeded TokenHoldings for user ${userId}`);
+        } else {
+            console.log(`TokenHoldings already exists for user ${userId}`);
+        }
+
+
         return res.status(200).json({ message: 'Wallet seeded', walletId: wallet.id });
     } catch (error) {
         console.error('Error seeding wallet for user:', error);
@@ -311,6 +330,23 @@ export async function getUserWalletDetails(req, res) {
         const totalTokens = liquidTokens + stakedTokens;
 
         // ================================
+        // Get PROSPERA Token Price
+        // ================================
+        const prosperaPriceEntry = await prisma.tokenPrice.findFirst({
+            where: {
+                token: { code: 'PROSPERA' },
+                quoteCurrency: { code: preferredCurrencyCode },
+            },
+            include: {
+                token: true,
+                quoteCurrency: true,
+            },
+        });
+
+        const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
+        const tokenHoldingsValue = totalTokens * prosperaPrice;
+
+        // ================================
         // Final Response
         // ================================
         return sendSuccess(res, {
@@ -324,7 +360,7 @@ export async function getUserWalletDetails(req, res) {
             tokenHoldings: {
                 liquid: liquidTokens,
                 staked: stakedTokens,
-                total: totalTokens.toFixed(2),
+                total: tokenHoldingsValue.toFixed(2),
             },
         });
     } catch (error) {

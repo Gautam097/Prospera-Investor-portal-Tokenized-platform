@@ -100,6 +100,115 @@ export const seedWalletForUser = async (req, res) => {
 }
 
 
+/**
+ * @swagger
+ * /wallet/details:
+ *   get:
+ *     summary: Get user's wallet details
+ *     description: Returns user's fiat and crypto holdings, preferred currency, token balances, and total balance in preferred currency.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Wallet details retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     walletId:
+ *                       type: string
+ *                       example: "abc123-wallet-id"
+ *                     preferredCurrency:
+ *                       type: string
+ *                       example: "USD"
+ *                     totalBalance:
+ *                       type: string
+ *                       example: "10500.75"
+ *                     fiatBalance:
+ *                       type: string
+ *                       example: "5000.50"
+ *                     fiatHoldings:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           amount:
+ *                             type: string
+ *                           currency:
+ *                             type: object
+ *                             properties:
+ *                               code:
+ *                                 type: string
+ *                                 example: "USD"
+ *                               name:
+ *                                 type: string
+ *                                 example: "US Dollar"
+ *                     cryptoBalance:
+ *                       type: string
+ *                       example: "5500.25"
+ *                     cryptoHoldings:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           amount:
+ *                             type: string
+ *                           token:
+ *                             type: object
+ *                             properties:
+ *                               code:
+ *                                 type: string
+ *                                 example: "BTC"
+ *                               name:
+ *                                 type: string
+ *                                 example: "Bitcoin"
+ *                     tokenHoldings:
+ *                       type: object
+ *                       properties:
+ *                         liquid:
+ *                           type: number
+ *                           example: 1000
+ *                         staked:
+ *                           type: number
+ *                           example: 500
+ *                         total:
+ *                           type: string
+ *                           example: "1500.00"
+ *                 message:
+ *                   type: string
+ *                   example: Wallet details retrieved successfully
+ *       401:
+ *         description: Unauthorized - userId not found in token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Wallet not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function getUserWalletDetails(req, res) {
     try {
         const { userId } = req.user;
@@ -224,6 +333,118 @@ export async function getUserWalletDetails(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /wallet/transactions:
+ *   get:
+ *     summary: Get user's recent wallet transactions
+ *     description: Fetches paginated, filtered wallet transactions for the authenticated user.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: page
+ *         in: query
+ *         description: Page number for pagination (default=1)
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           example: 1
+ *       - name: type
+ *         in: query
+ *         description: Comma-separated transaction types (e.g., BANK_TRANSFER,PURCHASE)
+ *         required: false
+ *         schema:
+ *           type: string
+ *           example: "BANK_TRANSFER,PURCHASE"
+ *       - name: status
+ *         in: query
+ *         description: Filter by transaction status (e.g., PENDING, COMPLETED)
+ *         required: false
+ *         schema:
+ *           type: string
+ *           example: "COMPLETED"
+ *       - name: fromDate
+ *         in: query
+ *         description: Start date in ISO format (inclusive)
+ *         required: false
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2025-08-01"
+ *       - name: toDate
+ *         in: query
+ *         description: End date in ISO format (inclusive)
+ *         required: false
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2025-08-05"
+ *     responses:
+ *       200:
+ *         description: Recent wallet transactions fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     page:
+ *                       type: integer
+ *                       example: 1
+ *                     pageSize:
+ *                       type: integer
+ *                       example: 10
+ *                     filters:
+ *                       type: object
+ *                       properties:
+ *                         type:
+ *                           type: array
+ *                           items:
+ *                             type: string
+ *                           example: ["BANK_TRANSFER", "PURCHASE"]
+ *                         status:
+ *                           type: string
+ *                           example: "COMPLETED"
+ *                         fromDate:
+ *                           type: string
+ *                           nullable: true
+ *                           example: "2025-08-01"
+ *                         toDate:
+ *                           type: string
+ *                           nullable: true
+ *                           example: "2025-08-05"
+ *                     transactions:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           date:
+ *                             type: string
+ *                             example: "2025-08-03"
+ *                           amount:
+ *                             type: string
+ *                             example: "$1,000.00"
+ *                           action:
+ *                             type: string
+ *                             example: "Purchase"
+ *                           status:
+ *                             type: string
+ *                             example: "Completed"
+ *                 message:
+ *                   type: string
+ *                   example: Recent wallet transactions fetched
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal Server Error
+ */
 export async function getUserRecentWalletTransactions(req, res) {
     try {
         const { userId } = req.user;
@@ -431,6 +652,61 @@ export async function confirmBankTransfer(req, res) {
 }
 
 // CRYPTO DESPOSIT
+/**
+ * @swagger
+ * /wallet/supported-assets:
+ *   get:
+ *     summary: Get supported tokens and their active networks
+ *     description: Retrieves a list of supported tokens along with their associated active networks.
+ *     tags:
+ *       - wallet
+ *     responses:
+ *       200:
+ *         description: List of supported tokens and networks fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 tokens:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       code:
+ *                         type: string
+ *                         example: "USDC"
+ *                       name:
+ *                         type: string
+ *                         example: "USD Coin"
+ *                       symbol:
+ *                         type: string
+ *                         example: "USDC"
+ *                       logoUrl:
+ *                         type: string
+ *                         format: uri
+ *                         example: "https://cdn.example.com/usdc.png"
+ *                       networks:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             code:
+ *                               type: string
+ *                               example: "ETH"
+ *                             name:
+ *                               type: string
+ *                               example: "Ethereum"
+ *                             fireblocksAssetSuffix:
+ *                               type: string
+ *                               example: "ETH"
+ *                             logoUrl:
+ *                               type: string
+ *                               format: uri
+ *                               example: "https://cdn.example.com/eth.png"
+ *       500:
+ *         description: Internal server error
+ */
 export async function getSupportedAssetsAndNetworks(req, res) {
     try {
         const tokens = await prisma.supportedToken.findMany({
@@ -462,6 +738,63 @@ export async function getSupportedAssetsAndNetworks(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /wallet/receive-address:
+ *   get:
+ *     summary: Get receiving deposit address for a token on a specific network
+ *     description: Retrieves (or generates) a deposit address for a given token and network for the authenticated user. Returns a QR code as base64.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: tokenCode
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: The code of the token (e.g., USDC)
+ *         example: "USDC"
+ *       - in: query
+ *         name: networkCode
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: The code of the network (e.g., ETH)
+ *         example: "ETH"
+ *     responses:
+ *       200:
+ *         description: Deposit address retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 fromCache:
+ *                   type: boolean
+ *                   example: true
+ *                 address:
+ *                   type: string
+ *                   example: "0x1234abcd5678ef..."
+ *                 tag:
+ *                   type: string
+ *                   nullable: true
+ *                   example: null
+ *                 assetId:
+ *                   type: string
+ *                   example: "USDC_ETH"
+ *                 qrCode:
+ *                   type: string
+ *                   format: byte
+ *                   description: Base64 encoded QR code of the deposit address
+ *       400:
+ *         description: Missing or invalid fields
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
 export async function getReceivingAddress(req, res) {
     const { tokenCode, networkCode } = req.query;
     const { userId } = req.user;

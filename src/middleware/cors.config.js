@@ -1,10 +1,16 @@
 const allowedOrigins = [
     'http://localhost:3000',
-    'https://devinvestor.prospera.global'
+    'https://devinvestor.prospera.global',
 ];
 
 const corsOptions = {
-    origin: true,
+    origin: (origin, callback) => {
+        if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
+            callback(null, true);
+        } else {
+            callback(new Error('Not allowed by CORS origin'));
+        }
+    },
     credentials: true,
     optionsSuccessStatus: 200,
 };

@@ -767,10 +767,10 @@ export async function getSupportedAssetsAndNetworks(req, res) {
             })),
         }));
 
-        return res.status(200).json({ tokens: result });
+        return sendSuccess(res, { tokens: result }, "Supported assets fetched successfully");
     } catch (error) {
-        console.error('Error fetching supported tokens:', error);
-        return res.status(500).json({ error: 'Internal server error' });
+        logger.error("getSupportedAssetsAndNetworks error:", error);
+        return sendError(res, error.message || "Internal Server Error", "Failed to fetch supported assets", 500);
     }
 }
 
@@ -836,7 +836,7 @@ export async function getReceivingAddress(req, res) {
     const { userId } = req.user;
 
     if (!userId || !tokenCode || !networkCode) {
-        return res.status(400).json({ error: 'Missing required fields' });
+        return sendError(res, "Validation Error", "Missing required fields", 400);
     }
 
     try {
@@ -851,12 +851,12 @@ export async function getReceivingAddress(req, res) {
         });
 
         if (!token || token.supportedNetworks.length === 0) {
-            return res.status(400).json({ error: 'Invalid token or network' });
+            return sendError(res, "Invalid Request", "Invalid token or network", 400);
         }
 
         const network = token.supportedNetworks[0];
 
-        // Step 2: Dynamically find Fireblocks Asset ID
+        // Step 2: Match Fireblocks Asset ID
         const supportedAssets = await fireblocks.getSupportedAssets();
         const matchedAsset = supportedAssets.find(
             (asset) =>
@@ -865,12 +865,17 @@ export async function getReceivingAddress(req, res) {
         );
 
         if (!matchedAsset) {
-            return res.status(400).json({ error: 'Asset not supported on this network in Fireblocks' });
+            return sendError(
+                res,
+                "Unsupported Asset",
+                "Asset not supported on this network in Fireblocks",
+                400
+            );
         }
 
         const assetId = matchedAsset.id;
 
-        // Step 3: Check if address already exists for this user/token/network
+        // Step 3: Check existing address
         const existing = await prisma.depositAddress.findUnique({
             where: {
                 userId_tokenId_networkId: {
@@ -882,28 +887,39 @@ export async function getReceivingAddress(req, res) {
         });
 
         if (existing) {
-            const scanner = await qrcode.toDataURL(existing.address);
-
-            return res.status(200).json({
-                fromCache: true,
-                address: existing.address,
-                tag: existing.tag,
-                assetId,
-                qrCode: scanner, // base64 QR code
-            });
+            const qrCode = await qrcode.toDataURL(existing.address);
+            return sendSuccess(
+                res,
+                {
+                    fromCache: true,
+                    address: existing.address,
+                    tag: existing.tag,
+                    assetId,
+                    token: {
+                        code: token.code,
+                        name: token.name,
+                    },
+                    network: {
+                        code: network.code,
+                        name: network.name,
+                    },
+                    qrCode,
+                },
+                "Receiving address fetched from cache"
+            );
         }
 
-        // Step 4: Fetch address from Fireblocks
-        const vaultAccountId = '1';
+        // Step 4: Request new address from Fireblocks
+        const vaultAccountId = "1"; // Ideally from env or config
         const addresses = await fireblocks.getDepositAddresses(vaultAccountId, assetId);
 
         if (!addresses || addresses.length === 0) {
-            return res.status(500).json({ error: 'No address returned from Fireblocks' });
+            return sendError(res, "Fireblocks Error", "No address returned from Fireblocks", 500);
         }
 
         const addr = addresses[0];
 
-        // Step 5: Save to DB
+        // Step 5: Save in DB
         const saved = await prisma.depositAddress.create({
             data: {
                 userId,
@@ -915,18 +931,30 @@ export async function getReceivingAddress(req, res) {
             },
         });
 
-        const scanner = await qrcode.toDataURL(saved.address);
+        const qrCode = await qrcode.toDataURL(saved.address);
 
-        return res.status(200).json({
-            fromCache: false,
-            address: saved.address,
-            tag: saved.tag,
-            assetId,
-            qrCode: scanner,
-        });
+        return sendSuccess(
+            res,
+            {
+                fromCache: false,
+                address: saved.address,
+                tag: saved.tag,
+                assetId,
+                token: {
+                    code: token.code,
+                    name: token.name,
+                },
+                network: {
+                    code: network.code,
+                    name: network.name,
+                },
+                qrCode,
+            },
+            "Receiving address generated successfully"
+        );
     } catch (error) {
-        console.error('getDepositAddress error:', error);
-        return res.status(500).json({ error: 'Internal server error' });
+        logger.error("getReceivingAddress error:", error);
+        return sendError(res, "Internal Server Error", "Failed to get receiving address", 500);
     }
 }
 
@@ -935,14 +963,14 @@ export async function fireblocksWebhook(req, res) {
         const event = req.body;
 
         if (!event || !event.data) {
-            return res.status(400).json({ message: "Invalid payload" });
+            return sendError(res, "Bad Request", "Invalid payload", 400);
         }
 
         const { type, data } = event;
 
-        // Only care about final status update events
+        // Only handle completed transaction status updates
         if (type !== "TRANSACTION_STATUS_UPDATED" || data.status !== "COMPLETED") {
-            return res.status(200).json({ message: "Ignored event" });
+            return sendSuccess(res, null, "Event ignored");
         }
 
         const {
@@ -952,10 +980,17 @@ export async function fireblocksWebhook(req, res) {
             id: fireblocksTransactionId
         } = data;
 
-        const tokenCode = assetId.split("_")[0]; // USDC from USDC_ETH_TEST5_AN74
-        const networkCode = assetId.split("_")[1]; // ETH
+        if (!assetId || !destinationAddress || !amountInfo?.amount) {
+            return sendError(res, "Bad Data", "Missing assetId, address, or amount", 400);
+        }
 
-        // Match user by address
+        const [tokenCode, networkCode] = assetId.split("_");
+
+        if (!tokenCode || !networkCode) {
+            return sendError(res, "Invalid Asset ID", "Could not extract token or network code", 400);
+        }
+
+        // Find matching cryptoHolding (user’s receiving address)
         const cryptoHolding = await prisma.cryptoHolding.findFirst({
             where: {
                 receivingAddress: destinationAddress,
@@ -972,13 +1007,16 @@ export async function fireblocksWebhook(req, res) {
         });
 
         if (!cryptoHolding) {
-            console.warn("Address not linked to any user:", destinationAddress);
-            return res.status(404).json({ message: "User wallet not found for this address" });
+            logger.warn("Address not linked to any user:", destinationAddress);
+            return sendError(res, "Not Found", "User wallet not found for this address", 404);
         }
 
-        const amount = parseFloat(amountInfo?.amount);
+        const amount = parseFloat(amountInfo.amount);
+        if (isNaN(amount)) {
+            return sendError(res, "Invalid Amount", "Amount could not be parsed", 400);
+        }
 
-        // Update user’s wallet balance
+        // Update user’s crypto balance
         await prisma.cryptoHolding.update({
             where: { id: cryptoHolding.id },
             data: {
@@ -988,24 +1026,32 @@ export async function fireblocksWebhook(req, res) {
             }
         });
 
-        // Create transaction log
+        // Create a transaction log entry
         await prisma.transaction.create({
             data: {
                 userId: cryptoHolding.wallet.userId,
                 walletId: cryptoHolding.walletId,
                 tokenId: cryptoHolding.tokenId,
-                type: 'DEPOSIT',
+                type: "DEPOSIT",
                 amount,
                 currencySymbol: tokenCode,
                 network: assetId,
                 fireblocksTransactionId,
-                status: 'COMPLETED'
+                status: "COMPLETED"
             }
         });
 
-        return res.status(200).json({ message: "Deposit credited" });
+        return sendSuccess(res, {
+            userId: cryptoHolding.wallet.userId,
+            walletId: cryptoHolding.walletId,
+            tokenCode,
+            networkCode,
+            amount,
+            assetId,
+            fireblocksTransactionId
+        }, "Deposit credited successfully");
     } catch (error) {
-        console.error("Webhook error:", error);
-        return res.status(500).json({ message: "Internal server error" });
+        logger.error("fireblocksWebhook error:", error);
+        return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
     }
 }

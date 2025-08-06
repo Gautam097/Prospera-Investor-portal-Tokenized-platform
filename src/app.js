@@ -1,5 +1,6 @@
 import express from 'express';
 import crossOrigin from 'cors';
+import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import compression from 'compression';
@@ -27,6 +28,7 @@ app.use(helmet.crossOriginResourcePolicy({ policy: 'cross-origin' }));
 
 // CORS
 app.use(crossOrigin(corsOptions));
+app.options('*', cors(corsOptions)); // handle preflight
 
 app.use(cookieParser());
 

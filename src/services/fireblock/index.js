@@ -6,8 +6,6 @@ const apiSecretPath = process.env.FIREBLOCKS_API_SECRET_PATH;
 const apiKey = process.env.FIREBLOCKS_API_KEY;
 const PLATFORM_VAULT_ACCOUNT_ID = process.env.PLATFORM_VAULT_ACCOUNT_ID;
 
-console.log(apiSecretPath);
-
 const privateKey = fs.readFileSync(path.resolve(apiSecretPath), "utf8");
 
 export const fireblocks = new FireblocksSDK(privateKey, apiKey,'https://sandbox-api.fireblocks.io');

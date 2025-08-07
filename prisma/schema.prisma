@@ -125,6 +125,12 @@ enum TransactionStatus {
   FAILED
 }
 
+enum TransactionSecurityFlag {
+  HIGH
+  MEDIUM
+  LOW
+}
+
 // --------------------------------------------------
 // USER CORE MODELS
 // --------------------------------------------------
@@ -344,6 +350,7 @@ model SupportedNetwork {
   // Relations
   supportedTokens           SupportedToken[] @relation("TokenNetworks")
   depositAddresses          DepositAddress[]
+  transactions              Transaction[]     @relation("NetworkTransactions")
 
   @@map("supported_networks")
 }
@@ -355,10 +362,11 @@ model SupportedCurrency {
   symbol         String
   isActive       Boolean          @default(true)
 
-  // Required reverse relations 👇
+  // Required reverse relations
   tokenPrices              TokenPrice[]     @relation("TokenPriceCurrency")         // For TokenPrice.quoteCurrency
   pricedAsCurrency         CurrencyPrice[]  @relation("PricedCurrency")             // For CurrencyPrice.currency
   usedAsReferenceCurrency  CurrencyPrice[]  @relation("ReferenceCurrency")          // For CurrencyPrice.referenceCurrency
+  transactions             Transaction[]     @relation("CurrencyTransactions")
 
   // Other relations
   fiatHoldings       FiatHolding[]
@@ -475,40 +483,41 @@ model DepositAddress {
 }
 
 model Transaction {
-  id             String              @id @default(cuid())
-  userId         String              @map("user_id")
-  walletId       String?             @map("wallet_id")
-  type           TransactionType
-  status         TransactionStatus   @default(PENDING)
-  amount         Decimal             @db.Decimal(18, 8)
-  currencySymbol String?             // e.g., USD
-  tokenId        String?             @map("token_id")
-  timestamp      DateTime            @default(now())
+  id                        String              @id @default(cuid())
+  userId                    String              @map("user_id")
+  walletId                  String?             @map("wallet_id")
 
-  // Metadata (for BANK_TRANSFER)
-  bankName              String?
-  accountNumber         String?
-  swiftCode             String?
-  beneficiaryName       String?
-  beneficiaryAddress    String?
-  isNostro              Boolean?      @default(false)
-  correspondentBankName String?
-  nostroAccountNumber   String?
-  nostroSwiftCode       String?
-  nostroBankAccount     String?
-  nostroBankCountry     String?
-  swiftFee              Decimal?      @db.Decimal(18, 2)
+  // Token and Currency
+  tokenId                   String?             @map("token_id")
+  currencyId                String?             @map("currency_id")  // for fiat transactions
+  isCustomToken             Boolean             @default(false)      // true = TokenHoldings, false = SupportedToken
 
-  // Metadata (for CRYPTO_TRANSFER)
-  fireblocksTransactionId   String?   @unique
-  network                   String?   // e.g., Ethereum, Solana, etc.
-  txHash                    String?   // blockchain tx hash
-  depositAddress            String?   // your platform wallet address for that token
+  // Network info (optional for deposits/withdrawals)
+  networkId                 String?             @map("network_id")
+  network                   SupportedNetwork?   @relation("NetworkTransactions", fields: [networkId], references: [id])
+
+  // Transaction Metadata
+  fireblocksTransactionId   String? @unique
+  type                      TransactionType
+  status                    TransactionStatus   @default(PENDING)
+  amount                    Decimal             @db.Decimal(18, 8)
+  fee                       Decimal?            @db.Decimal(18, 8)
+  securityflag              TransactionSecurityFlag  @default(LOW)
+  timestamp                 DateTime            @default(now())
+  initiatedBy               String?             // Admin, System, User, etc.
+  description               String?             // Optional description
+  transactionInfo           Json
 
   // Relations
-  user           User                @relation(fields: [userId], references: [id])
-  wallet         Wallet?             @relation(fields: [walletId], references: [id])
-  token          SupportedToken?     @relation(fields: [tokenId], references: [id])
+  user                      User                @relation(fields: [userId], references: [id])
+  wallet                    Wallet?             @relation(fields: [walletId], references: [id])
+  token                     SupportedToken?     @relation(fields: [tokenId], references: [id])
+  currency                  SupportedCurrency?  @relation("CurrencyTransactions", fields: [currencyId], references: [id])
+
+  // For EXCHANGE transactions (self-referencing)
+  parentTransactionId       String?        @map("parent_tx_id")
+  parentTransaction         Transaction?   @relation("ExchangeParent", fields: [parentTransactionId], references: [id])
+  childTransactions         Transaction[]  @relation("ExchangeParent")
 
   @@map("transactions")
   @@index([userId])

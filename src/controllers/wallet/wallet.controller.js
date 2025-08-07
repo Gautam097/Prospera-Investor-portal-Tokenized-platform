@@ -5,6 +5,8 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { fireblocks, getReceivingAddressFromVault, getVaultAccountIdForUser } from '../../services/fireblock/index.js';
+import { createTransaction } from '../../models/transaction.model.js';
+import { Prisma } from '@prisma/client';
 
 export const seedWalletForUser = async (req, res) => {
     try {
@@ -496,12 +498,25 @@ export async function getUserRecentWalletTransactions(req, res) {
         // Filters
         const fromDate = req.query.fromDate ? new Date(req.query.fromDate) : undefined;
         const toDate = req.query.toDate ? new Date(req.query.toDate) : undefined;
+
         const typeFilter = req.query.type
             ? req.query.type.split(',')
-            : ['BANK_TRANSFER', 'PURCHASE', 'SELL', 'FIAT_DEPOSIT', 'FIAT_WITHDRAW', 'CRYPTO_SEND', 'CRYPTO_RECEIVE'];
+            : [
+                'BANK_TRANSFER',
+                'PURCHASE',
+                'SELL',
+                'STAKE',
+                'UNSTAKE',
+                'FIAT_DEPOSIT',
+                'FIAT_WITHDRAW',
+                'CRYPTO_SEND',
+                'CRYPTO_RECEIVE',
+                'EXCHANGE',
+            ];
+
         const statusFilter = req.query.status ? req.query.status.toUpperCase() : undefined;
 
-        // Build Prisma filter
+        // Prisma filter
         const where = {
             userId,
             type: { in: typeFilter },
@@ -518,17 +533,50 @@ export async function getUserRecentWalletTransactions(req, res) {
 
         const transactions = await prisma.transaction.findMany({
             where,
+            include: {
+                token: true,
+                currency: true,
+                network: true,
+                parentTransaction: true,
+                childTransactions: true,
+            },
             orderBy: { timestamp: 'desc' },
             skip,
             take: pageSize,
         });
 
-        const formatted = transactions.map(tx => ({
-            date: tx.timestamp.toISOString().split('T')[0],
-            amount: `${tx.currencySymbol ?? ''}${Number(tx.amount).toLocaleString()}`,
-            action: formatTransactionType(tx.type),
-            status: formatStatus(tx.status),
-        }));
+        const formatted = transactions.map(tx => {
+            const assetSymbol = tx.currency?.symbol || tx.token?.symbol || '—';
+            const assetCode = tx.currency?.code || tx.token?.code || '—';
+            const assetName = tx.currency?.name || tx.token?.name || '—';
+
+            const isExchangeParent = tx.type === 'EXCHANGE' && tx.childTransactions.length > 0;
+            const isExchangeChild = tx.parentTransactionId !== null;
+
+            return {
+                id: tx.id,
+                date: tx.timestamp.toISOString().split('T')[0],
+                amount: `${assetSymbol}${Number(tx.amount).toLocaleString(undefined, { maximumFractionDigits: 8 })}`,
+                asset: {
+                    symbol: assetSymbol,
+                    code: assetCode,
+                    name: assetName,
+                    isCustomToken: tx.isCustomToken,
+                },
+                network: tx.network ? {
+                    name: tx.network.name,
+                    code: tx.network.code,
+                } : null,
+                action: formatTransactionType(tx.type),
+                status: formatStatus(tx.status),
+                fee: tx.fee ? Number(tx.fee).toFixed(8) : null,
+                initiatedBy: tx.initiatedBy || 'User',
+                description: tx.description || null,
+                isExchangeParent,
+                isExchangeChild,
+                parentTransactionId: tx.parentTransactionId,
+            };
+        });
 
         return sendSuccess(res, {
             page,
@@ -968,8 +1016,11 @@ export async function fireblocksWebhook(req, res) {
 
         const { type, data } = event;
 
-        // Only handle completed transaction status updates
-        if (type !== "TRANSACTION_STATUS_UPDATED" || data.status !== "COMPLETED") {
+        // Only handle completed transaction status updates of type RECEIVE
+        if (
+            type !== "TRANSACTION_STATUS_UPDATED" ||
+            data.status !== "COMPLETED"
+        ) {
             return sendSuccess(res, null, "Event ignored");
         }
 
@@ -977,11 +1028,18 @@ export async function fireblocksWebhook(req, res) {
             assetId,
             destinationAddress,
             amountInfo,
-            id: fireblocksTransactionId
+            id: fireblocksTransactionId,
+            sourceAddress,
+            operation
         } = data;
 
         if (!assetId || !destinationAddress || !amountInfo?.amount) {
             return sendError(res, "Bad Data", "Missing assetId, address, or amount", 400);
+        }
+
+        const amount = parseFloat(amountInfo.amount);
+        if (isNaN(amount)) {
+            return sendError(res, "Invalid Amount", "Amount could not be parsed", 400);
         }
 
         const [tokenCode, networkCode] = assetId.split("_");
@@ -990,65 +1048,118 @@ export async function fireblocksWebhook(req, res) {
             return sendError(res, "Invalid Asset ID", "Could not extract token or network code", 400);
         }
 
-        // Find matching cryptoHolding (user’s receiving address)
-        const cryptoHolding = await prisma.cryptoHolding.findFirst({
+        // Step 1: Check for duplicate transaction
+        const existingTx = await prisma.transaction.findFirst({
             where: {
-                receivingAddress: destinationAddress,
-                token: {
-                    code: tokenCode,
-                    networks: {
-                        some: { code: networkCode }
-                    }
+                transactionInfo: {
+                    path: ['fireblocksTransactionId'],
+                    equals: fireblocksTransactionId
+                }
+            }
+        });
+
+        if (existingTx) {
+            return sendSuccess(res, null, "Transaction already processed");
+        }
+
+        // Step 2: Get Token & Network
+        const token = await prisma.supportedToken.findFirst({
+            where: {
+                code: tokenCode,
+                supportedNetworks: {
+                    some: { code: networkCode }
                 }
             },
             include: {
-                wallet: true
-            }
-        });
-
-        if (!cryptoHolding) {
-            logger.warn("Address not linked to any user:", destinationAddress);
-            return sendError(res, "Not Found", "User wallet not found for this address", 404);
-        }
-
-        const amount = parseFloat(amountInfo.amount);
-        if (isNaN(amount)) {
-            return sendError(res, "Invalid Amount", "Amount could not be parsed", 400);
-        }
-
-        // Update user’s crypto balance
-        await prisma.cryptoHolding.update({
-            where: { id: cryptoHolding.id },
-            data: {
-                amount: {
-                    increment: amount
+                supportedNetworks: {
+                    where: { code: networkCode }
                 }
             }
         });
 
-        // Create a transaction log entry
-        await prisma.transaction.create({
-            data: {
-                userId: cryptoHolding.wallet.userId,
-                walletId: cryptoHolding.walletId,
-                tokenId: cryptoHolding.tokenId,
-                type: "DEPOSIT",
-                amount,
-                currencySymbol: tokenCode,
-                network: assetId,
-                fireblocksTransactionId,
-                status: "COMPLETED"
+        if (!token || token.supportedNetworks.length === 0) {
+            return sendError(res, "Not Found", "Token or network not supported", 404);
+        }
+
+        const network = token.supportedNetworks[0];
+
+        // Step 3: Find the deposit address to identify the user
+        const depositAddress = await prisma.depositAddress.findFirst({
+            where: {
+                address: destinationAddress,
+                tokenId: token.id,
+                networkId: network.id
             }
         });
 
+        if (!depositAddress) {
+            logger.warn("Address not linked to any user:", destinationAddress);
+            return sendError(res, "Not Found", "No deposit address found for this address", 404);
+        }
+
+        const wallet = await prisma.wallet.findUnique({
+            where: {
+                userId: depositAddress.userId
+            },
+        });
+
+        if (!wallet) {
+            logger.warn("Wallet not found for userId:", depositAddress.user.id);
+            return sendError(res, "Not Found", "Wallet not found for this user", 404);
+        }
+
+        // Step 4: Find the matching cryptoHolding using walletId, tokenId, networkId
+        const cryptoHolding = await prisma.cryptoHolding.upsert({
+            where: {
+                walletId_tokenId: {
+                    walletId: wallet.id,
+                    tokenId: token.id
+                }
+            },
+            update: {
+                amount: {
+                    increment: new Prisma.Decimal(amount)
+                }
+            },
+            create: {
+                walletId: wallet.id,
+                tokenId: token.id,
+                amount: new Prisma.Decimal(amount)
+            }
+        });
+
+        // Step 6: Create a transaction log entry
+        const transaction = await createTransaction({
+            userId: wallet.userId,
+            walletId: wallet.id,
+            type: 'CRYPTO_RECEIVE',
+            amount: new Prisma.Decimal(amount),
+            tokenId: token.id,
+            currencyId: null,
+            isCustomToken: token.isCustomToken ?? false,
+            networkId: network.id,
+            description: `Deposit via Fireblocks`,
+            fee: null,
+            initiatedBy: 'SYSTEM',
+            status: 'COMPLETED',
+            transactionInfo: {
+                fireblocksTransactionId,
+                assetId,
+                sourceAddress: sourceAddress || null,
+                destinationAddress,
+                raw: data,
+            },
+        });
+
         return sendSuccess(res, {
-            userId: cryptoHolding.wallet.userId,
-            walletId: cryptoHolding.walletId,
+            userId: wallet.userId,
+            walletId: wallet.id,
             tokenCode,
             networkCode,
             amount,
             assetId,
-            fireblocksTransactionId
+            fireblocksTransactionId,
+            transactionId: transaction.id
         }, "Deposit credited successfully");
     } catch (error) {
         logger.error("fireblocksWebhook error:", error);

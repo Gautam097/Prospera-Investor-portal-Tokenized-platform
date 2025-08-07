@@ -1,19 +1,22 @@
-const { PrismaClient } = require('@prisma/client');
-const { Decimal } = require('@prisma/client/runtime/library');
-
-const prisma = new PrismaClient();
+import prisma from '../lib/prisma.js';
+import { Decimal } from '@prisma/client/runtime/library.js';
 
 export async function createTransaction(data) {
     const {
         userId,
-        walletId,
+        walletId = null,
         type,
         amount,
-        currencySymbol,
-        tokenId,
-        notes,
-        initiatedBy,
+        tokenId = null,
+        currencyId = null,
+        isCustomToken = false,
+        networkId = null,
+        parentTransactionId = null,
+        description = null,
+        fee = null,
+        initiatedBy = null,
         status = 'PENDING',
+        transactionInfo = {},
     } = data;
 
     try {
@@ -23,11 +26,16 @@ export async function createTransaction(data) {
                 walletId,
                 type,
                 amount: new Decimal(amount),
-                currencySymbol,
                 tokenId,
-                notes,
+                currencyId,
+                isCustomToken,
+                networkId,
+                parentTransactionId,
+                description,
+                fee: fee ? new Decimal(fee) : undefined,
                 initiatedBy,
                 status,
+                transactionInfo: transactionInfo,
             },
         });
 

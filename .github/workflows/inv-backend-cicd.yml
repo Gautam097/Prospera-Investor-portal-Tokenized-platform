@@ -23,19 +23,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js (for npm build if needed)
+      - name: Set up Node.js
         uses: actions/setup-node@v3
         with:
           node-version: '18'
 
-      - name: Create .env
+      - name: Create .env file
         run: echo "${{ secrets.ENV_FILE_BACKEND }}" > .env
 
-      # - name: Install dependencies and build
-      #   run: |
-      #     export $(cat .env | xargs)
-      #     npm i
-      #     npm run build
+      - name: Restore private key
+        run: |
+          mkdir -p keys
+          echo "${{ secrets.PRIVATE_KEY }}" > keys/prospera_fireblock_private.key
 
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@master
@@ -58,11 +57,6 @@ jobs:
         run: |
           aws ecr get-login-password | docker login --username AWS --password-stdin ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
 
-      - name: Restore private key
-        run: |
-          mkdir -p keys
-          echo "${{ secrets.PRIVATE_KEY }}" > keys/private.pem
-
       - name: Build and push backend image
         run: |
           docker build -t investor-portal-backend:$IMAGE_TAG .
@@ -70,7 +64,7 @@ jobs:
           docker push ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/investor-portal-backend:$IMAGE_TAG
 
       - name: Clean up private key
-        run: rm -f keys/private.pem
+        run: rm -f keys/prospera_fireblock_private.key
 
       - name: Checkout DevOps repo
         uses: actions/checkout@v3

@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies and build
         run: |
           export $(cat .env | xargs)
-          npm ci
+          npm i
           npm run build
 
       - name: SonarQube Scan

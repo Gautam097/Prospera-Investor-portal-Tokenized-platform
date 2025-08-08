@@ -8,7 +8,7 @@ A scalable Node.js backend API built with Express, PostgreSQL, and Prisma.
 - 🗄️ PostgreSQL database with Prisma ORM
 - 🔐 JWT authentication
 - 📝 Input validation
-- 🛡️ Security middleware (Helmet, CORS, Rate limiting)
+- 🛡️ Security middlewares (Helmet, CORS, Rate limiting)
 - 📊 Logging with Winston
 - 🧪 Testing with Jest
 - 🐳 Docker support

@@ -33,12 +33,7 @@ jobs:
 
       - name: Install dependencies and build
         run: |
-          # Export only valid key=value lines (ignore comments/empty lines)
-          grep -vE '^\s*#' .env | grep -vE '^\s*$' > .env.cleaned
-          set -a
-          source .env.cleaned
-          set +a
-      
+          export $(cat .env | xargs)
           npm ci
           npm run build
 

@@ -244,7 +244,7 @@ export async function createNewEmailOtpTemplate(otp, expiresAt) {
     };
 }
 
-export function createEmailChangeNotificationTemplate(oldEmail, newEmail) {
+export async function createEmailChangeNotificationTemplate(oldEmail, newEmail) {
     const subject = 'Your Prospera Email Address Has Been Changed';
     const textBody = `Your Prospera account email was changed from ${oldEmail} to ${newEmail}. If this wasn't you, contact support immediately.`;
     const htmlBody = `

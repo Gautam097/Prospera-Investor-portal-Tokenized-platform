@@ -1529,9 +1529,9 @@ export async function confirmNewPhoneNumber(req, res) {
             where: { phoneNumber: newPhoneNumber },
         });
 
-        // if (exists) {
-        //     return sendError(res, 'Phone number already in use', 'Choose a different phone number', 409);
-        // }
+        if (exists) {
+            return sendError(res, 'Phone number already in use', 'Choose a different phone number', 409);
+        }
 
         const oldPhoneNumber = user.phoneNumber;
 

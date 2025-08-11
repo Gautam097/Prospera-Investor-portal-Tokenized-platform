@@ -2,7 +2,6 @@ import express from 'express';
 
 const router = express.Router();
 
-// TODO: Import user controllers
 import userAuth from '../../../middleware/user.auth.js';
 import * as UserController from '../../../controllers/users/users.controller.js';
 

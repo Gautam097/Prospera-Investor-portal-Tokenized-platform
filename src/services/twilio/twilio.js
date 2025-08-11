@@ -15,7 +15,7 @@ export async function sendMessage(options) {
     }
 
     try {
-        const message = await client.messages.create({
+        const res = await client.messages.create({
             body: messageBody,
             from: from,
             to: to
@@ -23,7 +23,7 @@ export async function sendMessage(options) {
 
         return {
             success: true,
-            message,
+            data: res,
             message: 'SMS sent successfully',
         };
     } catch (error) {

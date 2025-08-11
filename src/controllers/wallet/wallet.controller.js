@@ -4,7 +4,7 @@ import qrcode from 'qrcode';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { formatStatus, formatTransactionType } from '../../utils/index.js';
-import { fireblocks, getReceivingAddressFromVault, getVaultAccountIdForUser } from '../../services/fireblock/index.js';
+import { fireblocks } from '../../services/fireblock/index.js';
 import { createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
 
@@ -1030,7 +1030,6 @@ export async function fireblocksWebhook(req, res) {
             amountInfo,
             id: fireblocksTransactionId,
             sourceAddress,
-            operation
         } = data;
 
         if (!assetId || !destinationAddress || !amountInfo?.amount) {
@@ -1109,7 +1108,7 @@ export async function fireblocksWebhook(req, res) {
         }
 
         // Step 4: Find the matching cryptoHolding using walletId, tokenId, networkId
-        const cryptoHolding = await prisma.cryptoHolding.upsert({
+        await prisma.cryptoHolding.upsert({
             where: {
                 walletId_tokenId: {
                     walletId: wallet.id,

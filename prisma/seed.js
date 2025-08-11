@@ -77,7 +77,7 @@ async function main() {
         const currency = await prisma.supportedCurrency.findUnique({ where: { code: tp.currencyCode } });
 
         if (token && currency) {
-            const res = await prisma.tokenPrice.upsert({
+            await prisma.tokenPrice.upsert({
                 where: {
                     tokenId_quoteCurrencyId: {
                         tokenId: token.id,
@@ -107,7 +107,7 @@ async function main() {
         const reference = await prisma.supportedCurrency.findUnique({ where: { code: cp.referenceCode } });
 
         if (currency && reference) {
-            const res = await prisma.currencyPrice.upsert({
+            await prisma.currencyPrice.upsert({
                 where: {
                     currencyId_referenceCurrencyId: {
                         currencyId: currency.id,

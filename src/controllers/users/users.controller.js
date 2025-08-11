@@ -1209,6 +1209,52 @@ export async function confirmNewEmail(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /users/update/phone-number/verify-mfa:
+ *   put:
+ *     summary: Verify current MFA before changing phone number
+ *     description: Verifies the user's Multi-Factor Authentication (MFA) token before allowing a phone number change. Creates a short-lived PHONE_UPDATE authorization record if successful.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - token
+ *             properties:
+ *               token:
+ *                 type: string
+ *                 description: MFA token from authenticator app
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: MFA verified successfully. User may proceed with phone number change.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "MFA verified. You may now provide a new phone number."
+ *       400:
+ *         description: Missing or invalid MFA token
+ *       401:
+ *         description: Unauthorized or user not found
+ *       403:
+ *         description: MFA not configured
+ *       500:
+ *         description: Internal server error
+ */
 export async function verifyCurrentMfaForPhoneNumberChange(req, res) {
     try {
         const { userId } = req.user;
@@ -1268,6 +1314,54 @@ export async function verifyCurrentMfaForPhoneNumberChange(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /users/update/phone-number/send-otp:
+ *   put:
+ *     summary: Initiate OTP for new phone number
+ *     description: Sends a One-Time Password (OTP) to the provided new phone number, after verifying that the MFA step for phone number change has been completed.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - newPhoneNumber
+ *             properties:
+ *               newPhoneNumber:
+ *                 type: string
+ *                 description: New phone number in international format
+ *                 example: "+14155552671"
+ *     responses:
+ *       200:
+ *         description: OTP sent successfully to the new phone number
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP sent to new phone number."
+ *       400:
+ *         description: Missing required fields or invalid phone number format
+ *       401:
+ *         description: User not found
+ *       403:
+ *         description: MFA verification step not completed
+ *       409:
+ *         description: New phone number is already in use
+ *       500:
+ *         description: Internal server error
+ */
 export async function initiateNewPhoneNumberOtp(req, res) {
     try {
         const { userId } = req.user;
@@ -1334,6 +1428,67 @@ export async function initiateNewPhoneNumberOtp(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /users/update/phone-number/verify-otp:
+ *   put:
+ *     summary: Confirm new phone number with OTP
+ *     description: Verifies the OTP sent to the new phone number and updates the user's phone number if valid.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - newPhoneNumber
+ *               - otp
+ *             properties:
+ *               newPhoneNumber:
+ *                 type: string
+ *                 description: New phone number in international format
+ *                 example: "+14155552671"
+ *               otp:
+ *                 type: string
+ *                 description: The OTP code received via SMS
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Phone number updated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Phone number updated successfully."
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     oldPhoneNumber:
+ *                       type: string
+ *                       nullable: true
+ *                       example: "+14155550000"
+ *                     newPhoneNumber:
+ *                       type: string
+ *                       example: "+14155552671"
+ *       400:
+ *         description: Missing fields, invalid OTP, or expired session
+ *       401:
+ *         description: User not found
+ *       409:
+ *         description: Phone number already in use
+ *       500:
+ *         description: Internal server error
+ */
 export async function confirmNewPhoneNumber(req, res) {
     try {
         const { userId } = req.user;

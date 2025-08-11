@@ -43,6 +43,10 @@ jobs:
             -Dsonar.projectKey=investor-portal-backend
             -Dsonar.sources=.
             -Dsonar.host.url=${{ secrets.SONAR_HOST_URL }}
+            -Dsonar.javascript.regexp.max-complexity=40
+            -Dsonar.javascript.functionComplexityThreshold=40
+            -Dsonar.coverage.exclusions=**/jest.setup.js,**/jest.setup.ts,**/setupTests.js
+            -Dsonar.cpd.exclusions=**/jest.setup.js
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 

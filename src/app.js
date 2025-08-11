@@ -71,7 +71,7 @@ app.get('/api/health', ServerStatus.getServerLoadInfo, (req, res) => {
 
 // Routes
 app.use('/api', routes);
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // 404 handler
 app.use('*', (req, res) => {

@@ -37,7 +37,7 @@ cp .env.example .env
 # Edit .env with your database credentials
 ```
 
-3. Set up the database:
+3. Set up the databases:
 
 ```bash
 # Generate Prisma client

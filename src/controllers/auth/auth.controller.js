@@ -1190,7 +1190,6 @@ export async function startKycRedirect(req, res) {
             redirectUrl = await generateKycUrl(userId); // you need to implement this
         } else if (user.userType === 'BUSINESS') {
             verificationType = 'KYB';
-            // redirectUrl = await generateKybUrl(userId); // you need to implement this
             redirectUrl = 'kyb url'; // you need to implement this
         } else {
             return sendError(res, 'Invalid user type', 'Bad Request', 400);

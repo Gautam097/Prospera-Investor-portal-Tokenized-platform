@@ -195,7 +195,8 @@ export async function registerInit(req, res) {
         }
 
         const hashedPassword = await hashToken(password);
-        const otp = generateOTP();
+        const emailOtp = generateOTP();
+        const phoneOtp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
         await prisma.pendingUserRegistration.upsert({
@@ -230,34 +231,61 @@ export async function registerInit(req, res) {
             },
         });
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
-        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'REGISTER');
+        const resultEmail = await sendOTPByEmail(email, emailOtp, expiresAt, 'REGISTER');
+        const resultSms = await sendOTPBySms(phoneNumber, phoneOtp, expiresAt, 'REGISTER');
 
-        if (!resultEmail.success && !resultSms.success) {
-            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
+        if (!resultEmail.success) {
+            return sendError(res, 'Failed to send OTP on Email', 'Email Error', 500);
         }
 
-        await prisma.userOtp.upsert({
-            where: {
-                email_phone_purpose_unique: {
+        if (!resultSms.success) {
+            return sendError(res, 'Failed to send OTP on SMS', 'SMS Error', 500);
+        }
+
+        await prisma.$transaction([
+            prisma.userOtp.upsert({
+                where: {
+                    email_phone_purpose_unique: {
+                        email,
+                        phoneNumber,
+                        purpose: 'REGISTER_EMAIL',
+                    },
+                },
+                update: {
+                    code: emailOtp,
+                    expiresAt,
+                    createdAt: new Date(),
+                },
+                create: {
                     email,
                     phoneNumber,
-                    purpose: 'REGISTER',
+                    code: emailOtp,
+                    expiresAt,
+                    purpose: 'REGISTER_EMAIL',
                 },
-            },
-            update: {
-                code: otp,
-                expiresAt,
-                createdAt: new Date(),
-            },
-            create: {
-                email,
-                phoneNumber,
-                code: otp,
-                expiresAt,
-                purpose: 'REGISTER',
-            },
-        });
+            }),
+            prisma.userOtp.upsert({
+                where: {
+                    email_phone_purpose_unique: {
+                        email,
+                        phoneNumber,
+                        purpose: 'REGISTER_PHONE',
+                    },
+                },
+                update: {
+                    code: phoneOtp,
+                    expiresAt,
+                    createdAt: new Date(),
+                },
+                create: {
+                    email,
+                    phoneNumber,
+                    code: phoneOtp,
+                    expiresAt,
+                    purpose: 'REGISTER_PHONE',
+                },
+            }),
+        ]);
 
         return sendSuccess(res, null, 'OTP sent to your email/phone');
     } catch (err) {
@@ -268,7 +296,7 @@ export async function registerInit(req, res) {
 
 /**
  * @swagger
- * /auth/register/resend-otp:
+ * /auth/register/email/resend-otp:
  *   post:
  *     tags:
  *       - auth
@@ -288,10 +316,10 @@ export async function registerInit(req, res) {
  *               email:
  *                 type: string
  *                 format: email
- *                 example: johndoe@example.com
+ *                 example: "johndoe@example.com"
  *     responses:
- *       '200':
- *         description: OTP resent successfully
+ *       200:
+ *         description: Email OTP resent successfully
  *         content:
  *           application/json:
  *             schema:
@@ -300,27 +328,20 @@ export async function registerInit(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: true
- *                 data:
- *                   type: object
- *                   nullable: true
- *                   example: null
  *                 message:
  *                   type: string
- *                   example: OTP resent to your email
- *       '400':
- *         description: Validation failed or step already completed
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
- *       '401':
+ *                   example: "Email OTP resent successfully"
+ *       400:
+ *         description: Missing or invalid email, or email OTP already verified
+ *       401:
  *         description: No pending registration found
- *       '429':
- *         description: Too many requests (OTP already sent recently)
- *       '500':
- *         description: Failed to resend OTP due to server error
+ *       429:
+ *         description: OTP sent too recently, wait before retrying
+ *       500:
+ *         description: Internal server error
  */
-export async function resendRegisterOtp(req, res) {
+
+export async function resendRegisterEmailOtp(req, res) {
     try {
         const { email } = req.body;
 
@@ -336,25 +357,24 @@ export async function resendRegisterOtp(req, res) {
             where: { email },
         });
 
-        const phoneNumber = pending.phoneNumber;
         if (!pending) {
             return sendError(res, 'No pending registration found', 'Unauthorized', 401);
         }
 
-        if (pending.currentStep !== 'INITIATED') {
-            return sendError(res, 'OTP already verified or step skipped', 'Unauthorized', 400);
+        if (!['INITIATED', 'PHONE_OTP_VERIFIED'].includes(pending.currentStep)) {
+            return sendError(res, 'Email OTP already verified or step skipped', 'Unauthorized', 400);
         }
 
         const existingOtp = await prisma.userOtp.findFirst({
             where: {
                 email,
-                phoneNumber,
-                purpose: 'REGISTER',
+                phoneNumber: pending.phoneNumber,
+                purpose: 'REGISTER_EMAIL',
             },
             orderBy: { createdAt: 'desc' },
         });
 
-        // ⏳ Throttle: Wait 30s before allowing resend
+        // Throttle: Wait 30s before resending
         if (
             existingOtp &&
             new Date(existingOtp.createdAt).getTime() > Date.now() - 30 * 1000
@@ -368,13 +388,145 @@ export async function resendRegisterOtp(req, res) {
         }
 
         const otp = generateOTP();
-        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
         const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
-        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'REGISTER');
+        if (!resultEmail.success) {
+            return sendError(res, 'Failed to send Email OTP', 'Email Error', 500);
+        }
 
-        if (!resultEmail.success && !resultSms.success) {
-            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email,
+                    phoneNumber: pending.phoneNumber,
+                    purpose: 'REGISTER_EMAIL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email,
+                phoneNumber: pending.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'REGISTER_EMAIL',
+            },
+        });
+
+        return sendSuccess(res, null, 'Email OTP resent successfully');
+    } catch (err) {
+        logger.error('resendRegisterEmailOtp error:', err);
+        return sendError(res, err.message, 'Failed to resend Email OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/register/phone/resend-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Resend registration OTP
+ *     description: |
+ *       Resends a registration OTP to the user's email if a pending registration exists and the request is not throttled. 
+ *       If an OTP was sent recently (within 30 seconds), the request is rejected to avoid spam.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: "johndoe@example.com"
+ *     responses:
+ *       200:
+ *         description: Phone OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Phone OTP resent successfully"
+ *       400:
+ *         description: Missing or invalid email, no phone number found, or phone OTP already verified
+ *       401:
+ *         description: No pending registration found
+ *       429:
+ *         description: OTP sent too recently, wait before retrying
+ *       500:
+ *         description: Internal server error
+ */
+export async function resendRegisterPhoneOtp(req, res) {
+    try {
+        const { email } = req.body;
+
+        if (!email?.trim()) {
+            return sendError(res, 'Missing Email', 'Email is required.', 400);
+        }
+
+        if (!validateEmail(email)) {
+            return sendError(res, 'Invalid email format', 'Bad Request', 400);
+        }
+
+        const pending = await prisma.pendingUserRegistration.findUnique({
+            where: { email },
+        });
+
+        if (!pending) {
+            return sendError(res, 'No pending registration found', 'Unauthorized', 401);
+        }
+
+        if (!['INITIATED', 'EMAIL_OTP_VERIFIED'].includes(pending.currentStep)) {
+            return sendError(res, 'Email OTP already verified or step skipped', 'Unauthorized', 400);
+        }
+
+        const phoneNumber = pending.phoneNumber;
+        if (!phoneNumber) {
+            return sendError(res, 'No phone number found for this registration', 'Bad Request', 400);
+        }
+
+        const existingOtp = await prisma.userOtp.findFirst({
+            where: {
+                email,
+                phoneNumber,
+                purpose: 'REGISTER_PHONE',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        // Throttle: Wait 30s before resending
+        if (
+            existingOtp &&
+            new Date(existingOtp.createdAt).getTime() > Date.now() - 30 * 1000
+        ) {
+            return sendError(
+                res,
+                'OTP already sent recently',
+                'Please wait 30 seconds before resending.',
+                429
+            );
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'REGISTER');
+        if (!resultSms.success) {
+            return sendError(res, 'Failed to send Phone OTP', 'SMS Error', 500);
         }
 
         await prisma.userOtp.upsert({
@@ -382,7 +534,7 @@ export async function resendRegisterOtp(req, res) {
                 email_phone_purpose_unique: {
                     email,
                     phoneNumber,
-                    purpose: 'REGISTER',
+                    purpose: 'REGISTER_PHONE',
                 },
             },
             update: {
@@ -395,20 +547,20 @@ export async function resendRegisterOtp(req, res) {
                 phoneNumber,
                 code: otp,
                 expiresAt,
-                purpose: 'REGISTER',
+                purpose: 'REGISTER_PHONE',
             },
         });
 
-        return sendSuccess(res, null, 'OTP resent to your email');
+        return sendSuccess(res, null, 'Phone OTP resent successfully');
     } catch (err) {
-        logger.error('resendRegisterOtp error:', err);
-        return sendError(res, err.message, 'Failed to resend OTP', 500);
+        logger.error('resendRegisterPhoneOtp error:', err);
+        return sendError(res, err.message, 'Failed to resend Phone OTP', 500);
     }
 }
 
 /**
  * @swagger
- * /auth/register/verify-otp:
+ * /auth/register/email/verify-otp:
  *   post:
  *     tags:
  *       - auth
@@ -429,13 +581,13 @@ export async function resendRegisterOtp(req, res) {
  *               email:
  *                 type: string
  *                 format: email
- *                 example: johndoe@example.com
+ *                 example: "johndoe@example.com"
  *               otp:
  *                 type: string
  *                 example: "123456"
  *     responses:
- *       '200':
- *         description: OTP verified successfully
+ *       200:
+ *         description: Email OTP verified successfully
  *         content:
  *           application/json:
  *             schema:
@@ -444,25 +596,17 @@ export async function resendRegisterOtp(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: true
- *                 data:
- *                   type: object
- *                   nullable: true
- *                   example: null
  *                 message:
  *                   type: string
- *                   example: OTP verified. Please set security questions.
- *       '400':
- *         description: Bad request (e.g. OTP already verified or missing fields)
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
- *       '401':
- *         description: Invalid or expired OTP / No pending registration found
- *       '500':
- *         description: Internal server error during OTP verification
+ *                   example: "Email OTP verified. Please verify your phone number."
+ *       400:
+ *         description: Missing or invalid fields, or OTP already verified
+ *       401:
+ *         description: No pending registration found or invalid/expired OTP
+ *       500:
+ *         description: Internal server error
  */
-export async function verifyRegisterOtp(req, res) {
+export async function verifyRegisterEmailOtp(req, res) {
     try {
         const { email, otp } = req.body;
 
@@ -474,16 +618,13 @@ export async function verifyRegisterOtp(req, res) {
             return sendError(res, 'Invalid email format', 'Bad Request', 400);
         }
 
-        const pending = await prisma.pendingUserRegistration.findUnique({
-            where: { email },
-        });
-
+        const pending = await prisma.pendingUserRegistration.findUnique({ where: { email } });
         if (!pending) {
             return sendError(res, 'No pending registration found', 'Unauthorized', 401);
         }
 
-        if (pending.currentStep !== 'INITIATED') {
-            return sendError(res, 'OTP already verified or step skipped', 'Unauthorized', 400);
+        if (![ 'INITIATED', 'PHONE_OTP_VERIFIED' ].includes(pending.currentStep)) {
+            return sendError(res, 'Email OTP already verified or step skipped', 'Unauthorized', 400);
         }
 
         const otpRecord = await prisma.userOtp.findFirst({
@@ -491,29 +632,150 @@ export async function verifyRegisterOtp(req, res) {
                 email,
                 phoneNumber: pending.phoneNumber,
                 code: otp,
-                purpose: 'REGISTER',
+                purpose: 'REGISTER_EMAIL',
                 expiresAt: { gt: new Date() },
             },
             orderBy: { createdAt: 'desc' },
         });
 
         if (!otpRecord) {
-            return sendError(res, 'Invalid or expired OTP', 'Unauthorized', 401);
+            return sendError(res, 'Invalid or expired Email OTP', 'Unauthorized', 401);
         }
 
-        await prisma.userOtp.delete({
-            where: { id: otpRecord.id },
-        });
+        // Remove OTP so it can’t be reused
+        await prisma.userOtp.delete({ where: { id: otpRecord.id } });
+
+        // Decide next step
+        const nextStep =
+            pending.currentStep === 'PHONE_OTP_VERIFIED'
+                ? 'OTP_VERIFIED'
+                : 'EMAIL_OTP_VERIFIED';
 
         await prisma.pendingUserRegistration.update({
             where: { email },
-            data: { currentStep: 'OTP_VERIFIED' },
+            data: { currentStep: nextStep },
         });
 
-        return sendSuccess(res, null, 'OTP verified. Please set security questions.');
+        return sendSuccess(
+            res,
+            null,
+            nextStep === 'OTP_VERIFIED'
+                ? 'Both OTPs verified. Proceed to security questions.'
+                : 'Email OTP verified. Please verify your phone number.'
+        );
     } catch (err) {
-        logger.error('verifyOtp error:', err);
-        return sendError(res, err.message, 'OTP verification failed', 500);
+        logger.error('verifyRegisterEmailOtp error:', err);
+        return sendError(res, err.message, 'Email OTP verification failed', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/register/phone/verify-otp:
+ *   post:
+ *     tags:
+ *       - auth
+ *     summary: Verify registration OTP
+ *     description: |
+ *       Verifies the OTP sent to the user's phone during registration. Updates the registration step accordingly and removes the OTP so it cannot be reused.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - otp
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: "johndoe@example.com"
+ *               otp:
+ *                 type: string
+ *                 example: "654321"
+ *     responses:
+ *       200:
+ *         description: Phone OTP verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Phone OTP verified. Please verify your email."
+ *       400:
+ *         description: Missing or invalid fields, or OTP already verified
+ *       401:
+ *         description: No pending registration found or invalid/expired OTP
+ *       500:
+ *         description: Internal server error
+ */
+export async function verifyRegisterPhoneOtp(req, res) {
+    try {
+        const { email, otp } = req.body;
+
+        if (!email?.trim() || !otp || typeof otp !== 'string') {
+            return sendError(res, 'Missing Fields', 'Email and OTP are required.', 400);
+        }
+
+        if (!validateEmail(email)) {
+            return sendError(res, 'Invalid email format', 'Bad Request', 400);
+        }
+
+        const pending = await prisma.pendingUserRegistration.findUnique({ where: { email } });
+        if (!pending) {
+            return sendError(res, 'No pending registration found', 'Unauthorized', 401);
+        }
+
+        if (![ 'INITIATED', 'EMAIL_OTP_VERIFIED' ].includes(pending.currentStep)) {
+            return sendError(res, 'Phone OTP already verified or step skipped', 'Unauthorized', 400);
+        }
+
+        const otpRecord = await prisma.userOtp.findFirst({
+            where: {
+                email,
+                phoneNumber: pending.phoneNumber,
+                code: otp,
+                purpose: 'REGISTER_PHONE',
+                expiresAt: { gt: new Date() },
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!otpRecord) {
+            return sendError(res, 'Invalid or expired Phone OTP', 'Unauthorized', 401);
+        }
+
+        // Remove OTP so it can’t be reused
+        await prisma.userOtp.delete({ where: { id: otpRecord.id } });
+
+        // Decide next step
+        const nextStep =
+            pending.currentStep === 'EMAIL_OTP_VERIFIED'
+                ? 'OTP_VERIFIED'
+                : 'PHONE_OTP_VERIFIED';
+
+        await prisma.pendingUserRegistration.update({
+            where: { email },
+            data: { currentStep: nextStep },
+        });
+
+        return sendSuccess(
+            res,
+            null,
+            nextStep === 'OTP_VERIFIED'
+                ? 'Both OTPs verified. Proceed to security questions.'
+                : 'Phone OTP verified. Please verify your email.'
+        );
+    } catch (err) {
+        logger.error('verifyRegisterPhoneOtp error:', err);
+        return sendError(res, err.message, 'Phone OTP verification failed', 500);
     }
 }
 

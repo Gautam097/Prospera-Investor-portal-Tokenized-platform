@@ -7,8 +7,10 @@ const router = express.Router();
 
 // POST ROUTES
 router.route('/register/init').post(AuthController.registerInit);
-router.route('/register/resend-otp').post(AuthController.resendRegisterOtp);
-router.route('/register/verify-otp').post(AuthController.verifyRegisterOtp);
+router.route('/register/email/resend-otp').post(AuthController.resendRegisterEmailOtp);
+router.route('/register/phone/resend-otp').post(AuthController.resendRegisterPhoneOtp);
+router.route('/register/email/verify-otp').post(AuthController.verifyRegisterEmailOtp);
+router.route('/register/phone/verify-otp').post(AuthController.verifyRegisterPhoneOtp);
 router.route('/register/security-questions').post(AuthController.submitSecurityQuestions);
 router.route('/register/mfa-complete').post(AuthController.completeMfa);
 router.route('/register/complete').post(AuthController.submitOnboardingQuestionnaireAndRegister);

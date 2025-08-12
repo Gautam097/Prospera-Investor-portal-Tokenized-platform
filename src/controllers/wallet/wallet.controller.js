@@ -236,7 +236,7 @@ export async function getUserWalletDetails(req, res) {
         if (!userId) return sendError(res, 'Unauthorized', 'Unauthorized', 401);
 
         // Fetch user wallet and preferences
-        const user = await prisma.user.findUnique({
+        let user = await prisma.user.findUnique({
             where: { id: userId },
             include: {
                 preferredCurrency: true,
@@ -250,7 +250,26 @@ export async function getUserWalletDetails(req, res) {
             },
         });
 
-        if (!user?.wallet) return sendError(res, 'Wallet not found', 'Wallet not found', 404);
+        // ================================
+        // Create wallet if not found
+        // ================================
+        if (!user.wallet) {
+            const newWallet = await prisma.wallet.create({
+                data: {
+                    user: { connect: { id: userId } },
+                },
+                include: {
+                    fiatHoldings: { include: { currency: true } },
+                    cryptoHoldings: { include: { token: true } },
+                },
+            });
+
+            // Update user object with newly created wallet
+            user = {
+                ...user,
+                wallet: newWallet
+            };
+        }
 
         const preferredCurrencyCode = user.preferredCurrency?.code || 'USD';
 
@@ -366,7 +385,7 @@ export async function getUserWalletDetails(req, res) {
             },
         });
     } catch (error) {
-        logger.error('getUser error:', error);
+        logger.error('getUserWalletDetails error:', error);
         return sendError(res, error, 'Error fetching wallet details');
     }
 }

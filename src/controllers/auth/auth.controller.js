@@ -623,7 +623,7 @@ export async function verifyRegisterEmailOtp(req, res) {
             return sendError(res, 'No pending registration found', 'Unauthorized', 401);
         }
 
-        if (![ 'INITIATED', 'PHONE_OTP_VERIFIED' ].includes(pending.currentStep)) {
+        if (!['INITIATED', 'PHONE_OTP_VERIFIED'].includes(pending.currentStep)) {
             return sendError(res, 'Email OTP already verified or step skipped', 'Unauthorized', 400);
         }
 
@@ -733,7 +733,7 @@ export async function verifyRegisterPhoneOtp(req, res) {
             return sendError(res, 'No pending registration found', 'Unauthorized', 401);
         }
 
-        if (![ 'INITIATED', 'EMAIL_OTP_VERIFIED' ].includes(pending.currentStep)) {
+        if (!['INITIATED', 'EMAIL_OTP_VERIFIED'].includes(pending.currentStep)) {
             return sendError(res, 'Phone OTP already verified or step skipped', 'Unauthorized', 400);
         }
 
@@ -1206,9 +1206,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
             !netWorth ||
             !expectedInvestedVolume ||
             !sourceOfFunds ||
-            !riskTolerance ||
-            !proofOfFundBankStatementUrl ||
-            !proofOfFundInvestmentStatementUrl
+            !riskTolerance
         ) {
             return sendError(
                 res,
@@ -1278,8 +1276,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                         expectedInvestedVolume,
                         sourceOfFunds,
                         riskTolerance,
-                        proofOfFundBankStatementUrl,
-                        proofOfFundInvestmentStatementUrl,
+                        proofOfFundBankStatementUrl: proofOfFundBankStatementUrl || null,
+                        proofOfFundInvestmentStatementUrl: proofOfFundInvestmentStatementUrl || null,
                     },
                 },
             },

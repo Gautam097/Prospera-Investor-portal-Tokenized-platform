@@ -213,8 +213,8 @@ model OnboardingQuestionnaire {
   expectedInvestedVolume             ExpectedInvestedVolume
   sourceOfFunds                      SourceOfFunds
 
-  proofOfFundBankStatementUrl        String
-  proofOfFundInvestmentStatementUrl  String
+  proofOfFundBankStatementUrl        String?
+  proofOfFundInvestmentStatementUrl  String?
   riskTolerance                      RiskTolerance
 
   createdAt                          DateTime @default(now())

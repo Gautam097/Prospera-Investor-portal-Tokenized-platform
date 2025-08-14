@@ -383,7 +383,7 @@ model UserCard {
   updatedAt         DateTime          @updatedAt
   
   // Relations
-  transactions      Transaction[]     // Link to transactions made with this card
+  // transactions      Transaction[]     // Link to transactions made with this card create seprate transactions model to record each card transaction
   
   @@map("user_cards")
   @@index([userId])
@@ -430,7 +430,7 @@ model UserBankAccount {
   updatedAt         DateTime          @updatedAt
   
   // Relations
-  transactions      Transaction[]     // Link to transactions from/to this account
+  // transactions      Transaction[]     // Link to transactions from/to this account create seprate transactions model to record bank account transactions
   
   @@map("user_bank_accounts")
   @@index([userId])

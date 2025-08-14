@@ -7,7 +7,7 @@ import userAuth from '../../../middleware/user.auth.js';
 
 // POST ROUTES
 router.route('/fireblock/callback').post(WalletController.fireblocksWebhook);
-router.route('/seedWalletForUser').post(userAuth, WalletController.seedWalletForUser);
+router.route('/seedWalletForUser').post( WalletController.seedWalletForUser);
 router.route('/addWalletMoneyBankTransfer').post(userAuth, WalletController.addWalletMoneyBankTransfer);
 router.route('/confirmBankTransfer').post(userAuth, WalletController.confirmBankTransfer);
 

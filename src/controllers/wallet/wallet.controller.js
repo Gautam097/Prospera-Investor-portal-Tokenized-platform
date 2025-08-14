@@ -8,9 +8,10 @@ import { fireblocks } from '../../services/fireblock/index.js';
 import { createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
 
+// remove for production
 export const seedWalletForUser = async (req, res) => {
     try {
-        const { userId } = req.user;
+        const { userId } = req.query;
 
         // Check if wallet exists
         let wallet = await prisma.wallet.findUnique({

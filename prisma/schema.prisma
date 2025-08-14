@@ -180,7 +180,7 @@ model UserProfile {
   userId            String   @unique
   dob               DateTime?
   address           String?
-  city              String?
+  country           String?
   state             String?
   zipCode           Int?
   sumsubApplicantId String?
@@ -269,7 +269,7 @@ model PendingUserRegistration {
   password           String
   dob                DateTime
   address            String?
-  city               String?
+  country            String?
   state              String?
   zipCode            Int?
 

@@ -310,7 +310,7 @@ export async function verifyOtpAndUpdatePassword(req, res) {
  *                           format: date
  *                         address:
  *                           type: string
- *                         city:
+ *                         country:
  *                           type: string
  *                         state:
  *                           type: string
@@ -372,7 +372,7 @@ export async function getUser(req, res) {
  * /users/update/personal-info:
  *   put:
  *     summary: Update authenticated user's personal info
- *     description: Updates name and profile fields (dob, address, city, state, zip code) for the current user.
+ *     description: Updates name and profile fields (dob, address, country, state, zip code) for the current user.
  *     tags:
  *       - users
  *     security:
@@ -394,7 +394,7 @@ export async function getUser(req, res) {
  *               address:
  *                 type: string
  *                 example: "123 Main St"
- *               city:
+ *               country:
  *                 type: string
  *                 example: "San Francisco"
  *               state:
@@ -431,9 +431,9 @@ export async function getUser(req, res) {
 export async function updateUserPersonalInfo(req, res) {
     try {
         const { userId } = req.user;
-        const { name, dob, address, city, state, zipCode } = req.body;
+        const { name, dob, address, country, state, zipCode } = req.body;
 
-        if (!name && !dob && !address && !city && !state && !zipCode) {
+        if (!name && !dob && !address && !country && !state && !zipCode) {
             return sendError(res, 'No valid data provided', 'Bad Request', 400);
         }
 
@@ -454,7 +454,7 @@ export async function updateUserPersonalInfo(req, res) {
             data: {
                 dob: dob ? new Date(dob) : user.profile.dob,
                 address: address ?? user.profile.address,
-                city: city ?? user.profile.city,
+                country: country ?? user.profile.country,
                 state: state ?? user.profile.state,
                 zipCode: zipCode ?? user.profile.zipCode,
             },

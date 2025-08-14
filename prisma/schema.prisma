@@ -135,6 +135,34 @@ enum TransactionSecurityFlag {
   LOW
 }
 
+enum CardType {
+  VISA
+  MASTERCARD
+  AMERICAN_EXPRESS
+  DISCOVER
+  JCB
+  DINERS_CLUB
+  UNIONPAY
+  OTHER
+}
+
+enum BankAccountType {
+  CHECKING
+  SAVINGS
+  BUSINESS_CHECKING
+  BUSINESS_SAVINGS
+  MONEY_MARKET
+  OTHER
+}
+
+enum KYCStatus {
+  PENDING
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 // --------------------------------------------------
 // USER CORE MODELS
 // --------------------------------------------------
@@ -170,6 +198,8 @@ model User {
   wallet                 Wallet?
   transactions           Transaction[]
   depositAddresses       DepositAddress[]
+  cards                  UserCard[]             // User's saved cards
+  bankAccounts           UserBankAccount[]      // User's saved bank accounts
 
   @@map("users")
   @@index([email])
@@ -319,6 +349,94 @@ model SecurityQuestion {
   maxAnswerLength Int
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// --------------------------------------------------
+// USER BANK/CARD MODELS
+// --------------------------------------------------
+
+
+model UserCard {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Card Information (encrypted/hashed in production)
+  cardNumber        String            // Should be encrypted - store only last 4 digits in plain text
+  lastFourDigits    String            // Plain text for display (e.g., "1234")
+  cardHolderName    String
+  expiryMonth       Int               // 1-12
+  expiryYear        Int               // Full year (e.g., 2025)
+  cardType          CardType          // VISA, MASTERCARD, AMEX, etc.
+  
+  // Metadata
+  nickname          String?           // User-defined name for the card
+  isDefault         Boolean           @default(false)
+  isActive          Boolean           @default(true)
+  
+  // Security & Compliance
+  isVerified        Boolean           @default(false)
+  verifiedAt        DateTime?
+  
+  // Timestamps
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  // Relations
+  transactions      Transaction[]     // Link to transactions made with this card
+  
+  @@map("user_cards")
+  @@index([userId])
+  @@index([userId, isDefault])
+  @@index([userId, isActive])
+}
+
+model UserBankAccount {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Bank Account Information
+  accountNumber     String            // Should be encrypted in production
+  routingNumber     String            // For US accounts (ABA routing number)
+  accountType       BankAccountType   // CHECKING, SAVINGS, BUSINESS
+  bankName          String
+  branchName        String?
+  swiftCode         String?           // For international transfers
+  iban              String?           // International Bank Account Number
+  
+  // Account Holder Details
+  accountHolderName String
+  
+  // Address Information
+  bankAddress       String?
+  bankCity          String?
+  bankState         String?
+  bankCountry       String            @default("US")
+  bankZipCode       String?
+  
+  // Metadata
+  nickname          String?           // User-defined name for the account
+  isDefault         Boolean           @default(false)
+  isActive          Boolean           @default(true)
+  
+  // Security & Compliance
+  isVerified        Boolean           @default(false)
+  verifiedAt        DateTime?
+  kycStatus         KYCStatus         @default(PENDING)
+  
+  // Timestamps
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  // Relations
+  transactions      Transaction[]     // Link to transactions from/to this account
+  
+  @@map("user_bank_accounts")
+  @@index([userId])
+  @@index([userId, isDefault])
+  @@index([userId, isActive])
+  @@index([userId, accountType])
 }
 
 // --------------------------------------------------

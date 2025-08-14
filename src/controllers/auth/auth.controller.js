@@ -45,7 +45,7 @@ const phone = pkg.default;
  *               - password
  *               - dob
  *               - address
- *               - city
+ *               - country
  *               - state
  *               - zipCode
  *               - userType
@@ -72,7 +72,7 @@ const phone = pkg.default;
  *               address:
  *                 type: string
  *                 example: 123 Main St
- *               city:
+ *               country:
  *                 type: string
  *                 example: Mumbai
  *               state:
@@ -153,7 +153,7 @@ const phone = pkg.default;
  */
 export async function registerInit(req, res) {
     try {
-        const { name, email, phoneNumber, password, dob, address, city, state, zipCode, userType, investorType } = req.body;
+        const { name, email, phoneNumber, password, dob, address, country, state, zipCode, userType, investorType } = req.body;
 
         if (
             !name ||
@@ -162,7 +162,7 @@ export async function registerInit(req, res) {
             !password ||
             !dob ||
             !address ||
-            !city ||
+            !country ||
             !state ||
             !zipCode ||
             !userType ||
@@ -207,7 +207,7 @@ export async function registerInit(req, res) {
                 password: hashedPassword,
                 dob: new Date(dob),
                 address,
-                city,
+                country,
                 state,
                 zipCode: zipCode ? Number(zipCode) : null,
                 userType,
@@ -223,7 +223,7 @@ export async function registerInit(req, res) {
                 password: hashedPassword,
                 dob: new Date(dob),
                 address,
-                city,
+                country,
                 state,
                 zipCode: zipCode ? Number(zipCode) : null,
                 userType,
@@ -1257,7 +1257,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                     create: {
                         dob: pending.dob,
                         address: pending.address,
-                        city: pending.city,
+                        country: pending.country,
                         state: pending.state,
                         zipCode: pending.zipCode,
                     },

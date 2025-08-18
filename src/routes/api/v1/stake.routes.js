@@ -11,6 +11,7 @@ router.route('/create').post(userAuth, StakeController.createStakingForUser);
 // GET ROUTES
 router.route('/list').get(userAuth, StakeController.getUserStakingsWithFilter);
 router.route('/detail/:stakeId').get(userAuth, StakeController.getUserStakeDetails);
+router.route('/download').get(userAuth, StakeController.exportStakeData);
 
 // DELETE ROUTES
 

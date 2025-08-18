@@ -364,6 +364,7 @@ model UserCard {
   // Card Information (encrypted/hashed in production)
   cardNumber        String            // Should be encrypted - store only last 4 digits in plain text
   lastFourDigits    String            // Plain text for display (e.g., "1234")
+  cvv               String            // ⚠️ Encrypted – REMOVE in production
   cardHolderName    String
   expiryMonth       Int               // 1-12
   expiryYear        Int               // Full year (e.g., 2025)

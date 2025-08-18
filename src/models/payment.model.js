@@ -1,8 +1,10 @@
+import { encryptSensitiveFields, formatBankAccountForDisplay, hashRoutingNumber, validateBankAccountData } from '../utils/bank.utils.js';
 import {
     encryptCardNumber,
     maskCardNumber,
     sanitizeCard,
 } from '../utils/card.encryption.js';
+import crypto from 'crypto';
 
 export async function saveCard(data) {
     try {
@@ -112,4 +114,128 @@ export async function getDecryptedCard(cardId, userId) {
         expiryYear: card.expiryYear,
         cardType: card.cardType,
     };
+}
+
+export async function checkDuplicateAccount(userId, accountNumber, hashedRouting) {
+    // Note: This is challenging with encrypted account numbers
+    // You might need to decrypt existing accounts or use a different approach
+    // Alternative: Store hash of account number + routing for duplicate checking
+
+    const accountHash = crypto
+        .createHmac('sha256', process.env.ACCOUNT_HASH_KEY || 'default')
+        .update(accountNumber + hashedRouting)
+        .digest('hex');
+
+    const existing = await prisma.userBankAccount.findFirst({
+        where: {
+            userId,
+            // You'd need to add this field to schema
+            // accountHash: accountHash,
+            isActive: true
+        }
+    });
+
+    return !!existing;
+}
+
+
+export async function addBankAccount(data) {
+    try {
+        // 1. Validate input data
+        if (!validateBankAccountData(data)) {
+            throw new Error('Invalid bank account data');
+        }
+
+        // 2. Check for duplicate account
+        const hashedRouting = hashRoutingNumber(data.routingNumber);
+        const existingAccount = await checkDuplicateAccount(
+            data.userId,
+            data.accountNumber,
+            hashedRouting
+        );
+
+        if (existingAccount) {
+            throw new Error('Bank account already exists');
+        }
+
+        // 3. Encrypt sensitive fields
+        const encryptedData = await encryptSensitiveFields(data);
+
+        // 4. Set as default if requested
+        if (data.isDefault) {
+            await prisma.userBankAccount.updateMany({
+                where: { userId: data.userId, isDefault: true },
+                data: { isDefault: false }
+            });
+        }
+
+        // 5. Save encrypted bank account
+        const savedAccount = await prisma.userBankAccount.create({
+            data: {
+                userId: data.userId,
+                encryptedAccountNumber: encryptedData.encryptedAccountNumber,
+                hashedRoutingNumber: encryptedData.hashedRoutingNumber,
+                accountType: data.accountType,
+                bankName: data.bankName,
+                accountHolderName: data.accountHolderName,
+                branchName: data.branchName,
+                encryptedSwiftCode: encryptedData.encryptedSwiftCode,
+                encryptedIban: encryptedData.encryptedIban,
+                bankAddress: data.bankAddress,
+                bankCity: data.bankCity,
+                bankState: data.bankState,
+                bankCountry: data.bankCountry,
+                bankZipCode: data.bankZipCode,
+                nickname: data.nickname,
+                isDefault: data.isDefault || false,
+                keyVersion: encryptedData.keyVersion,
+                isVerified: false, // Starts as unverified
+            }
+        });
+
+        return {
+            success: true,
+            message: 'Bank account saved successfully',
+            account: await formatBankAccountForDisplay(savedAccount)
+        };
+    } catch (error) {
+        throw new Error(`Failed to save bank account: ${error.message}`);
+    }
+}
+
+export async function getBankAccountsByUserId(userId) {
+    try {
+        const accounts = await prisma.userBankAccount.findMany({
+            where: { userId, isActive: true },
+            orderBy: { createdAt: 'desc' }
+        });
+
+        if (!accounts || accounts.length === 0) {
+            return [];
+        }
+
+        // Format for display
+        return Promise.all(accounts.map(formatBankAccountForDisplay));
+    } catch (error) {
+        throw new Error(`Failed to fetch bank accounts: ${error.message}`);
+    }
+}
+
+export async function getBankAccountById(accountId, userId) {
+    try {
+        const account = await prisma.userBankAccount.findFirst({
+            where: {
+                id: accountId,
+                userId,
+                isActive: true,
+            },
+        });
+
+        if (!account) return null;
+
+        // Format for display
+        return formatBankAccountForDisplay(account);
+    } catch (error) {
+        throw new Error(`Failed to fetch bank account: ${error.message}`);
+    }
 }

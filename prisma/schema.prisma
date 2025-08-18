@@ -163,6 +163,16 @@ enum KYCStatus {
   EXPIRED
 }
 
+enum MicroDepositStatus {
+  PENDING
+  SENT
+  VERIFIED
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+
 // --------------------------------------------------
 // USER CORE MODELS
 // --------------------------------------------------
@@ -200,6 +210,7 @@ model User {
   depositAddresses       DepositAddress[]
   cards                  UserCard[]             // User's saved cards
   bankAccounts           UserBankAccount[]      // User's saved bank accounts
+  microDeposits          MicroDeposit[]
 
   @@map("users")
   @@index([email])
@@ -393,51 +404,89 @@ model UserCard {
 }
 
 model UserBankAccount {
-  id                String            @id @default(cuid())
-  userId            String
-  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                     String            @id @default(cuid())
+  userId                 String
+  user                   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   
-  // Bank Account Information
-  accountNumber     String            // Should be encrypted in production
-  routingNumber     String            // For US accounts (ABA routing number)
-  accountType       BankAccountType   // CHECKING, SAVINGS, BUSINESS
-  bankName          String
-  branchName        String?
-  swiftCode         String?           // For international transfers
-  iban              String?           // International Bank Account Number
+  // Encrypted sensitive fields
+  encryptedAccountNumber String            // Encrypted account number
+  hashedRoutingNumber    String            // Hashed routing number (one-way)
+  encryptedIban          String?           // Encrypted IBAN if provided
+  encryptedSwiftCode     String?           // Encrypted SWIFT code if provided
+  keyVersion             Int               @default(1) // For key rotation
   
-  // Account Holder Details
-  accountHolderName String
+  // Non-sensitive fields (plain text)
+  accountType            BankAccountType
+  bankName               String
+  accountHolderName      String
+  branchName             String?
   
   // Address Information
-  bankAddress       String?
-  bankCity          String?
-  bankState         String?
-  bankCountry       String            @default("US")
-  bankZipCode       String?
+  bankAddress            String?
+  bankCity               String?
+  bankState              String?
+  bankCountry            String            @default("US")
+  bankZipCode            String?
   
   // Metadata
-  nickname          String?           // User-defined name for the account
-  isDefault         Boolean           @default(false)
-  isActive          Boolean           @default(true)
+  nickname               String?           // User-defined name
+  isDefault              Boolean           @default(false)
+  isActive               Boolean           @default(true)
   
   // Security & Compliance
-  isVerified        Boolean           @default(false)
-  verifiedAt        DateTime?
-  kycStatus         KYCStatus         @default(PENDING)
+  isVerified             Boolean           @default(false)
+  verifiedAt             DateTime?
+  kycStatus              KYCStatus         @default(PENDING)
+  
+  // Micro-deposit verification
+  microDepositStatus     MicroDepositStatus @default(PENDING)
+  microDepositAttempts   Int               @default(0)
+  microDepositExpiresAt  DateTime?
+  
+  // For duplicate detection (hash of account + routing)
+  accountHash            String?           @unique // Hash for duplicate checking
   
   // Timestamps
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
   
   // Relations
-  // transactions      Transaction[]     // Link to transactions from/to this account create seprate transactions model to record bank account transactions
+  // transactions        Transaction[]     // Link to transactions from/to this account create seprate transactions model to record bank account transactions
+  // auditLogs           BankAccountAuditLog[]
+  microDeposits          MicroDeposit[]
   
   @@map("user_bank_accounts")
   @@index([userId])
   @@index([userId, isDefault])
   @@index([userId, isActive])
-  @@index([userId, accountType])
+  @@index([hashedRoutingNumber])
+  @@index([accountHash])
+  @@index([keyVersion])
+}
+
+// Micro-deposit tracking
+model MicroDeposit {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId         String
+  account           UserBankAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  amount1           Decimal           @db.Decimal(3, 2) // e.g., 0.32
+  amount2           Decimal           @db.Decimal(3, 2) // e.g., 0.68
+  
+  status            MicroDepositStatus @default(SENT)
+  attempts          Int               @default(0)
+  maxAttempts       Int               @default(3)
+  
+  sentAt            DateTime          @default(now())
+  expiresAt         DateTime          // Usually 3-5 business days
+  verifiedAt        DateTime?
+  
+  @@map("micro_deposits")
+  @@index([accountId])
+  @@index([status])
+  @@index([expiresAt])
 }
 
 // --------------------------------------------------

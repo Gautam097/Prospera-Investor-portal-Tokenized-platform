@@ -181,7 +181,7 @@ model UserProfile {
   userId            String    @unique
   dob               DateTime?
   address           String?
-  city              String?
+  country           String?
   state             String?
   zipCode           Int?
   sumsubApplicantId String?
@@ -263,15 +263,15 @@ model UserSession {
 // --------------------------------------------------
 
 model PendingUserRegistration {
-  email       String   @id
-  name        String
-  phoneNumber String
-  password    String
-  dob         DateTime
-  address     String?
-  city        String?
-  state       String?
-  zipCode     Int?
+  email              String   @id
+  name               String
+  phoneNumber        String
+  password           String
+  dob                DateTime
+  address            String?
+  country            String?
+  state              String?
+  zipCode            Int?
 
   securityQuestions Json?
   mfaSecret         String?

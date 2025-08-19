@@ -53,6 +53,10 @@ Useful links:
                 name: 'wallet',
                 description: 'Endpoints related to wallet operations.',
             },
+            {
+                name: 'payment-methods',
+                description: 'Endpoints related to payment methods operations.',
+            },
         ],
         security: [
             {

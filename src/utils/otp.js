@@ -1,6 +1,29 @@
 import { sendEmail } from '../services/email/index.js';
 import { createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createNewEmailOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
 import { sendMessage } from '../services/twilio/twilio.js';
+import prisma from '../lib/prisma.js';
+
+// Generate a unique 5-digit stakeId
+export async function generateUniqueStakeId() {
+  let stakeId;
+  let exists = true;
+
+  while (exists) {
+    // Generate random 5 digit number (10000–99999)
+    stakeId = Math.floor(10000 + Math.random() * 90000).toString();
+
+    // Check if stakeId already exists
+    const stake = await prisma.staking.findUnique({
+      where: { stakeId }
+    });
+
+    exists = !!stake;
+  }
+
+  console.log("stakeId unique ==>>>",stakeId);
+
+  return stakeId;
+}
 
 export function generateOTP(length = 6) {
     return Math.floor(100000 + Math.random() * 900000)

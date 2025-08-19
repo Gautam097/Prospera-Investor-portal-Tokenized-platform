@@ -4,8 +4,10 @@ import { Decimal } from '@prisma/client/runtime/library.js';
 export async function createStaking(data) {
     const {
         userId,
+        stakeId,
         assetName,
         lockUpPeriod,
+        currentValue,
         amountToStake,
         rewardClaiming,
         stakeEndDate,
@@ -20,8 +22,10 @@ export async function createStaking(data) {
         const staking = await prisma.staking.create({
             data: {
                 userId,
+                stakeId,
                 assetName,
                 lockUpPeriod,
+                currentValue,
                 amountToStake: new Decimal(amountToStake),
                 rewardClaiming,
                 stakeEndDate,

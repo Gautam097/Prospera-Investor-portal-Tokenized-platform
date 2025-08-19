@@ -6,12 +6,14 @@ import dotenv from 'dotenv';
 dotenv.config();
 const PORT = process.env.PORT || 3000;
 
+let server; // define globally
+
 async function startServer() {
     try {
         await prisma.$connect();
         logger.info('Connected to the database with Prisma');
 
-        app.listen(PORT, () => {
+        server = app.listen(PORT, () => {
             logger.info(
                 `Server running on port ${PORT} in ${process.env.NODE_ENV} mode: ${process.env.APP_URL}`
             );
@@ -27,9 +29,13 @@ startServer();
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {
     logger.error('Unhandled Rejection:', err);
-    server.close(() => {
+    if (server) {
+        server.close(() => {
+            process.exit(1);
+        });
+    } else {
         process.exit(1);
-    });
+    }
 });
 
 // Handle uncaught exceptions
@@ -41,7 +47,9 @@ process.on('uncaughtException', (err) => {
 // Graceful shutdown
 process.on('SIGTERM', () => {
     logger.info('SIGTERM received, shutting down gracefully');
-    server.close(() => {
-        logger.info('Process terminated');
-    });
+    if (server) {
+        server.close(() => {
+            logger.info('Process terminated');
+        });
+    }
 });

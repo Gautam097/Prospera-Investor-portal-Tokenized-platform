@@ -14,7 +14,7 @@ import corsOptions from './middleware/cors.config.js';
 import * as ServerStatus from './utils/serverInfo.js';
 import { sendSuccess } from './utils/sendResponse.js';
 import { swaggerSpec, swaggerUi } from './config/swagger.js';
-import "../cron-job/cronJob.js";
+import "../src/jobs/staking.cron.js";
 
 // Load environment variables
 dotenv.config();

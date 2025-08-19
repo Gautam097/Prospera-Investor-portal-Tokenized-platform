@@ -1,5 +1,5 @@
 import cron from "node-cron";
-import prisma from '../src/lib/prisma.js';
+import prisma from '../lib/prisma.js';
 import { Decimal } from "@prisma/client/runtime/library.js"; // Prisma Decimal (decimal.js)
 
 // cron.schedule("0 0 * * *", async () => { // Run every day at midnight

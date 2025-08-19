@@ -694,3 +694,51 @@ model Transaction {
   @@map("transactions")
   @@index([userId])
 }
+
+// --------------------------------------------------
+// STAKING MODELS
+// --------------------------------------------------
+
+enum LockUpPeriod {
+  THREE_MONTHS
+  SIX_MONTHS
+  TWELVE_MONTHS
+}
+
+enum RewardClaimingType {
+  MANUAL
+  DIRECTLY_TO_ACCOUNT
+}
+
+enum Status {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  PENDING
+}
+
+model Staking {
+  id                  String             @id @default(cuid())
+  userId              String
+  assetName           String
+  lockUpPeriod        LockUpPeriod
+  amountToStake       Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
+  rewardClaiming      RewardClaimingType
+
+  stakeStartDate      DateTime  @default(now())
+  stakeEndDate        DateTime
+  redemptionDate      DateTime?
+  interestPeriod      String?
+  estAPY              Decimal        @db.Decimal(10, 3) // 10 total digits, 3 after decimal
+  estimatedInterests  Decimal        @db.Decimal(10, 3) // 10 total digits, 3 after decimal
+
+  status              Status @default(ACTIVE)
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("staking")
+}

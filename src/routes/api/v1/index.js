@@ -5,6 +5,7 @@ import securityQuestionsRoutes from './securityQuestion.routes.js';
 import awsRoutes from './aws.routes.js';
 import walletRoutes from './wallet.routes.js';
 import paymentMethodRoutes from './paymentMethod.routes.js';
+import stakeRoutes from './stake.routes.js';
 
 const router = express.Router();
 
@@ -15,5 +16,6 @@ router.use('/security-questions', securityQuestionsRoutes);
 router.use('/uploads', awsRoutes);
 router.use('/wallet', walletRoutes);
 router.use('/payment', paymentMethodRoutes);
+router.use('/stake', stakeRoutes);
 
 export default router;

@@ -135,6 +135,44 @@ enum TransactionSecurityFlag {
   LOW
 }
 
+enum CardType {
+  VISA
+  MASTERCARD
+  AMERICAN_EXPRESS
+  DISCOVER
+  JCB
+  DINERS_CLUB
+  UNIONPAY
+  OTHER
+}
+
+enum BankAccountType {
+  CHECKING
+  SAVINGS
+  BUSINESS_CHECKING
+  BUSINESS_SAVINGS
+  MONEY_MARKET
+  OTHER
+}
+
+enum KYCStatus {
+  PENDING
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum MicroDepositStatus {
+  PENDING
+  SENT
+  VERIFIED
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+
 // --------------------------------------------------
 // USER CORE MODELS
 // --------------------------------------------------
@@ -170,6 +208,9 @@ model User {
   wallet                 Wallet?
   transactions           Transaction[]
   depositAddresses       DepositAddress[]
+  cards                  UserCard[]             // User's saved cards
+  bankAccounts           UserBankAccount[]      // User's saved bank accounts
+  microDeposits          MicroDeposit[]
   stakings               Staking[]
 
   @@map("users")
@@ -320,6 +361,133 @@ model SecurityQuestion {
   maxAnswerLength Int
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// --------------------------------------------------
+// USER BANK/CARD MODELS
+// --------------------------------------------------
+
+
+model UserCard {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Card Information (encrypted/hashed in production)
+  cardNumber        String            // Should be encrypted - store only last 4 digits in plain text
+  lastFourDigits    String            // Plain text for display (e.g., "1234")
+  cvv               String            // ⚠️ Encrypted – REMOVE in production
+  cardHolderName    String
+  expiryMonth       Int               // 1-12
+  expiryYear        Int               // Full year (e.g., 2025)
+  cardType          CardType          // VISA, MASTERCARD, AMEX, etc.
+  
+  // Metadata
+  nickname          String?           // User-defined name for the card
+  isDefault         Boolean           @default(false)
+  isActive          Boolean           @default(true)
+  
+  // Security & Compliance
+  isVerified        Boolean           @default(false)
+  verifiedAt        DateTime?
+  
+  // Timestamps
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  // Relations
+  // transactions      Transaction[]     // Link to transactions made with this card create seprate transactions model to record each card transaction
+  
+  @@map("user_cards")
+  @@index([userId])
+  @@index([userId, isDefault])
+  @@index([userId, isActive])
+}
+
+model UserBankAccount {
+  id                     String            @id @default(cuid())
+  userId                 String
+  user                   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Encrypted sensitive fields
+  encryptedAccountNumber String            // Encrypted account number
+  hashedRoutingNumber    String            // Hashed routing number (one-way)
+  encryptedIban          String?           // Encrypted IBAN if provided
+  encryptedSwiftCode     String?           // Encrypted SWIFT code if provided
+  keyVersion             Int               @default(1) // For key rotation
+  
+  // Non-sensitive fields (plain text)
+  accountType            BankAccountType
+  bankName               String
+  accountHolderName      String
+  branchName             String?
+  
+  // Address Information
+  bankAddress            String?
+  bankCity               String?
+  bankState              String?
+  bankCountry            String            @default("US")
+  bankZipCode            String?
+  
+  // Metadata
+  nickname               String?           // User-defined name
+  isDefault              Boolean           @default(false)
+  isActive               Boolean           @default(true)
+  
+  // Security & Compliance
+  isVerified             Boolean           @default(false)
+  verifiedAt             DateTime?
+  kycStatus              KYCStatus         @default(PENDING)
+  
+  // Micro-deposit verification
+  microDepositStatus     MicroDepositStatus @default(PENDING)
+  microDepositAttempts   Int               @default(0)
+  microDepositExpiresAt  DateTime?
+  
+  // For duplicate detection (hash of account + routing)
+  accountHash            String?           @unique // Hash for duplicate checking
+  
+  // Timestamps
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+  
+  // Relations
+  // transactions        Transaction[]     // Link to transactions from/to this account create seprate transactions model to record bank account transactions
+  // auditLogs           BankAccountAuditLog[]
+  microDeposits          MicroDeposit[]
+  
+  @@map("user_bank_accounts")
+  @@index([userId])
+  @@index([userId, isDefault])
+  @@index([userId, isActive])
+  @@index([hashedRoutingNumber])
+  @@index([accountHash])
+  @@index([keyVersion])
+}
+
+// Micro-deposit tracking
+model MicroDeposit {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId         String
+  account           UserBankAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  amount1           Decimal           @db.Decimal(3, 2) // e.g., 0.32
+  amount2           Decimal           @db.Decimal(3, 2) // e.g., 0.68
+  
+  status            MicroDepositStatus @default(SENT)
+  attempts          Int               @default(0)
+  maxAttempts       Int               @default(3)
+  
+  sentAt            DateTime          @default(now())
+  expiresAt         DateTime          // Usually 3-5 business days
+  verifiedAt        DateTime?
+  
+  @@map("micro_deposits")
+  @@index([accountId])
+  @@index([status])
+  @@index([expiresAt])
 }
 
 // --------------------------------------------------

@@ -20,5 +20,6 @@ router.route('/bank-account/:id').get(userAuth, paymentMethodController.getUserB
 
 // DELETE ROUTES
 router.route('/card/:id').delete(userAuth, paymentMethodController.deleteUserCard);
+router.route('/bank-account/:id').delete(userAuth, paymentMethodController.deleteUserBankAccount);
 
 export default router;

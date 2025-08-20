@@ -843,7 +843,7 @@ export async function getUserBankAccountById(req, res) {
  *                   type: string
  *                   example: SERVER_ERROR
  */
-export async function deleteUserHBankAccount(req, res) {
+export async function deleteUserBankAccount(req, res) {
     try {
         const { userId } = req.user;
         const { id } = req.params;

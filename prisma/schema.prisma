@@ -172,6 +172,18 @@ enum MicroDepositStatus {
   CANCELLED
 }
 
+// --------------------------------------------------
+// SYSTEM MODELS
+// --------------------------------------------------
+
+model SystemConfig {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  value         String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 
 // --------------------------------------------------
 // USER CORE MODELS

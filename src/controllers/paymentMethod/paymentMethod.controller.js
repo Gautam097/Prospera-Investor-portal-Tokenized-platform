@@ -22,6 +22,7 @@ import { maskCardNumber, sanitizeCard } from '../../utils/card.encryption.js';
  *             type: object
  *             required:
  *               - cardNumber
+ *               - cvv
  *               - expiryMonth
  *               - expiryYear
  *               - cardHolderName
@@ -29,36 +30,27 @@ import { maskCardNumber, sanitizeCard } from '../../utils/card.encryption.js';
  *               cardNumber:
  *                 type: string
  *                 example: "4111111111111111"
- *               expiryMonth:
+ *               cvv:
  *                 type: string
- *                 example: "08"
- *               expiryYear:
- *                 type: string
- *                 example: "2028"
+ *                 example: "234"
  *               cardHolderName:
  *                 type: string
  *                 example: "John Doe"
- *               brand:
+ *               expiryMonth:
+ *                 type: integer
+ *                 example: 12
+ *               expiryYear:
+ *                 type: integer
+ *                 example: 2028
+ *               cardType:
  *                 type: string
- *                 example: "Visa"
- *               billingAddress:
- *                 type: object
- *                 properties:
- *                   line1:
- *                     type: string
- *                     example: "123 Main St"
- *                   city:
- *                     type: string
- *                     example: "New York"
- *                   state:
- *                     type: string
- *                     example: "NY"
- *                   postalCode:
- *                     type: string
- *                     example: "10001"
- *                   country:
- *                     type: string
- *                     example: "US"
+ *                 example: "VISA"
+ *               nickname:
+ *                 type: string
+ *                 example: "Personal Card"
+ *               isDefault:
+ *                 type: boolean
+ *                 example: true
  *     responses:
  *       200:
  *         description: Card added successfully
@@ -150,18 +142,24 @@ export async function addUserCard(req, res) {
  *                       cardHolderName:
  *                         type: string
  *                         example: "John Doe"
- *                       lastFourDigits:
+ *                       maskedNumber:
  *                         type: string
- *                         example: "**** 4242"
+ *                         example: "**** **** **** 4242"
  *                       expiryMonth:
- *                         type: string
- *                         example: "08"
+ *                         type: integer
+ *                         example: 8
  *                       expiryYear:
+ *                         type: integer
+ *                         example: 2027
+ *                       cardType:
  *                         type: string
- *                         example: "2027"
- *                       brand:
+ *                         example: "VISA"
+ *                       nickname:
  *                         type: string
- *                         example: "Visa"
+ *                         example: "Personal Card"
+ *                       isDefault:
+ *                         type: boolean
+ *                         example: true
  *                       isActive:
  *                         type: boolean
  *                         example: true
@@ -237,18 +235,31 @@ export async function getUserCards(req, res) {
  *                     cardHolderName:
  *                       type: string
  *                       example: "John Doe"
- *                     lastFourDigits:
+ *                     maskedNumber:
  *                       type: string
  *                       example: "**** **** **** 1234"
  *                     expiryMonth:
- *                       type: string
- *                       example: "12"
+ *                       type: integer
+ *                       example: 12
  *                     expiryYear:
+ *                       type: integer
+ *                       example: 2028
+ *                     cardType:
  *                       type: string
- *                       example: "2028"
- *                     brand:
+ *                       example: "VISA"
+ *                     nickname:
  *                       type: string
- *                       example: "Visa"
+ *                       example: "Personal Card"
+ *                     isDefault:
+ *                       type: boolean
+ *                       example: false
+ *                     isActive:
+ *                       type: boolean
+ *                       example: true
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2025-08-18T10:15:30Z"
  *       404:
  *         description: Card not found
  *         content:
@@ -266,7 +277,7 @@ export async function getUserCards(req, res) {
  *                   type: string
  *                   example: NOT_FOUND
  *       500:
- *         description: Internal server error
+ *         description: Internal Server Error
  *         content:
  *           application/json:
  *             schema:
@@ -321,13 +332,13 @@ export async function getUserCardById(req, res) {
  *       - in: path
  *         name: id
  *         required: true
- *         description: The ID of the card to delete.
  *         schema:
  *           type: string
- *           example: "card_12345"
+ *         description: The ID of the card to delete
+ *         example: "card_12345"
  *     responses:
  *       200:
- *         description: Card deleted successfully.
+ *         description: Card deleted successfully
  *         content:
  *           application/json:
  *             schema:
@@ -343,7 +354,7 @@ export async function getUserCardById(req, res) {
  *                   type: "null"
  *                   example: null
  *       404:
- *         description: Card not found.
+ *         description: Card not found
  *         content:
  *           application/json:
  *             schema:
@@ -359,7 +370,7 @@ export async function getUserCardById(req, res) {
  *                   type: string
  *                   example: NOT_FOUND
  *       500:
- *         description: Internal server error.
+ *         description: Internal Server Error
  *         content:
  *           application/json:
  *             schema:
@@ -420,10 +431,11 @@ export async function deleteUserCard(req, res) {
  *             required:
  *               - accountNumber
  *               - routingNumber
+ *               - accountHolderName
  *             properties:
  *               accountNumber:
  *                 type: string
- *                 example: "1234567890"
+ *                 example: "123456789012"
  *                 description: Bank account number (will be encrypted)
  *               routingNumber:
  *                 type: string
@@ -432,13 +444,43 @@ export async function deleteUserCard(req, res) {
  *               accountType:
  *                 type: string
  *                 enum: [CHECKING, SAVINGS, BUSINESS_CHECKING]
- *                 example: "CHECKING"
+ *                 example: "SAVINGS"
  *               bankName:
  *                 type: string
  *                 example: "Chase Bank"
  *               accountHolderName:
  *                 type: string
  *                 example: "John Doe"
+ *               branchName:
+ *                 type: string
+ *                 example: "Downtown Branch"
+ *               swiftCode:
+ *                 type: string
+ *                 example: "CHASUS33"
+ *               iban:
+ *                 type: string
+ *                 example: "US64SVBK1234567123"
+ *               bankAddress:
+ *                 type: string
+ *                 example: "270 Park Avenue"
+ *               bankCity:
+ *                 type: string
+ *                 example: "New York"
+ *               bankState:
+ *                 type: string
+ *                 example: "NY"
+ *               bankCountry:
+ *                 type: string
+ *                 example: "US"
+ *               bankZipCode:
+ *                 type: string
+ *                 example: "10017"
+ *               nickname:
+ *                 type: string
+ *                 example: "Main Checking"
+ *               isDefault:
+ *                 type: boolean
+ *                 example: true
  *     responses:
  *       200:
  *         description: Bank account added successfully
@@ -467,7 +509,13 @@ export async function deleteUserCard(req, res) {
  *                       example: "Chase Bank"
  *                     accountType:
  *                       type: string
- *                       example: "CHECKING"
+ *                       example: "SAVINGS"
+ *                     nickname:
+ *                       type: string
+ *                       example: "Main Checking"
+ *                     isDefault:
+ *                       type: boolean
+ *                       example: true
  *       400:
  *         description: Missing required fields
  *         content:
@@ -478,11 +526,14 @@ export async function deleteUserCard(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: false
- *                 message:
+ *                 error:
  *                   type: string
  *                   example: Account number and routing number are required
+ *                 code:
+ *                   type: string
+ *                   example: MISSING_FIELDS
  *       500:
- *         description: Internal server error
+ *         description: Internal Server Error
  *         content:
  *           application/json:
  *             schema:
@@ -491,9 +542,12 @@ export async function deleteUserCard(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: false
- *                 message:
+ *                 error:
  *                   type: string
  *                   example: Internal Server Error
+ *                 code:
+ *                   type: string
+ *                   example: SERVER_ERROR
  */
 export async function addUserBankAccount(req, res) {
     try {
@@ -532,7 +586,7 @@ export async function addUserBankAccount(req, res) {
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Bank accounts fetched successfully or no accounts found
+ *         description: List of bank accounts retrieved successfully
  *         content:
  *           application/json:
  *             schema:
@@ -560,12 +614,15 @@ export async function addUserBankAccount(req, res) {
  *                         example: "Chase Bank"
  *                       accountNumber:
  *                         type: string
+ *                         description: Masked account number
  *                         example: "****5678"
  *                       routingNumber:
  *                         type: string
+ *                         description: Masked routing number
  *                         example: "****1234"
  *                       iban:
  *                         type: string
+ *                         nullable: true
  *                         example: "DE89370400440532013000"
  *                       isDefault:
  *                         type: boolean
@@ -574,7 +631,7 @@ export async function addUserBankAccount(req, res) {
  *                         type: boolean
  *                         example: true
  *       401:
- *         description: Unauthorized - missing or invalid token
+ *         description: Unauthorized - Missing or invalid token
  *       500:
  *         description: Internal Server Error
  */
@@ -616,9 +673,10 @@ export async function getUserBankAccounts(req, res) {
  *         description: The ID of the bank account to retrieve
  *         schema:
  *           type: string
+ *           example: "bank_acc_123"
  *     responses:
  *       200:
- *         description: Bank account fetched successfully
+ *         description: Bank account retrieved successfully
  *         content:
  *           application/json:
  *             schema:
@@ -636,15 +694,32 @@ export async function getUserBankAccounts(req, res) {
  *                     id:
  *                       type: string
  *                       example: "bank_acc_123"
- *                     accountNumber:
+ *                     accountHolderName:
  *                       type: string
- *                       example: "****5678"
- *                     routingNumber:
- *                       type: string
- *                       example: "110000"
+ *                       example: "John Doe"
  *                     bankName:
  *                       type: string
  *                       example: "Chase Bank"
+ *                     accountNumber:
+ *                       type: string
+ *                       description: Masked account number
+ *                       example: "****5678"
+ *                     routingNumber:
+ *                       type: string
+ *                       description: Masked routing number
+ *                       example: "****1234"
+ *                     iban:
+ *                       type: string
+ *                       example: "DE89370400440532013000"
+ *                     swiftCode:
+ *                       type: string
+ *                       example: "CHASUS33"
+ *                     isDefault:
+ *                       type: boolean
+ *                       example: true
+ *                     isActive:
+ *                       type: boolean
+ *                       example: true
  *       404:
  *         description: Bank account not found
  *         content:
@@ -658,11 +733,11 @@ export async function getUserBankAccounts(req, res) {
  *                 error:
  *                   type: string
  *                   example: Bank account not found
- *                 details:
+ *                 code:
  *                   type: string
- *                   example: Invalid account ID
+ *                   example: NOT_FOUND
  *       500:
- *         description: Internal server error
+ *         description: Internal Server Error
  *         content:
  *           application/json:
  *             schema:
@@ -674,9 +749,9 @@ export async function getUserBankAccounts(req, res) {
  *                 error:
  *                   type: string
  *                   example: Internal Server Error
- *                 details:
+ *                 code:
  *                   type: string
- *                   example: Unexpected error occurred
+ *                   example: SERVER_ERROR
  */
 export async function getUserBankAccountById(req, res) {
     try {
@@ -714,9 +789,10 @@ export async function getUserBankAccountById(req, res) {
  *       - in: path
  *         name: id
  *         required: true
- *         description: Bank account ID
+ *         description: The ID of the bank account to delete
  *         schema:
  *           type: string
+ *           example: "bank_acc_123"
  *     responses:
  *       200:
  *         description: Bank account deleted successfully
@@ -730,9 +806,10 @@ export async function getUserBankAccountById(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: Bank Account deleted successfully
+ *                   example: Bank account deleted successfully
  *                 data:
  *                   type: "null"
+ *                   example: null
  *       404:
  *         description: Bank account not found
  *         content:
@@ -743,10 +820,10 @@ export async function getUserBankAccountById(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: false
- *                 message:
- *                   type: string
- *                   example: Card not found
  *                 error:
+ *                   type: string
+ *                   example: Bank account not found
+ *                 code:
  *                   type: string
  *                   example: NOT_FOUND
  *       500:
@@ -759,12 +836,12 @@ export async function getUserBankAccountById(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: false
- *                 message:
- *                   type: string
- *                   example: Internal Server Error
  *                 error:
  *                   type: string
- *                   example: Detailed error message
+ *                   example: Internal Server Error
+ *                 code:
+ *                   type: string
+ *                   example: SERVER_ERROR
  */
 export async function deleteUserHBankAccount(req, res) {
     try {

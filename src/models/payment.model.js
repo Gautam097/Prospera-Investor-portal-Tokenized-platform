@@ -169,12 +169,18 @@ export async function addBankAccount(data) {
             });
         }
 
+        const accountHash = crypto
+            .createHmac('sha256', process.env.ACCOUNT_HASH_KEY || 'default')
+            .update(data.accountNumber + hashedRouting)
+            .digest('hex');
+
         // 5. Save encrypted bank account
         const savedAccount = await prisma.userBankAccount.create({
             data: {
                 userId: data.userId,
                 encryptedAccountNumber: encryptedData.encryptedAccountNumber,
                 hashedRoutingNumber: encryptedData.hashedRoutingNumber,
+                accountHash,
                 accountType: data.accountType,
                 bankName: data.bankName,
                 accountHolderName: data.accountHolderName,

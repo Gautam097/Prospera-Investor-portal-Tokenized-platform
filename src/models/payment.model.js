@@ -130,7 +130,7 @@ export async function checkDuplicateAccount(userId, accountNumber, hashedRouting
         where: {
             userId,
             // You'd need to add this field to schema
-            // accountHash: accountHash,
+            accountHash: accountHash,
             isActive: true
         }
     });

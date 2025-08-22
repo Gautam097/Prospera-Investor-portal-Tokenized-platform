@@ -12,7 +12,9 @@ router.route('/create').post(userAuth, StakeController.createStakingForUser);
 router.route('/list').get(userAuth, StakeController.getUserStakingsWithFilter);
 router.route('/detail/:stakeId').get(userAuth, StakeController.getUserStakeDetails);
 router.route('/download').get(userAuth, StakeController.exportStakeData);
-router.route('/earlyWithdrawal').get(userAuth, StakeController.proceedWithEarlyWithdrawal);
+router.route('/earlyWithdrawal/:stakeId').get(userAuth, StakeController.proceedWithEarlyWithdrawal);
+router.route('/revenue').get(userAuth, StakeController.revenue);
+router.route('/dashboard/yield').get(userAuth, StakeController.stakeDashboardYield);
 
 // DELETE ROUTES
 

@@ -105,6 +105,7 @@ export async function getUserStakings(req, res) {
     }
 }
 
+// This is our Old Listing Function without Pagination
 export async function getUserStakingsWithFilter(req, res) {
     try {
         const { userId } = req.user;
@@ -133,6 +134,77 @@ export async function getUserStakingsWithFilter(req, res) {
         return sendSuccess(res, stakings, 'Staking records fetched successfully');
     } catch (error) {
         logger.error('getUserStakings error:', error);
+        return sendError(res, error, 'Error fetching staking records');
+    }
+}
+
+export async function listStakings(req, res) {
+    try {
+        let data = req.body;
+        const { userId } = req.user;
+
+        if (!userId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        }
+
+        // Require limit and pageNo
+        if (!data.limit || !data.pageNo) {
+            return sendError(res, 'Required Fields', "limit and pageNo are required", 404);
+        }
+
+        // Pagination
+        let pageSize = parseInt(data.limit) || 10;
+        let pageNo = parseInt(data.pageNo) || 1;
+        let sortByField = data.orderBy || "createdAt";
+        let sortOrder = data.order === -1 ? "desc" : "asc";
+
+        // Where clause (like $match)
+        let whereClause = { userId };
+
+        // Filtering by a specific fieldName & fieldValue (like $regex in Mongo)
+        if (data.fieldName && data.fieldValue) {
+            whereClause[data.fieldName] = {
+                contains: data.fieldValue,
+                mode: 'insensitive'
+            };
+        }
+
+        // Searching multiple fields ($or in Mongo)
+        if (data.search) {
+            whereClause.OR = [
+                { status: { contains: data.search.trim(), mode: 'insensitive' } },
+                { assetName: { contains: data.search.trim(), mode: 'insensitive' } },
+            ];
+        }
+
+        // Exact status filter
+        if (data.status) {
+            whereClause.status = data.status;
+        }
+
+        let count = await prisma.staking.count({
+            where: whereClause
+        });
+
+        // AggregateList equivalent (findMany + orderBy + skip + take)
+        let aggregateList = await prisma.staking.findMany({
+            where: whereClause,
+            orderBy: { [sortByField]: sortOrder },
+            skip: (pageNo - 1) * pageSize,
+            take: pageSize
+        });
+
+        if (!aggregateList.length) {
+            return sendSuccess(res, { data: [], count: 0 }, "No staking records found");
+        }
+
+        return sendSuccess(res, { data: aggregateList, count }, "Staking records fetched successfully");
+
+         // Return without extra "data" wrapper
+        // return sendSuccess(res, ...aggregateList, "Staking records fetched successfully");
+
+    } catch (error) {
+        logger.error('listStakings error:', error);
         return sendError(res, error, 'Error fetching staking records');
     }
 }
@@ -430,13 +502,13 @@ export async function stakeDashboardYield(req, res) {
 
 export async function revenue(req, res) {
     try {
-        let {userId} = req.user;
+        let { userId } = req.user;
         let { filter, year, status } = req.query;  // since it's a GET API
         status = status || "ACTIVE";
 
-         // restrict to logged-in user
-        const searchData = { 
-            status, 
+        // restrict to logged-in user
+        const searchData = {
+            status,
             userId
         };
 

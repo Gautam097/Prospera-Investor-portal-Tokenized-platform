@@ -445,7 +445,6 @@ export async function proceedWithEarlyWithdrawal(req, res) {
                 ? "Early withdrawal processed successfully"
                 : "Stake redeemed successfully"
         );
-
     } catch (error) {
         logger.error('proceedWithEarlyWithdrawal error:', error);
         return sendError(res, error, 'Error processing withdrawal');

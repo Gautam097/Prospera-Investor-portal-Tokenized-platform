@@ -1208,9 +1208,6 @@ export async function fireblockCryptoWebhook(req, res) {
             );
         }
 
-        console.log(destinationAddress, tokenNetwork.id);
-
-
         // Step 3: Find User Vault by destination address
         const userWallet = await prisma.Wallet.findFirst({
             where: {

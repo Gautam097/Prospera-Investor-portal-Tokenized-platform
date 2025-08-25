@@ -813,3 +813,40 @@ model Staking {
   @@index([userId])
   @@map("staking")
 }
+
+enum CountryStatus {
+  ACTIVE
+  INACTIVE
+}
+
+
+model Country {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  code      String?  // e.g., IN, US
+  status    CountryStatus   @default(ACTIVE)
+  states    State[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model State {
+  id        String   @id @default(uuid())
+  name      String
+  status    CountryStatus  @default(ACTIVE)
+  countryId String
+  country   Country  @relation(fields: [countryId], references: [id])
+  cities    City[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model City {
+  id        String   @id @default(uuid())
+  name      String
+  status    CountryStatus  @default(ACTIVE)
+  stateId   String
+  state     State    @relation(fields: [stateId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

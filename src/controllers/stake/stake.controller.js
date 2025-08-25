@@ -8,6 +8,7 @@ import ObjectsToCsv from "objects-to-csv";
 import fs from "fs";
 import path from "path";
 import { uploadFile, generatePresignedUrl, getObjectCdnUrl } from "../../services/aws/s3.js";
+import { getGraphInformation } from '../../utils/stake.utils.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
@@ -181,7 +182,7 @@ export async function getUserStakeDetails(req, res) {
 
         const earningProjection = {
             projectedInterest: stake.estimatedInterests,
-            interestAccrued : stake.accruedInterest,
+            interestAccrued: stake.accruedInterest,
             nextPayoutDate: stake.stakeEndDate
         };
 
@@ -219,77 +220,6 @@ export async function getUserStakeDetails(req, res) {
         return sendError(res, error, 'Error fetching stake details');
     }
 }
-
-// export async function exportStakeDatas(req, res) {
-//     try {
-//         const { userId } = req.user;
-//         if (!userId) {
-//             return sendError(res, new Error('Unauthorized'), 'Unauthorized', 401);
-//         }
-
-//         // Fetch ACTIVE stakes for the user
-//         const stakes = await prisma.staking.findMany({
-//             where: {
-//                 userId,
-//                 status: "ACTIVE", // or Status.ACTIVE if it's an enum
-//             },
-//             orderBy: {
-//                 createdAt: "desc",
-//             },
-//         });
-
-//         if (!stakes.length) {
-//             return sendError(res, new Error('No active stakes found for this user'), 'Not Found', 404);
-//         }
-
-//         // Convert the stake data to CSV format
-//         const csvData = stakes.map(stake => ({
-//             UserId: stake.userId,
-//             AssetName: stake.assetName,
-//             LockUpPeriod: stake.lockUpPeriod,
-//             AmountToStake: stake.amountToStake.toString(),
-//             RewardClaiming: stake.rewardClaiming,
-//             StakeStartDate: stake.stakeStartDate,
-//             StakeEndDate: stake.stakeEndDate,
-//             RedemptionDate: stake.redemptionDate || "",
-//             EstAPY: stake.estAPY.toString(),
-//             EstimatedInterests: stake.estimatedInterests.toString(),
-//             Status: stake.status,
-//             CreatedAt: stake.createdAt,
-//         }));
-
-//         const csv = new ObjectsToCsv(csvData);
-
-//         if (!fs.existsSync(publicDirectoryPath)) {
-//             fs.mkdirSync(publicDirectoryPath, { recursive: true });
-//         }
-
-//         const fileName = `stakes_${userId}.csv`;
-//         const filePath = path.join(publicDirectoryPath, fileName);
-
-//         if (fs.existsSync(filePath)) {
-//             fs.unlinkSync(filePath);
-//         }
-
-//         await csv.toDisk(filePath);
-
-//         const file = {
-//             filepath: filePath,
-//             mimetype: "text/csv",
-//         };
-
-//         const uploadResult = await uploadToS3(file, "stake_data");
-
-//         const downloadUrl = uploadResult.baseUrl + uploadResult.location;
-
-//         return sendSuccess(res, downloadUrl, "Stake data CSV downloaded successfully", 200);
-
-//     } catch (error) {
-//         console.error("Error exporting stake data:", error);
-//         logger.error('Export Stake data error:', error);
-//         return sendError(res, error, 'Export Stake data Error');
-//     }
-// };
 
 export async function exportStakeData(req, res) {
     try {
@@ -363,89 +293,159 @@ export async function exportStakeData(req, res) {
 
 
 export async function proceedWithEarlyWithdrawal(req, res) {
-  try {
-    const { userId } = req.user;
-    const { stakeId } = req.params; // /staking/:stakeId
+    try {
+        const { userId } = req.user;
+        const { stakeId } = req.params; // /staking/:stakeId
 
-    if (!userId) {
-      return sendError(res, 'Unauthorized', 'Unauthorized', 401);
-    }
-
-    if (!stakeId) {
-      return sendError(res, null, 'Stake ID is required', 400);
-    }
-
-    // 1. Find the stake
-    const stake = await prisma.staking.findFirst({
-      where: { id: stakeId, userId, status: "ACTIVE" }
-    });
-
-    if (!stake) {
-      return sendError(res, null, 'Active stake not found', 404);
-    }
-
-    const now = new Date();
-
-    // 2. Check if early or normal redemption
-    const isEarlyWithdrawal = now < stake.stakeEndDate;
-
-    let earlyWithdrawalAmount = parseFloat(stake.amountToStake);
-    let penalty = 0;
-    let netWithdrawable = 0;
-
-    if (isEarlyWithdrawal) {
-      // EARLY WITHDRAWAL
-      penalty = parseFloat((earlyWithdrawalAmount * 0.02).toFixed(3));
-      netWithdrawable = parseFloat((earlyWithdrawalAmount - penalty).toFixed(3));
-    } else {
-      // NORMAL REDEMPTION (end date reached)
-      penalty = 0;
-      // Full principal + estimated interest
-      netWithdrawable = parseFloat((earlyWithdrawalAmount + parseFloat(stake.estimatedInterests)).toFixed(3));
-    }
-
-    // 3. Transaction: update Staking + TokenHoldings
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedStake = await tx.staking.update({
-        where: { id: stake.id },
-        data: {
-          status: isEarlyWithdrawal ? "WITHDRAW" : "COMPLETED", // make sure your Status enum has these
-          redemptionDate: now,
-          currentValue: netWithdrawable
+        if (!userId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
-      });
 
-      const updatedHoldings = await tx.tokenHoldings.update({
-        where: { userId },
-        data: {
-          liquidTokens: { increment: netWithdrawable },
-          stakedTokens: { decrement: earlyWithdrawalAmount }
+        if (!stakeId) {
+            return sendError(res, null, 'Stake ID is required', 400);
         }
-      });
 
-      return { updatedStake, updatedHoldings };
-    });
+        // 1. Find the stake
+        const stake = await prisma.staking.findFirst({
+            where: { id: stakeId, userId, status: "ACTIVE" }
+        });
 
-    // 4. Response
-    return sendSuccess(
-      res,
-      {
-        stakeSummary: result.updatedStake,
-        withdrawalType: isEarlyWithdrawal ? "EARLY" : "COMPLETED",
-        penaltyCalculator: {
-          earlyWithdrawalAmount,
-          penalty,
-          netWithdrawable
-        },
-        tokenHoldings: result.updatedHoldings
-      },
-      isEarlyWithdrawal
-        ? "Early withdrawal processed successfully"
-        : "Stake redeemed successfully"
-    );
+        if (!stake) {
+            return sendError(res, null, 'Active stake not found', 404);
+        }
 
-  } catch (error) {
-    logger.error('proceedWithEarlyWithdrawal error:', error);
-    return sendError(res, error, 'Error processing withdrawal');
-  }
+        const now = new Date();
+
+        // 2. Check if early or normal redemption
+        const isEarlyWithdrawal = now < stake.stakeEndDate;
+
+        let earlyWithdrawalAmount = parseFloat(stake.amountToStake);
+        let penalty = 0;
+        let netWithdrawable = 0;
+
+        if (isEarlyWithdrawal) {
+            // EARLY WITHDRAWAL
+            penalty = parseFloat((earlyWithdrawalAmount * 0.02).toFixed(3));
+            netWithdrawable = parseFloat((earlyWithdrawalAmount - penalty).toFixed(3));
+        } else {
+            // NORMAL REDEMPTION (end date reached)
+            penalty = 0;
+            // Full principal + estimated interest
+            netWithdrawable = parseFloat((earlyWithdrawalAmount + parseFloat(stake.estimatedInterests)).toFixed(3));
+        }
+
+        // 3. Transaction: update Staking + TokenHoldings
+        const result = await prisma.$transaction(async (tx) => {
+            const updatedStake = await tx.staking.update({
+                where: { id: stake.id },
+                data: {
+                    status: isEarlyWithdrawal ? "WITHDRAW" : "COMPLETED",
+                    redemptionDate: now,
+                    currentValue: netWithdrawable
+                }
+            });
+
+            const updatedHoldings = await tx.tokenHoldings.update({
+                where: { userId },
+                data: {
+                    liquidTokens: { increment: netWithdrawable },
+                    stakedTokens: { decrement: earlyWithdrawalAmount }
+                }
+            });
+
+            return { updatedStake, updatedHoldings };
+        });
+
+        // 4. Response
+        return sendSuccess(
+            res,
+            {
+                stakeSummary: result.updatedStake,
+                withdrawalType: isEarlyWithdrawal ? "EARLY" : "COMPLETED",
+                penaltyCalculator: {
+                    earlyWithdrawalAmount,
+                    penalty,
+                    netWithdrawable
+                },
+                tokenHoldings: result.updatedHoldings
+            },
+            isEarlyWithdrawal
+                ? "Early withdrawal processed successfully"
+                : "Stake redeemed successfully"
+        );
+
+    } catch (error) {
+        logger.error('proceedWithEarlyWithdrawal error:', error);
+        return sendError(res, error, 'Error processing withdrawal');
+    }
 }
+
+export async function stakeDashboardYield(req, res) {
+    try {
+        const { userId } = req.user;
+        // 1. Active stakes
+        const activeStakes = await prisma.staking.findMany({
+            where: { userId, status: "ACTIVE" }
+        });
+
+        const activeCount = activeStakes.length;
+
+        // 2. Average Annual Reward Rate (APY)
+        const avgAPY =
+            activeStakes.length > 0
+                ? activeStakes.reduce((sum, s) => sum + Number(s.estAPY), 0) /
+                activeStakes.length
+                : 0;
+
+        // 3. Current Annual Yield
+        // Formula: (totalAccruedInterest / totalAmount) * 100 (annualized approx)
+        const totalAccruedInterest = activeStakes.reduce(
+            (sum, s) => sum + Number(s.accruedInterest),
+            0
+        );
+        const totalStakedAmount = activeStakes.reduce(
+            (sum, s) => sum + Number(s.amountToStake),
+            0
+        );
+        const currentAnnualYield =
+            totalStakedAmount > 0
+                ? (totalAccruedInterest / totalStakedAmount) * 100
+                : 0;
+
+        // 4. Total Yield To Date (sum of accruedInterest)
+        const totalYieldToDate = totalAccruedInterest;
+
+        return sendSuccess(res, {
+            activeStakes: activeCount,
+            avgAnnualRewardRate: avgAPY.toFixed(2),
+            currentAnnualYield: currentAnnualYield.toFixed(2),
+            totalYieldToDate: totalYieldToDate.toFixed(2),
+        }, "STAKE DASHBOARD SUCCESS", 200);
+
+    } catch (error) {
+        logger.error("stakeDashboardYield error:", error);
+        return sendError(res, error, "Error fetching stake dashboard yield");
+    }
+}
+
+export async function revenue(req, res) {
+    try {
+        let {userId} = req.user;
+        let { filter, year, status } = req.query;  // since it's a GET API
+        status = status || "ACTIVE";
+
+         // restrict to logged-in user
+        const searchData = { 
+            status, 
+            userId
+        };
+
+        const revenue = await getGraphInformation(filter, year, searchData);
+
+        return sendSuccess(res, revenue, "GRAPH INFO SUCCESS", 200);
+
+    } catch (error) {
+        logger.error('revenue error:', error);
+        return sendError(res, error, 'Error fetching revenue');
+    }
+};

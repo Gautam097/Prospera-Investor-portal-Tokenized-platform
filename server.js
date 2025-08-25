@@ -1,5 +1,6 @@
 import app from './src/app.js';
 import prisma from './src/config/database.js';
+import { ensureAdminVault } from './src/services/fireblock/index.js';
 import logger from './src/utils/winston.logger.js';
 import dotenv from 'dotenv';
 
@@ -12,6 +13,8 @@ async function startServer() {
     try {
         await prisma.$connect();
         logger.info('Connected to the database with Prisma');
+        await ensureAdminVault();
+        logger.info('Ensured Admin Vault exists');
 
         server = app.listen(PORT, () => {
             logger.info(

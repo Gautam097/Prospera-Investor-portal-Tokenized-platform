@@ -16,3 +16,19 @@ export async function getDefaultPerferedCurrency() {
         throw new Error('Failed to fetch preferred currency');
     }
 }
+
+export async function getTokenNetworkId(tokenId, networkId) {
+    const tokenNetwork = await prisma.tokenNetwork.findFirst({
+        where: {
+            tokenId,
+            networkId,
+        },
+        select: { id: true },
+    });
+
+    if (!tokenNetwork) {
+        throw new Error("Invalid tokenId or networkId combination.");
+    }
+
+    return tokenNetwork.id;
+}

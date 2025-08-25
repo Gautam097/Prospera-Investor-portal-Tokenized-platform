@@ -172,6 +172,46 @@ enum MicroDepositStatus {
   CANCELLED
 }
 
+enum CryptoTransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  EXCHANGE
+}
+
+enum CryptoTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum VaultStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+  ERROR
+}
+
+enum WalletStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+  ERROR
+}
+
+// --------------------------------------------------
+// SYSTEM MODELS
+// --------------------------------------------------
+
+model SystemConfig {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  value         String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 
 // --------------------------------------------------
 // USER CORE MODELS
@@ -205,8 +245,9 @@ model User {
   sessions               UserSession[]
   onboardingQuestionnaire OnboardingQuestionnaire?
   tokenHoldings          TokenHoldings?
-  wallet                 Wallet?
-  transactions           Transaction[]
+  vault                  UserVault?
+  // transactions           Transaction[]
+  cryptoTransactions     CryptoTransaction[]
   depositAddresses       DepositAddress[]
   cards                  UserCard[]             // User's saved cards
   bankAccounts           UserBankAccount[]      // User's saved bank accounts
@@ -506,8 +547,9 @@ model SupportedToken {
   supportedNetworks     SupportedNetwork[] @relation("TokenNetworks")
   cryptoHoldings        CryptoHolding[]
   tokenPrices           TokenPrice[]
-  transactions          Transaction[]
+  // transactions          Transaction[]
   depositAddresses      DepositAddress[]
+  tokenNetworks         TokenNetwork[]
 
   @@map("supported_tokens")
 }
@@ -523,9 +565,26 @@ model SupportedNetwork {
   // Relations
   supportedTokens           SupportedToken[] @relation("TokenNetworks")
   depositAddresses          DepositAddress[]
-  transactions              Transaction[]     @relation("NetworkTransactions")
+  // transactions              Transaction[]     @relation("NetworkTransactions")
+  tokenNetworks             TokenNetwork[]
 
   @@map("supported_networks")
+}
+
+model TokenNetwork {
+  id              String           @id @default(cuid())
+  tokenId         String
+  networkId       String
+  fireblocksAssetId String         // e.g. "USDC_ETH", "BTC"
+  isActive        Boolean          @default(true)
+
+  token           SupportedToken   @relation(fields: [tokenId], references: [id])
+  network         SupportedNetwork @relation(fields: [networkId], references: [id])
+  wallets         Wallet[]
+  cryptoTransactions   CryptoTransaction[]
+
+  @@unique([tokenId, networkId])
+  @@map("token_networks")
 }
 
 model SupportedCurrency {
@@ -539,7 +598,7 @@ model SupportedCurrency {
   tokenPrices              TokenPrice[]     @relation("TokenPriceCurrency")         // For TokenPrice.quoteCurrency
   pricedAsCurrency         CurrencyPrice[]  @relation("PricedCurrency")             // For CurrencyPrice.currency
   usedAsReferenceCurrency  CurrencyPrice[]  @relation("ReferenceCurrency")          // For CurrencyPrice.referenceCurrency
-  transactions             Transaction[]     @relation("CurrencyTransactions")
+  // transactions             Transaction[]     @relation("CurrencyTransactions")
 
   // Other relations
   fiatHoldings       FiatHolding[]
@@ -561,6 +620,7 @@ model TokenPrice {
   timestamp       DateTime          @default(now())
 
   @@unique([tokenId, quoteCurrencyId])
+  @@index([tokenId, quoteCurrencyId, timestamp])
   @@map("token_prices")
 }
 
@@ -593,17 +653,38 @@ model TokenHoldings {
   @@map("token_holdings")
 }
 
-model Wallet {
-  id              String         @id @default(cuid())
-  userId          String         @unique @map("user_id")
+model UserVault {
+  id             String      @id @default(cuid())
+  userId         String      @unique
+  fireblocksId   String      @unique  // Fireblocks Vault ID
+  name           String
+  autoFuel       Boolean     @default(true)
+  hiddenOnUI     Boolean     @default(false)
+  status         VaultStatus @default(ACTIVE)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   // Relations
-  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  cryptoHoldings  CryptoHolding[]
-  fiatHoldings    FiatHolding[]
-  transactions    Transaction[]
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallets        Wallet[]
+  cryptoTransactions   CryptoTransaction[]
+}
+
+model Wallet {
+  id              String         @id @default(cuid())
+  userVaultId     String
+  tokenNetworkId  String         @map("token_network_id")
+  address         String         // Deposit address
+  amount          Decimal        @default(0) @db.Decimal(18, 8)
+  status          WalletStatus   @default(ACTIVE)
+
+  // Relations
+  userVault       UserVault      @relation(fields: [userVaultId], references: [id], onDelete: Cascade)
+  tokenNetwork    TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
+  // transactions    Transaction[]
 
   @@map("wallet")
+  @@unique([userVaultId, tokenNetworkId])
 }
 
 model CryptoHolding {
@@ -614,7 +695,6 @@ model CryptoHolding {
   updatedAt   DateTime       @default(now()) @updatedAt
 
   // Relations
-  wallet      Wallet         @relation(fields: [walletId], references: [id], onDelete: Cascade)
   token       SupportedToken @relation(fields: [tokenId], references: [id])
 
   @@unique([walletId, tokenId])
@@ -629,7 +709,6 @@ model FiatHolding {
   updatedAt   DateTime          @default(now()) @updatedAt
 
   // Relations
-  wallet      Wallet            @relation(fields: [walletId], references: [id], onDelete: Cascade)
   currency    SupportedCurrency @relation(fields: [currencyId], references: [id])
 
   @@unique([walletId, currencyId])
@@ -655,44 +734,33 @@ model DepositAddress {
   @@unique([userId, tokenId, networkId])
 }
 
-model Transaction {
-  id                        String              @id @default(cuid())
-  userId                    String              @map("user_id")
-  walletId                  String?             @map("wallet_id")
+model CryptoTransaction {
+  id                  String              @id @default(cuid())
+  userId              String
+  user                User         @relation(fields: [userId], references: [id])
 
-  // Token and Currency
-  tokenId                   String?             @map("token_id")
-  currencyId                String?             @map("currency_id")  // for fiat transactions
-  isCustomToken             Boolean             @default(false)      // true = TokenHoldings, false = SupportedToken
+  vaultId             String 
+  vault               UserVault    @relation(fields: [vaultId], references: [id])
 
-  // Network info (optional for deposits/withdrawals)
-  networkId                 String?             @map("network_id")
-  network                   SupportedNetwork?   @relation("NetworkTransactions", fields: [networkId], references: [id])
+  tokenNetworkId      String         @map("token_network_id")
+  tokenNetwork        TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
 
-  // Transaction Metadata
-  fireblocksTransactionId   String? @unique
-  type                      TransactionType
-  status                    TransactionStatus   @default(PENDING)
-  amount                    Decimal             @db.Decimal(18, 8)
-  fee                       Decimal?            @db.Decimal(18, 8)
-  securityflag              TransactionSecurityFlag  @default(LOW)
-  timestamp                 DateTime            @default(now())
-  initiatedBy               String?             // Admin, System, User, etc.
-  description               String?             // Optional description
-  transactionInfo           Json
+  type                CryptoTransactionType
+  status              CryptoTransactionStatus
 
-  // Relations
-  user                      User                @relation(fields: [userId], references: [id])
-  wallet                    Wallet?             @relation(fields: [walletId], references: [id])
-  token                     SupportedToken?     @relation(fields: [tokenId], references: [id])
-  currency                  SupportedCurrency?  @relation("CurrencyTransactions", fields: [currencyId], references: [id])
+  amount              Decimal      @db.Decimal(36, 18)
+  fee                 Decimal?     @db.Decimal(36, 18)
 
-  // For EXCHANGE transactions (self-referencing)
-  parentTransactionId       String?        @map("parent_tx_id")
-  parentTransaction         Transaction?   @relation("ExchangeParent", fields: [parentTransactionId], references: [id])
-  childTransactions         Transaction[]  @relation("ExchangeParent")
+  fireblocksTransactionId        String?      // Fireblocks transaction id
+  txHash              String?      // blockchain transaction hash
+  sourceAddress       String?
+  destinationAddress  String?
+  metadata            Json?
 
-  @@map("transactions")
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@map("crypto_transactions")
   @@index([userId])
 }
 

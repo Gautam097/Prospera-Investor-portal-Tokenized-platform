@@ -6,16 +6,17 @@ import * as WalletController from '../../../controllers/wallet/wallet.controller
 import userAuth from '../../../middleware/user.auth.js';
 
 // POST ROUTES
-router.route('/fireblock/callback').post(WalletController.fireblocksWebhook);
+router.route('/fireblock/callback').post(WalletController.fireblockCryptoWebhook);
 router.route('/seedWalletForUser').post( WalletController.seedWalletForUser);
 router.route('/addWalletMoneyBankTransfer').post(userAuth, WalletController.addWalletMoneyBankTransfer);
 router.route('/confirmBankTransfer').post(userAuth, WalletController.confirmBankTransfer);
+router.route('/receive-address').post(userAuth, WalletController.getReceivingAddress);
 
 // GET ROUTES
 router.route('/supported-assets').get(userAuth, WalletController.getSupportedAssetsAndNetworks);
-router.route('/receive-address').get(userAuth, WalletController.getReceivingAddress);
 router.route('/').get(userAuth, WalletController.getUserWalletDetails);
 router.route('/transactions').get(userAuth, WalletController.getUserRecentWalletTransactions);
+router.route('/getcryptoAssets').get(WalletController.getcryptoAssets);
 
 // POST ROUTES
 

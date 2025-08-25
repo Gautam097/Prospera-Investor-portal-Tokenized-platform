@@ -1,127 +1,103 @@
 import { PrismaClient } from '@prisma/client';
+import { getSupportedAssets } from '../src/services/fireblock/index.js';
 
 const prisma = new PrismaClient();
 
+async function seedAsset(asset) {
+    const tokenCode = asset.displaySymbol;                      // e.g. MATIC_T
+    const tokenName = asset.displayName;                        // e.g. MATIC (Goerli)
+    const tokenSymbol = (asset.onchain && asset.onchain.symbol) || asset.displaySymbol;
+    const tokenIsActive = !(asset.metadata && asset.metadata.deprecated === true);
+
+    // Extract network from "MATIC (Goerli)" -> "Goerli"
+    const networkName = asset.onchain.name ? asset.onchain.name : 'UNKNOWN';
+    const networkCode = asset.onchain.symbol; // GOERLI
+    const networkFireblocksSuffix = asset.displaySymbol; // can tweak if you want
+    const networkIsActive = tokenIsActive;
+
+    // Fireblocks asset ID
+    const fbAssetId = asset.legacyId;
+
+    // --- SupportedToken ---
+    const token = await prisma.supportedToken.upsert({
+        where: { code: tokenCode },
+        update: {
+            name: tokenName,
+            symbol: tokenSymbol,
+            logoUrl: null,
+            isActive: tokenIsActive
+        },
+        create: {
+            code: tokenCode,
+            name: tokenName,
+            symbol: tokenSymbol,
+            logoUrl: null,
+            isActive: tokenIsActive
+        }
+    });
+
+    // --- SupportedNetwork ---
+    const network = await prisma.supportedNetwork.upsert({
+        where: { code: networkCode },
+        update: {
+            name: networkName,
+            fireblocksAssetSuffix: networkFireblocksSuffix,
+            logoUrl: null,
+            isActive: networkIsActive
+        },
+        create: {
+            code: networkCode,
+            name: networkName,
+            fireblocksAssetSuffix: networkFireblocksSuffix,
+            logoUrl: null,
+            isActive: networkIsActive
+        }
+    });
+
+    // --- TokenNetwork ---
+    const existingTokenNetwork = await prisma.tokenNetwork.findFirst({
+        where: {
+            tokenId: token.id,
+            networkId: network.id
+        }
+    });
+
+    if (existingTokenNetwork) {
+        await prisma.tokenNetwork.update({
+            where: { id: existingTokenNetwork.id },
+            data: {
+                fireblocksAssetId: fbAssetId,
+                isActive: tokenIsActive
+            }
+        });
+    } else {
+        await prisma.tokenNetwork.create({
+            data: {
+                tokenId: token.id,
+                networkId: network.id,
+                fireblocksAssetId: fbAssetId,
+                isActive: tokenIsActive
+            }
+        });
+    }
+
+    console.log(`Seeded: ${tokenCode} on ${networkCode}`);
+}
+
 async function main() {
-    // 1. Seed Supported Currencies
-    const currencies = [
-        { name: 'US Dollar', code: 'USD', symbol: '$' },
-        { name: 'Indian Rupee', code: 'INR', symbol: '₹' },
-        { name: 'Euro', code: 'EUR', symbol: '€' },
-    ];
+    // 🔹 Replace with Fireblocks SDK call:
+    // const assets = await fireblocks.getSupportedAssets();
+    //
+    // For now assume you already have the array:
+    const assets = await getSupportedAssets(); // <- your Fireblocks call
 
-    for (const currency of currencies) {
-        const res = await prisma.supportedCurrency.upsert({
-            where: { code: currency.code },
-            update: {},
-            create: currency,
-        });
-        console.log('Added/updated currency:', res);
-    }
-
-    // 2. Seed Supported Tokens
-    const tokens = [
-        { name: 'Prospera Token', code: 'PROSPERA', symbol: 'PSP' },
-        { name: 'Tether', code: 'USDT', symbol: '₮' },
-        { name: 'Bitcoin', code: 'BTC', symbol: '₿' },
-    ];
-
-    for (const token of tokens) {
-        const res = await prisma.supportedToken.upsert({
-            where: { code: token.code },
-            update: {},
-            create: token,
-        });
-        console.log('Added/updated token:', res);
-    }
-
-    // 3. Seed Security Questions (by question text)
-    const questions = [
-        {
-            question: 'What is your school name?',
-            maxAnswerLength: 50,
-        },
-        {
-            question: "What was your first pet's name?",
-            maxAnswerLength: 50,
-        },
-        {
-            question: 'What was your first car name?',
-            maxAnswerLength: 50,
-        },
-    ];
-
-    for (const q of questions) {
-        const exists = await prisma.securityQuestion.findFirst({
-            where: { question: q.question },
-        });
-
-        if (!exists) {
-            const newQuestion = await prisma.securityQuestion.create({
-                data: q,
-            });
-            console.log('Added security question:', newQuestion);
-        } else {
-            console.log('Security question already exists:', q.question);
-        }
-    }
-    // 4. Seed Token Prices
-    const tokenPrices = [
-        { tokenCode: 'PROSPERA', currencyCode: 'USD', price: 1.5 },
-        { tokenCode: 'BTC', currencyCode: 'USD', price: 30000 },
-        { tokenCode: 'USDT', currencyCode: 'USD', price: 1 },
-    ];
-
-    for (const tp of tokenPrices) {
-        const token = await prisma.supportedToken.findUnique({ where: { code: tp.tokenCode } });
-        const currency = await prisma.supportedCurrency.findUnique({ where: { code: tp.currencyCode } });
-
-        if (token && currency) {
-            await prisma.tokenPrice.upsert({
-                where: {
-                    tokenId_quoteCurrencyId: {
-                        tokenId: token.id,
-                        quoteCurrencyId: currency.id,
-                    },
-                },
-                update: { price: tp.price },
-                create: {
-                    tokenId: token.id,
-                    quoteCurrencyId: currency.id,
-                    price: tp.price,
-                },
-            });
-            console.log(`Seeded token price: ${tp.tokenCode}/${tp.currencyCode} = ${tp.price}`);
-        }
-    }
-
-    // 5. Seed Currency Prices
-    const currencyPrices = [
-        { currencyCode: 'INR', referenceCode: 'USD', price: 0.012 },
-        { currencyCode: 'EUR', referenceCode: 'USD', price: 1.1 },
-        { currencyCode: 'USD', referenceCode: 'EUR', price: 0.91 },
-    ];
-
-    for (const cp of currencyPrices) {
-        const currency = await prisma.supportedCurrency.findUnique({ where: { code: cp.currencyCode } });
-        const reference = await prisma.supportedCurrency.findUnique({ where: { code: cp.referenceCode } });
-
-        if (currency && reference) {
-            await prisma.currencyPrice.upsert({
-                where: {
-                    currencyId_referenceCurrencyId: {
-                        currencyId: currency.id,
-                        referenceCurrencyId: reference.id,
-                    },
-                },
-                update: { price: cp.price },
-                create: {
-                    currencyId: currency.id,
-                    referenceCurrencyId: reference.id,
-                    price: cp.price,
-                },
-            });
-            console.log(`Seeded currency price: ${cp.currencyCode}/${cp.referenceCode} = ${cp.price}`);
+    console.log(assets);
+    
+    for (const asset of assets) {
+        try {
+            await seedAsset(asset);
+        } catch (err) {
+            console.error(`Error seeding asset ${asset.displaySymbol}:`, err.message);
         }
     }
 }

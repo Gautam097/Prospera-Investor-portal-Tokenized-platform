@@ -4,40 +4,37 @@ import { Decimal } from '@prisma/client/runtime/library.js';
 export async function createTransaction(data) {
     const {
         userId,
-        walletId = null,
+        vaultId,
+        tokenNetworkId,
         type,
-        amount,
-        tokenId = null,
-        currencyId = null,
-        isCustomToken = false,
-        networkId = null,
-        parentTransactionId = null,
-        description = null,
-        fee = null,
-        initiatedBy = null,
         status = 'PENDING',
-        transactionInfo = {},
+        amount,
+        fireblocksTransactionId = null,
+        txHash = null,
+        sourceAddress,
+        destinationAddress,
+        fee = null,
+        metadata = {},
     } = data;
 
     try {
-        const transaction = await prisma.transaction.create({
+        const transaction = await prisma.cryptoTransaction.create({
             data: {
                 userId,
-                walletId,
+                vaultId,
+                tokenNetworkId,
                 type,
-                amount: new Decimal(amount),
-                tokenId,
-                currencyId,
-                isCustomToken,
-                networkId,
-                parentTransactionId,
-                description,
-                fee: fee ? new Decimal(fee) : undefined,
-                initiatedBy,
                 status,
-                transactionInfo: transactionInfo,
+                amount: new Decimal(amount),
+                fee,
+                fireblocksTransactionId,
+                txHash,
+                sourceAddress,
+                destinationAddress,
+                metadata,
             },
         });
+
 
         return transaction;
     } catch (error) {

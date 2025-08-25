@@ -20,6 +20,7 @@ import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
 import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
 import pkg from 'phone';
 import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
+import { createUserVault } from '../../services/fireblock/index.js';
 const phone = pkg.default;
 
 /**
@@ -1332,6 +1333,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
         setCookie(res, 'accessToken', accessToken, {
             maxAge: 15 * 60 * 1000, // 15 minutes
         });
+
+        await createUserVault(user.id);
 
         return sendSuccess(
             res,

@@ -6,6 +6,7 @@ import awsRoutes from './aws.routes.js';
 import walletRoutes from './wallet.routes.js';
 import paymentMethodRoutes from './paymentMethod.routes.js';
 import stakeRoutes from './stake.routes.js';
+import publicPortalRoutes from './public-portal.routes.js';
 
 const router = express.Router();
 
@@ -17,5 +18,6 @@ router.use('/uploads', awsRoutes);
 router.use('/wallet', walletRoutes);
 router.use('/payment', paymentMethodRoutes);
 router.use('/stake', stakeRoutes);
+router.use('/public-portal', publicPortalRoutes);
 
 export default router;

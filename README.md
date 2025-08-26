@@ -24,7 +24,7 @@ A scalable Node.js backend API built with Express, PostgreSQL, and Prisma.
 
 ### Installation
 
-1. Install dependencies:
+1. Install dependencie:
 
 ```bash
 npm install

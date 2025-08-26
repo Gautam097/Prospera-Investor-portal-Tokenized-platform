@@ -376,50 +376,49 @@ export async function getUserWalletDetails(req, res) {
  * @swagger
  * /wallet/transactions:
  *   get:
- *     summary: Get user's recent wallet transactions
- *     description: Fetches paginated, filtered wallet transactions for the authenticated user.
+ *     summary: Get recent wallet transactions
+ *     description: Fetches recent wallet transactions for the authenticated user with support for pagination, filtering by type, status, and date range.
  *     tags:
  *       - wallet
  *     security:
  *       - bearerAuth: []
  *     parameters:
- *       - name: page
- *         in: query
- *         description: Page number for pagination (default=1)
- *         required: false
+ *       - in: query
+ *         name: page
  *         schema:
  *           type: integer
- *           example: 1
- *       - name: type
- *         in: query
- *         description: Comma-separated transaction types (e.g., BANK_TRANSFER,PURCHASE)
- *         required: false
+ *           default: 1
+ *         description: Page number for pagination
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *         description: Number of transactions per page
+ *       - in: query
+ *         name: fromDate
  *         schema:
  *           type: string
- *           example: "BANK_TRANSFER,PURCHASE"
- *       - name: status
- *         in: query
- *         description: Filter by transaction status (e.g., PENDING, COMPLETED)
- *         required: false
+ *           format: date-time
+ *         description: Filter transactions created after this date
+ *       - in: query
+ *         name: toDate
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *         description: Filter transactions created before this date
+ *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *           example: "DEPOSIT,WITHDRAWAL"
+ *         description: Comma-separated list of transaction types (DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE)
+ *       - in: query
+ *         name: status
  *         schema:
  *           type: string
  *           example: "COMPLETED"
- *       - name: fromDate
- *         in: query
- *         description: Start date in ISO format (inclusive)
- *         required: false
- *         schema:
- *           type: string
- *           format: date
- *           example: "2025-08-01"
- *       - name: toDate
- *         in: query
- *         description: End date in ISO format (inclusive)
- *         required: false
- *         schema:
- *           type: string
- *           format: date
- *           example: "2025-08-05"
+ *         description: Transaction status filter (e.g., PENDING, COMPLETED, FAILED)
  *     responses:
  *       200:
  *         description: Recent wallet transactions fetched successfully
@@ -431,165 +430,195 @@ export async function getUserWalletDetails(req, res) {
  *                 success:
  *                   type: boolean
  *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Recent wallet transactions fetched
  *                 data:
  *                   type: object
  *                   properties:
+ *                     total:
+ *                       type: integer
+ *                       example: 8
  *                     page:
  *                       type: integer
  *                       example: 1
- *                     pageSize:
+ *                     limit:
  *                       type: integer
  *                       example: 10
- *                     filters:
- *                       type: object
- *                       properties:
- *                         type:
- *                           type: array
- *                           items:
- *                             type: string
- *                           example: ["BANK_TRANSFER", "PURCHASE"]
- *                         status:
- *                           type: string
- *                           example: "COMPLETED"
- *                         fromDate:
- *                           type: string
- *                           nullable: true
- *                           example: "2025-08-01"
- *                         toDate:
- *                           type: string
- *                           nullable: true
- *                           example: "2025-08-05"
  *                     transactions:
  *                       type: array
  *                       items:
  *                         type: object
  *                         properties:
- *                           date:
+ *                           id:
  *                             type: string
- *                             example: "2025-08-03"
- *                           amount:
+ *                             example: "cmerdr3ow0004bmd731lnczgc"
+ *                           userId:
  *                             type: string
- *                             example: "$1,000.00"
- *                           action:
+ *                             example: "cmer146vw0008bm0ain16nbef"
+ *                           vaultId:
  *                             type: string
- *                             example: "Purchase"
+ *                             example: "cmer14diu000ibm0a5nu7zez0"
+ *                           tokenNetworkId:
+ *                             type: string
+ *                             example: "cmeldksc2008d1fi4ychjyfc5"
+ *                           type:
+ *                             type: string
+ *                             example: "DEPOSIT"
  *                           status:
  *                             type: string
- *                             example: "Completed"
- *                 message:
- *                   type: string
- *                   example: Recent wallet transactions fetched
+ *                             example: "COMPLETED"
+ *                           amount:
+ *                             type: string
+ *                             example: "0.0001"
+ *                           fee:
+ *                             type: string
+ *                             nullable: true
+ *                             example: null
+ *                           fireblocksTransactionId:
+ *                             type: string
+ *                             example: "ecb114c9-0160-4a04-876d-e20e0723dbb7"
+ *                           txHash:
+ *                             type: string
+ *                             nullable: true
+ *                             example: null
+ *                           sourceAddress:
+ *                             type: string
+ *                             example: "0x4B8310450F3Ea0c90bdB3e5050c03aD329256C42"
+ *                           destinationAddress:
+ *                             type: string
+ *                             example: "0x40E6cc91C9d9cCBCeBBed7C45d8d2F8b8068E0B4"
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: "2025-08-25T17:17:29.072Z"
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: "2025-08-25T17:17:29.072Z"
+ *                           tokenNetwork:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: "cmeldksc2008d1fi4ychjyfc5"
+ *                               tokenId:
+ *                                 type: string
+ *                                 example: "cmeqzdsop007mbmt2fqqqako9"
+ *                               networkId:
+ *                                 type: string
+ *                                 example: "cmeldkslq008e1fi4yqxb8953"
+ *                               fireblocksAssetId:
+ *                                 type: string
+ *                                 example: "ETH_TEST5"
+ *                               isActive:
+ *                                 type: boolean
+ *                                 example: true
+ *                           vault:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: "cmer14diu000ibm0a5nu7zez0"
+ *                               userId:
+ *                                 type: string
+ *                                 example: "cmer146vw0008bm0ain16nbef"
+ *                               fireblocksId:
+ *                                 type: string
+ *                                 example: "7"
+ *                               name:
+ *                                 type: string
+ *                                 example: "PRSP-user-cmer146vw0008bm0ain16nbef-vault"
+ *                               autoFuel:
+ *                                 type: boolean
+ *                                 example: true
+ *                               hiddenOnUI:
+ *                                 type: boolean
+ *                                 example: false
+ *                               status:
+ *                                 type: string
+ *                                 example: "ACTIVE"
+ *                               createdAt:
+ *                                 type: string
+ *                                 format: date-time
+ *                                 example: "2025-08-25T11:23:53.333Z"
+ *                               updatedAt:
+ *                                 type: string
+ *                                 format: date-time
+ *                                 example: "2025-08-25T11:23:53.334Z"
  *       401:
- *         description: Unauthorized
+ *         description: Unauthorized - missing or invalid token
  *       500:
  *         description: Internal Server Error
  */
 export async function getUserRecentWalletTransactions(req, res) {
     try {
-        const { userId } = req.user;
+        const { userId } = req.user; // from auth middleware
         if (!userId) {
-            return sendError(res, 'User ID missing', 'Unauthorized', 401);
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
         }
 
         // Pagination
-        const pageSize = 10;
         const page = parseInt(req.query.page) || 1;
-        const skip = (page - 1) * pageSize;
+        const limit = parseInt(req.query.limit) || 10;
+        const skip = (page - 1) * limit;
 
-        // Filters
+        // Date filters
         const fromDate = req.query.fromDate ? new Date(req.query.fromDate) : undefined;
         const toDate = req.query.toDate ? new Date(req.query.toDate) : undefined;
 
+        // Type filter (default: all types)
         const typeFilter = req.query.type
-            ? req.query.type.split(',')
-            : [
-                'BANK_TRANSFER',
-                'PURCHASE',
-                'SELL',
-                'STAKE',
-                'UNSTAKE',
-                'FIAT_DEPOSIT',
-                'FIAT_WITHDRAW',
-                'CRYPTO_SEND',
-                'CRYPTO_RECEIVE',
-                'EXCHANGE',
-            ];
+            ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
+            : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE"];
 
-        const statusFilter = req.query.status ? req.query.status.toUpperCase() : undefined;
+        // Status filter (optional, single value)
+        const statusFilter = req.query.status
+            ? req.query.status.toUpperCase()
+            : undefined;
 
-        // Prisma filter
+        // Build filters
         const where = {
             userId,
             type: { in: typeFilter },
-            ...(statusFilter && { status: statusFilter }),
-            ...(fromDate || toDate
-                ? {
-                    timestamp: {
-                        ...(fromDate && { gte: fromDate }),
-                        ...(toDate && { lte: toDate }),
-                    },
-                }
-                : {}),
         };
 
-        const transactions = await prisma.transaction.findMany({
-            where,
-            include: {
-                token: true,
-                currency: true,
-                network: true,
-                parentTransaction: true,
-                childTransactions: true,
-            },
-            orderBy: { timestamp: 'desc' },
-            skip,
-            take: pageSize,
-        });
+        if (statusFilter) {
+            where.status = statusFilter;
+        }
 
-        const formatted = transactions.map(tx => {
-            const assetSymbol = tx.currency?.symbol || tx.token?.symbol || '—';
-            const assetCode = tx.currency?.code || tx.token?.code || '—';
-            const assetName = tx.currency?.name || tx.token?.name || '—';
+        if (fromDate || toDate) {
+            where.createdAt = {};
+            if (fromDate) where.createdAt.gte = fromDate;
+            if (toDate) where.createdAt.lte = toDate;
+        }
 
-            const isExchangeParent = tx.type === 'EXCHANGE' && tx.childTransactions.length > 0;
-            const isExchangeChild = tx.parentTransactionId !== null;
-
-            return {
-                id: tx.id,
-                date: tx.timestamp.toISOString().split('T')[0],
-                amount: `${assetSymbol}${Number(tx.amount).toLocaleString(undefined, { maximumFractionDigits: 8 })}`,
-                asset: {
-                    symbol: assetSymbol,
-                    code: assetCode,
-                    name: assetName,
-                    isCustomToken: tx.isCustomToken,
+        // Fetch transactions
+        const [transactions, total] = await Promise.all([
+            prisma.cryptoTransaction.findMany({
+                where,
+                include: {
+                    tokenNetwork: true,
+                    vault: true,
                 },
-                network: tx.network ? {
-                    name: tx.network.name,
-                    code: tx.network.code,
-                } : null,
-                action: formatTransactionType(tx.type),
-                status: formatStatus(tx.status),
-                fee: tx.fee ? Number(tx.fee).toFixed(8) : null,
-                initiatedBy: tx.initiatedBy || 'User',
-                description: tx.description || null,
-                isExchangeParent,
-                isExchangeChild,
-                parentTransactionId: tx.parentTransactionId,
-            };
+                orderBy: { createdAt: "desc" },
+                skip,
+                take: limit,
+            }),
+            prisma.cryptoTransaction.count({ where }),
+        ]);
+
+        const cleanTransactions = transactions.map((tx) => {
+            const { metadata, ...rest } = tx;
+            return rest;
         });
 
         return sendSuccess(res, {
+            total,
             page,
-            pageSize,
-            filters: {
-                type: typeFilter,
-                status: statusFilter ?? 'ALL',
-                fromDate: fromDate?.toISOString() ?? null,
-                toDate: toDate?.toISOString() ?? null,
-            },
-            transactions: formatted,
-        });
+            limit,
+            transactions: cleanTransactions,
+        }, "Recent wallet transactions fetched");
     } catch (err) {
         return sendError(res, err, 'Error fetching wallet transactions');
     }

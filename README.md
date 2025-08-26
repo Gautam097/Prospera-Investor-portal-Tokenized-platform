@@ -12,7 +12,7 @@ A scalable Node.js backend API built with Express, PostgreSQL, and Prisma.
 - 📊 Logging with Winston
 - 🧪 Testing with Jest
 - 🐳 Docker support
-- 📚 API documentations ready
+- 📚 API documentation ready
 
 ## Getting Started
 

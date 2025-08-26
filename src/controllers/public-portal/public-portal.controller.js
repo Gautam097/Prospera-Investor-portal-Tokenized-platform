@@ -22,7 +22,7 @@ export const getZohoAccessToken = async (req, res) => {
         const data = await response.json();
 
         // Return Zoho access token response
-        return sendSuccess(res, 'Zoho access token fetched successfully', data, 200);
+        return sendSuccess(res, data, 'Zoho access token fetched successfully',  200);
     } catch (err) {
         logger.error('Zoho Auth Error:', err);
         return sendError(res, 'Failed to fetch Zoho access token', 'Server Error', 500);
@@ -56,7 +56,7 @@ export const getZohoArticles = async (req, res) => {
         const articlesData = await articlesResponse.json();
 
         // 3. Return Articles
-        return sendSuccess(res, 'Zoho articles fetched successfully', articlesData, 200);
+        return sendSuccess(res, articlesData, 'Zoho articles fetched successfully', 200);
     } catch (err) {
         logger.error("Zoho Articles Fetch Error:", err);
         return sendError(res, 'Failed to fetch Zoho articles', 'Server Error', 500);
@@ -96,7 +96,7 @@ export const getZohoArticleById = async (req, res) => {
         const articleData = await articleResponse.json();
 
         // 4. Return Article
-        return sendSuccess(res, 'Zoho article fetched successfully', articleData, 200);
+        return sendSuccess(res, articleData, 'Zoho article fetched successfully', 200);
 
     } catch (err) {
         logger.error("Zoho Article Fetch Error:", err);

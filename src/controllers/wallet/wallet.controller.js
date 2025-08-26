@@ -235,115 +235,66 @@ export const seedWalletForUser = async (req, res) => {
 export async function getUserWalletDetails(req, res) {
     try {
         const { userId } = req.user;
-        if (!userId) return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
-        // Fetch user wallet and preferences
-        let user = await prisma.user.findUnique({
+        // Fetch user with vault, wallet, tokenHoldings
+        const user = await prisma.user.findUnique({
             where: { id: userId },
             include: {
                 preferredCurrency: true,
-                wallet: {
+                tokenHoldings: true,
+                vault: {
                     include: {
-                        fiatHoldings: { include: { currency: true } },
-                        cryptoHoldings: { include: { token: true } },
+                        wallets: {
+                            include: {
+                                tokenNetwork: {
+                                    include: {
+                                        token: true,
+                                        network: true,
+                                    },
+                                },
+                            },
+                        },
                     },
                 },
-                tokenHoldings: true,
             },
         });
 
+        if (!user) return sendError(res, null, "User not found", 404);
+
+        const preferredCurrencyCode = user.preferredCurrency?.code || "USD";
+
         // ================================
-        // Create wallet if not found
+        // Group Wallets by Token
         // ================================
-        if (!user.wallet) {
-            const newWallet = await prisma.wallet.create({
-                data: {
-                    user: { connect: { id: userId } },
-                },
-                include: {
-                    fiatHoldings: { include: { currency: true } },
-                    cryptoHoldings: { include: { token: true } },
-                },
+        const wallets = (user.vault?.wallets || []).reduce((acc, wallet) => {
+            const tokenCode = wallet.tokenNetwork.token.code;
+
+            if (!acc[tokenCode]) {
+                acc[tokenCode] = {
+                    token: wallet.tokenNetwork.token,
+                    totalAmount: new Decimal(0),
+                    networks: [],
+                };
+            }
+
+            acc[tokenCode].totalAmount = acc[tokenCode].totalAmount.plus(new Decimal(wallet.amount));
+            acc[tokenCode].networks.push({
+                id: wallet.tokenNetwork.network.id,
+                name: wallet.tokenNetwork.network.name,
+                code: wallet.tokenNetwork.network.code,
+                address: wallet.address,
+                amount: wallet.amount,
             });
 
-            // Update user object with newly created wallet
-            user = {
-                ...user,
-                wallet: newWallet
-            };
-        }
+            return acc;
+        }, {});
 
-        const preferredCurrencyCode = user.preferredCurrency?.code || 'USD';
-
-        // ================================
-        // Get Fiat Conversion Prices
-        // ================================
-        const fiatCodes = user.wallet.fiatHoldings.map(h => h.currency.code);
-        const uniqueFiatCodes = [...new Set(fiatCodes.filter(c => c !== preferredCurrencyCode))];
-
-        const fiatPrices = await prisma.currencyPrice.findMany({
-            where: {
-                currency: { code: { in: uniqueFiatCodes } },
-                referenceCurrency: { code: preferredCurrencyCode },
-            },
-            include: {
-                currency: true,
-                referenceCurrency: true,
-            },
-        });
-
-        const fiatPriceMap = Object.fromEntries(
-            fiatPrices.map(p => [p.currency.code, Number(p.price)])
-        );
-
-        // ================================
-        // Calculate Fiat Balance
-        // ================================
-        let totalFiat = 0;
-        for (const holding of user.wallet.fiatHoldings) {
-            const amount = Number(holding.amount || 0);
-            const code = holding.currency.code;
-
-            if (code === preferredCurrencyCode) {
-                totalFiat += amount;
-            } else {
-                const conversionRate = fiatPriceMap[code];
-                if (conversionRate) {
-                    totalFiat += amount * conversionRate;
-                }
-            }
-        }
-
-        // ================================
-        // Get Crypto Conversion Prices
-        // ================================
-        const cryptoSymbols = user.wallet.cryptoHoldings.map(h => h.token.code);
-        const cryptoPrices = await prisma.tokenPrice.findMany({
-            where: {
-                token: { code: { in: cryptoSymbols } },
-                quoteCurrency: { code: preferredCurrencyCode },
-            },
-            include: {
-                token: true,
-                quoteCurrency: true,
-            },
-        });
-
-        const cryptoPriceMap = Object.fromEntries(
-            cryptoPrices.map(p => [p.token.code, Number(p.price)])
-        );
-
-        // ================================
-        // Calculate Crypto Balance
-        // ================================
-        let totalCrypto = 0;
-        for (const holding of user.wallet.cryptoHoldings) {
-            const amount = Number(holding.amount || 0);
-            const price = cryptoPriceMap[holding.token.code];
-            if (price) {
-                totalCrypto += amount * price;
-            }
-        }
+        const mergedWallets = Object.values(wallets).map((entry) => ({
+            token: entry.token,
+            amount: entry.totalAmount.toString(),
+            networks: entry.networks,
+        }));
 
         // ================================
         // Token Holdings (Staked + Liquid)
@@ -357,7 +308,7 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         const prosperaPriceEntry = await prisma.tokenPrice.findFirst({
             where: {
-                token: { code: 'PROSPERA' },
+                token: { code: "PROSPERA" },
                 quoteCurrency: { code: preferredCurrencyCode },
             },
             include: {
@@ -373,22 +324,20 @@ export async function getUserWalletDetails(req, res) {
         // Final Response
         // ================================
         return sendSuccess(res, {
-            walletId: user.wallet.id,
             preferredCurrency: preferredCurrencyCode,
-            totalBalance: (totalFiat + totalCrypto).toFixed(2),
-            fiatBalance: totalFiat.toFixed(2),
-            fiatHoldings: user.wallet.fiatHoldings,
-            cryptoBalance: totalCrypto.toFixed(2),
-            cryptoHoldings: user.wallet.cryptoHoldings,
+            wallets: mergedWallets,
             tokenHoldings: {
                 liquid: liquidTokens,
                 staked: stakedTokens,
                 total: tokenHoldingsValue.toFixed(2),
+                token: "PROSPERA",
+                pricePerToken: prosperaPrice.toFixed(2),
             },
         });
+
     } catch (error) {
-        logger.error('getUserWalletDetails error:', error);
-        return sendError(res, error, 'Error fetching wallet details');
+        logger.error("getUserWalletDetails error:", error);
+        return sendError(res, error, "Error fetching wallet details");
     }
 }
 
@@ -964,166 +913,6 @@ export async function getReceivingAddress(req, res) {
     }
 }
 
-export async function fireblocksWebhook(req, res) {
-    try {
-        const event = req.body;
-
-        if (!event || !event.data) {
-            return sendError(res, "Bad Request", "Invalid payload", 400);
-        }
-
-        const { type, data } = event;
-
-        // Only handle completed transaction status updates of type RECEIVE
-        if (
-            type !== "TRANSACTION_STATUS_UPDATED" ||
-            data.status !== "COMPLETED"
-        ) {
-            return sendSuccess(res, null, "Event ignored");
-        }
-
-        const {
-            assetId,
-            destinationAddress,
-            amountInfo,
-            id: fireblocksTransactionId,
-            sourceAddress,
-        } = data;
-
-        if (!assetId || !destinationAddress || !amountInfo?.amount) {
-            return sendError(res, "Bad Data", "Missing assetId, address, or amount", 400);
-        }
-
-        const amount = parseFloat(amountInfo.amount);
-        if (isNaN(amount)) {
-            return sendError(res, "Invalid Amount", "Amount could not be parsed", 400);
-        }
-
-        const [tokenCode, networkCode] = assetId.split("_");
-
-        if (!tokenCode || !networkCode) {
-            return sendError(res, "Invalid Asset ID", "Could not extract token or network code", 400);
-        }
-
-        // Step 1: Check for duplicate transaction
-        const existingTx = await prisma.transaction.findFirst({
-            where: {
-                transactionInfo: {
-                    path: ['fireblocksTransactionId'],
-                    equals: fireblocksTransactionId
-                }
-            }
-        });
-
-        if (existingTx) {
-            return sendSuccess(res, null, "Transaction already processed");
-        }
-
-        // Step 2: Get Token & Network
-        const token = await prisma.supportedToken.findFirst({
-            where: {
-                code: tokenCode,
-                supportedNetworks: {
-                    some: { code: networkCode }
-                }
-            },
-            include: {
-                supportedNetworks: {
-                    where: { code: networkCode }
-                }
-            }
-        });
-
-        if (!token || token.supportedNetworks.length === 0) {
-            return sendError(res, "Not Found", "Token or network not supported", 404);
-        }
-
-        const network = token.supportedNetworks[0];
-
-        // Step 3: Find the deposit address to identify the user
-        const depositAddress = await prisma.depositAddress.findFirst({
-            where: {
-                address: destinationAddress,
-                tokenId: token.id,
-                networkId: network.id
-            }
-        });
-
-        if (!depositAddress) {
-            logger.warn("Address not linked to any user:", destinationAddress);
-            return sendError(res, "Not Found", "No deposit address found for this address", 404);
-        }
-
-        const wallet = await prisma.wallet.findUnique({
-            where: {
-                userId: depositAddress.userId
-            },
-        });
-
-        if (!wallet) {
-            logger.warn("Wallet not found for userId:", depositAddress.user.id);
-            return sendError(res, "Not Found", "Wallet not found for this user", 404);
-        }
-
-        // Step 4: Find the matching cryptoHolding using walletId, tokenId, networkId
-        await prisma.cryptoHolding.upsert({
-            where: {
-                walletId_tokenId: {
-                    walletId: wallet.id,
-                    tokenId: token.id
-                }
-            },
-            update: {
-                amount: {
-                    increment: new Prisma.Decimal(amount)
-                }
-            },
-            create: {
-                walletId: wallet.id,
-                tokenId: token.id,
-                amount: new Prisma.Decimal(amount)
-            }
-        });
-
-        // Step 6: Create a transaction log entry
-        const transaction = await createTransaction({
-            userId: wallet.userId,
-            walletId: wallet.id,
-            type: 'CRYPTO_RECEIVE',
-            amount: new Prisma.Decimal(amount),
-            tokenId: token.id,
-            currencyId: null,
-            isCustomToken: token.isCustomToken ?? false,
-            networkId: network.id,
-            description: `Deposit via Fireblocks`,
-            fee: null,
-            initiatedBy: 'SYSTEM',
-            status: 'COMPLETED',
-            transactionInfo: {
-                fireblocksTransactionId,
-                assetId,
-                sourceAddress: sourceAddress || null,
-                destinationAddress,
-                raw: data,
-            },
-        });
-
-        return sendSuccess(res, {
-            userId: wallet.userId,
-            walletId: wallet.id,
-            tokenCode,
-            networkCode,
-            amount,
-            assetId,
-            fireblocksTransactionId,
-            transactionId: transaction.id
-        }, "Deposit credited successfully");
-    } catch (error) {
-        logger.error("fireblocksWebhook error:", error);
-        return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
-    }
-}
-
 export async function getcryptoAssets(req, res) {
     try {
         const assets = await getSupportedAssets();
@@ -1230,20 +1019,35 @@ export async function fireblockCryptoWebhook(req, res) {
         }
 
         // Step 4: Record user transaction
+        const netAmount = parseFloat(data.amountInfo?.netAmount || amountInfo.amount);
+        if (isNaN(netAmount)) {
+            return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
+        }
+
         const userTx = await createTransaction({
             userId: userWallet.userVault.userId,
             vaultId: userWallet.userVault.id,
             tokenNetworkId: tokenNetwork.id,
             type: "DEPOSIT",
             status: "COMPLETED",
-            amount: new Decimal(amount),
+            amount: new Decimal(netAmount),
             fireblocksTransactionId,
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
         });
 
-        // Step 5: Move assets into Admin Vault
+        // Step 5: Update Wallet balance
+        await prisma.wallet.update({
+            where: { id: userWallet.id },
+            data: {
+                amount: {
+                    increment: new Decimal(netAmount), // Add netAmount to wallet
+                },
+            },
+        });
+
+        // Step 6: Move assets into Admin Vault
         const fbTx = await moveAssetsToAdminVault(userTx.id);
 
         return sendSuccess(res, { userTx, fbTx }, "Transaction recorded and moved to Admin Vault");

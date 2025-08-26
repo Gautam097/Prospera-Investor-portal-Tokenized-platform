@@ -7,7 +7,9 @@ import * as PublicPortalController from '../../../controllers/public-portal/publ
 // POST ROUTES
 
 // GET ROUTES
-router.route('/zoho').get(PublicPortalController.getZohoAccessToken);
+router.route('/zoho/token').get(PublicPortalController.getZohoAccessToken);
+router.route('/zoho/articles').get(PublicPortalController.getZohoArticles);
+router.route('/zoho/articles/:id').get(PublicPortalController.getZohoArticleById);
 
 // POST ROUTES
 

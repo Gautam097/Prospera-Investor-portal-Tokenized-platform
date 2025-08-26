@@ -28,3 +28,78 @@ export const getZohoAccessToken = async (req, res) => {
         return sendError(res, 'Failed to fetch Zoho access token', 'Server Error', 500);
     }
 };
+
+export const getZohoArticles = async (req, res) => {
+    try {
+        // 1. Extract token from headers
+        const authHeader = req.headers['authorization'];
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return sendError(res, 'Authorization token missing or invalid', 'Unauthorized', 401);
+        }
+
+        const token = authHeader.split(' ')[1];
+
+        // 2. Fetch Zoho Articles
+        const articlesResponse = await fetch(`https://desk.zoho.in/api/v1/articles`, {
+            method: "GET",
+            headers: {
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json",
+            },
+        });
+
+        if (!articlesResponse.ok) {
+            const error = await articlesResponse.text();
+            return sendError(res, `Zoho Articles Error: ${error}`, 'Server Error', 500);
+        }
+
+        const articlesData = await articlesResponse.json();
+
+        // 3. Return Articles
+        return sendSuccess(res, 'Zoho articles fetched successfully', articlesData, 200);
+    } catch (err) {
+        logger.error("Zoho Articles Fetch Error:", err);
+        return sendError(res, 'Failed to fetch Zoho articles', 'Server Error', 500);
+    }
+};
+
+export const getZohoArticleById = async (req, res) => {
+    try {
+        // 1. Extract token from headers
+        const authHeader = req.headers['authorization'];
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return sendError(res, 'Authorization token missing or invalid', 'Unauthorized', 401);
+        }
+
+        const token = authHeader.split(' ')[1];
+
+        // 2. Extract article ID from route params
+        const { id } = req.params;
+        if (!id) {
+            return sendError(res, 'Article ID is required', 'Bad Request', 400);
+        }
+
+        // 3. Fetch Zoho Article by ID
+        const articleResponse = await fetch(`https://desk.zoho.in/api/v1/articles/${id}`, {
+            method: "GET",
+            headers: {
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json",
+            },
+        });
+
+        if (!articleResponse.ok) {
+            const error = await articleResponse.text();
+            return sendError(res, `Zoho Article Error: ${error}`, 'Server Error', 500);
+        }
+
+        const articleData = await articleResponse.json();
+
+        // 4. Return Article
+        return sendSuccess(res, 'Zoho article fetched successfully', articleData, 200);
+
+    } catch (err) {
+        logger.error("Zoho Article Fetch Error:", err);
+        return sendError(res, 'Failed to fetch Zoho article', 'Server Error', 500);
+    }
+};

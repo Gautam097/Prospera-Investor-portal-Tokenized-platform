@@ -127,15 +127,15 @@ export const seedWalletForUser = async (req, res) => {
  * @swagger
  * /wallet/details:
  *   get:
- *     summary: Get user's wallet details
- *     description: Returns user's fiat and crypto holdings, preferred currency, token balances, and total balance in preferred currency.
+ *     summary: Get user wallet details
+ *     description: Fetches the authenticated user's wallet details, token holdings, and balances across networks.
  *     tags:
  *       - wallet
  *     security:
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Wallet details retrieved successfully
+ *         description: User wallet details fetched successfully
  *         content:
  *           application/json:
  *             schema:
@@ -144,93 +144,124 @@ export const seedWalletForUser = async (req, res) => {
  *                 success:
  *                   type: boolean
  *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Request processed successfully
  *                 data:
  *                   type: object
  *                   properties:
- *                     walletId:
- *                       type: string
- *                       example: "abc123-wallet-id"
  *                     preferredCurrency:
  *                       type: string
  *                       example: "USD"
- *                     totalBalance:
- *                       type: string
- *                       example: "10500.75"
- *                     fiatBalance:
- *                       type: string
- *                       example: "5000.50"
- *                     fiatHoldings:
+ *                     wallets:
  *                       type: array
  *                       items:
  *                         type: object
  *                         properties:
- *                           id:
- *                             type: string
- *                           amount:
- *                             type: string
- *                           currency:
- *                             type: object
- *                             properties:
- *                               code:
- *                                 type: string
- *                                 example: "USD"
- *                               name:
- *                                 type: string
- *                                 example: "US Dollar"
- *                     cryptoBalance:
- *                       type: string
- *                       example: "5500.25"
- *                     cryptoHoldings:
- *                       type: array
- *                       items:
- *                         type: object
- *                         properties:
- *                           id:
- *                             type: string
- *                           amount:
- *                             type: string
  *                           token:
  *                             type: object
  *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: "token_123"
  *                               code:
  *                                 type: string
- *                                 example: "BTC"
+ *                                 example: "USDT"
  *                               name:
  *                                 type: string
- *                                 example: "Bitcoin"
+ *                                 example: "Tether USD"
+ *                               symbol:
+ *                                 type: string
+ *                                 example: "₮"
+ *                               logoUrl:
+ *                                 type: string
+ *                                 example: "https://example.com/usdt.png"
+ *                           amount:
+ *                             type: string
+ *                             example: "2500.50"
+ *                           networks:
+ *                             type: array
+ *                             items:
+ *                               type: object
+ *                               properties:
+ *                                 id:
+ *                                   type: string
+ *                                   example: "net_001"
+ *                                 name:
+ *                                   type: string
+ *                                   example: "Ethereum Mainnet"
+ *                                 code:
+ *                                   type: string
+ *                                   example: "ETH"
+ *                                 address:
+ *                                   type: string
+ *                                   example: "0x1234567890abcdef1234567890abcdef12345678"
+ *                                 amount:
+ *                                   type: string
+ *                                   example: "1200.75"
  *                     tokenHoldings:
  *                       type: object
  *                       properties:
  *                         liquid:
  *                           type: number
- *                           example: 1000
+ *                           example: 500
  *                         staked:
  *                           type: number
- *                           example: 500
+ *                           example: 1500
  *                         total:
  *                           type: string
- *                           example: "1500.00"
+ *                           example: "2000.00"
+ *                         token:
+ *                           type: string
+ *                           example: "PROSPERA"
+ *                         pricePerToken:
+ *                           type: string
+ *                           example: "1.25"
+ *       401:
+ *         description: Unauthorized - missing or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
  *                 message:
  *                   type: string
- *                   example: Wallet details retrieved successfully
- *       401:
- *         description: Unauthorized - userId not found in token
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
+ *                   example: Unauthorized
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
  *       404:
- *         description: Wallet not found
+ *         description: User not found
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User not found
  *       500:
  *         description: Internal Server Error
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Error fetching wallet details
+ *                 error:
+ *                   type: string
+ *                   example: Detailed error message
  */
 export async function getUserWalletDetails(req, res) {
     try {
@@ -710,56 +741,86 @@ export async function confirmBankTransfer(req, res) {
  * @swagger
  * /wallet/supported-assets:
  *   get:
- *     summary: Get supported tokens and their active networks
- *     description: Retrieves a list of supported tokens along with their associated active networks.
+ *     summary: Get supported assets and their networks
+ *     description: Fetch a list of all active supported tokens along with their available active networks.
  *     tags:
  *       - wallet
  *     responses:
  *       200:
- *         description: List of supported tokens and networks fetched successfully
+ *         description: Supported assets fetched successfully
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 tokens:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       code:
- *                         type: string
- *                         example: "USDC"
- *                       name:
- *                         type: string
- *                         example: "USD Coin"
- *                       symbol:
- *                         type: string
- *                         example: "USDC"
- *                       logoUrl:
- *                         type: string
- *                         format: uri
- *                         example: "https://cdn.example.com/usdc.png"
- *                       networks:
- *                         type: array
- *                         items:
- *                           type: object
- *                           properties:
- *                             code:
- *                               type: string
- *                               example: "ETH"
- *                             name:
- *                               type: string
- *                               example: "Ethereum"
- *                             fireblocksAssetSuffix:
- *                               type: string
- *                               example: "ETH"
- *                             logoUrl:
- *                               type: string
- *                               format: uri
- *                               example: "https://cdn.example.com/eth.png"
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Supported assets fetched successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     tokens:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: cmer4j516007pbm3ykcn4bezm
+ *                           code:
+ *                             type: string
+ *                             example: USDC
+ *                           name:
+ *                             type: string
+ *                             example: USD Coin
+ *                           symbol:
+ *                             type: string
+ *                             example: USDC
+ *                           logoUrl:
+ *                             type: string
+ *                             example: https://assets.example.com/usdc.png
+ *                           networks:
+ *                             type: array
+ *                             items:
+ *                               type: object
+ *                               properties:
+ *                                 id:
+ *                                   type: string
+ *                                   example: cmer4j516007pbm3ykcn4bezn
+ *                                 code:
+ *                                   type: string
+ *                                   example: ETH
+ *                                 name:
+ *                                   type: string
+ *                                   example: Ethereum
+ *                                 fireblocksAssetSuffix:
+ *                                   type: string
+ *                                   example: ETH
+ *                                 logoUrl:
+ *                                   type: string
+ *                                   example: https://assets.example.com/eth.png
+ *                                 fireblocksAssetId:
+ *                                   type: string
+ *                                   example: ETH_USDC
  *       500:
- *         description: Internal server error
+ *         description: Failed to fetch supported assets
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Failed to fetch supported assets
+ *                 error:
+ *                   type: string
+ *                   example: Internal Server Error
  */
 export async function getSupportedAssetsAndNetworks(req, res) {
     try {
@@ -808,57 +869,68 @@ export async function getSupportedAssetsAndNetworks(req, res) {
 /**
  * @swagger
  * /wallet/receive-address:
- *   get:
- *     summary: Get receiving deposit address for a token on a specific network
- *     description: Retrieves (or generates) a deposit address for a given token and network for the authenticated user. Returns a QR code as base64.
+ *   post:
+ *     summary: Generate or fetch a receiving address for the user
+ *     description: Creates or retrieves a wallet address for the given token and network. Returns the wallet address and a QR code.
  *     tags:
  *       - wallet
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - in: query
- *         name: tokenCode
- *         schema:
- *           type: string
- *         required: true
- *         description: The code of the token (e.g., USDC)
- *         example: "USDC"
- *       - in: query
- *         name: networkCode
- *         schema:
- *           type: string
- *         required: true
- *         description: The code of the network (e.g., ETH)
- *         example: "ETH"
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - tokenId
+ *               - networkId
+ *             properties:
+ *               tokenId:
+ *                 type: string
+ *                 example: "usdt"
+ *               networkId:
+ *                 type: string
+ *                 example: "ethereum"
  *     responses:
  *       200:
- *         description: Deposit address retrieved successfully
+ *         description: Wallet address generated successfully
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 fromCache:
+ *                 success:
  *                   type: boolean
  *                   example: true
- *                 address:
+ *                 message:
  *                   type: string
- *                   example: "0x1234abcd5678ef..."
- *                 tag:
- *                   type: string
- *                   nullable: true
- *                   example: null
- *                 assetId:
- *                   type: string
- *                   example: "USDC_ETH"
- *                 qrCode:
- *                   type: string
- *                   format: byte
- *                   description: Base64 encoded QR code of the deposit address
+ *                   example: User wallet created successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "cmerb4van0002bmoum29zqgug"
+ *                     userVaultId:
+ *                       type: string
+ *                       example: "cmer14diu000ibm0a5nu7zez0"
+ *                     tokenNetworkId:
+ *                       type: string
+ *                       example: "cmer4j516007pbm3ykcn4bezm"
+ *                     address:
+ *                       type: string
+ *                       example: "0x1234567890abcdef1234567890abcdef12345678"
+ *                     qrCode:
+ *                       type: string
+ *                       format: uri
+ *                       example: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."
  *       400:
- *         description: Missing or invalid fields
+ *         description: Validation error (missing tokenId or networkId)
  *       401:
- *         description: Unauthorized
+ *         description: Unauthorized (missing or invalid JWT)
+ *       404:
+ *         description: Token or network not supported
  *       500:
  *         description: Internal server error
  */
@@ -910,17 +982,6 @@ export async function getReceivingAddress(req, res) {
     } catch (error) {
         logger.error("Unhandled error in createUserWalletAccount:", error);
         return sendError(res, "Internal Server Error", "Unexpected error occurred", 500);
-    }
-}
-
-export async function getcryptoAssets(req, res) {
-    try {
-        const assets = await getSupportedAssets();
-
-        return sendSuccess(res, assets, "Supported crypto assets fetched successfully");
-    } catch (error) {
-        logger.error("getcryptoAssets error:", error);
-        return sendError(res, "Internal Server Error", "Failed to fetch crypto assets", 500);
     }
 }
 

@@ -21,6 +21,7 @@ import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js
 import pkg from 'phone';
 import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
+import { generateProsperaId } from '../../utils/index.js';
 const phone = pkg.default;
 
 /**
@@ -1254,6 +1255,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 userType: pending.userType,
                 investorType: pending.investorType,
                 preferredCurrencyId: defaultCurrency.id,
+                prosperaId: generateProsperaId(),
                 profile: {
                     create: {
                         dob: pending.dob,

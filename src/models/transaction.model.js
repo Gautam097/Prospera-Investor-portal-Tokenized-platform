@@ -11,8 +11,8 @@ export async function createTransaction(data) {
         amount,
         fireblocksTransactionId = null,
         txHash = null,
-        sourceAddress,
-        destinationAddress,
+        sourceAddress = null,
+        destinationAddress = null,
         fee = null,
         metadata = {},
     } = data;

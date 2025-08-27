@@ -49,6 +49,7 @@ enum OtpPurpose {
   MFA_UPDATE
   EMAIL_UPDATE
   PHONE_UPDATE
+  CRYPTO_WITHDRAWAL
 }
 
 enum RegistrationStep {
@@ -200,6 +201,15 @@ enum WalletStatus {
   ERROR
 }
 
+enum WithdrawalStatus {
+  PENDING_VERIFICATION
+  AWAITING_ADMIN_APPROVAL
+  APPROVED
+  REJECTED
+  COMPLETED
+  FAILED
+}
+
 // --------------------------------------------------
 // SYSTEM MODELS
 // --------------------------------------------------
@@ -229,6 +239,7 @@ model User {
   refreshTokenExp        DateTime?
   lastLogin              DateTime?
   mfaSecret              String?
+  prosperaId             String?                @unique
 
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
@@ -253,6 +264,7 @@ model User {
   bankAccounts           UserBankAccount[]      // User's saved bank accounts
   microDeposits          MicroDeposit[]
   stakings               Staking[]
+  cryptoWithdrawalRequest  CryptoWithdrawalRequest[]
 
   @@map("users")
   @@index([email])
@@ -762,6 +774,23 @@ model CryptoTransaction {
 
   @@map("crypto_transactions")
   @@index([userId])
+}
+
+model CryptoWithdrawalRequest {
+  id                  String              @id @default(cuid())
+  userId              String
+  user                User                @relation(fields: [userId], references: [id])
+
+  amount              Decimal             @db.Decimal(36,18)
+  tokenNetworkId      String?              @map("token_network_id")
+  destination         String              // destination prosperaId
+
+  emailVerified       Boolean             @default(false)
+  mfaVerified         Boolean             @default(false)
+
+  status              WithdrawalStatus    @default(PENDING_VERIFICATION)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 }
 
 // --------------------------------------------------

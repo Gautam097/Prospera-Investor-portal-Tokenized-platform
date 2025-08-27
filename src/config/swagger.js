@@ -57,6 +57,10 @@ Useful links:
                 name: 'payment-methods',
                 description: 'Endpoints related to payment methods operations.',
             },
+            {
+                name: 'withdraw',
+                description: 'Endpoints related to withdraw operations.',
+            },
         ],
         security: [
             {

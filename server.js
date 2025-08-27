@@ -13,8 +13,8 @@ async function startServer() {
     try {
         await prisma.$connect();
         logger.info('Connected to the database with Prisma');
-        // await ensureAdminVault();
-        // logger.info('Ensured Admin Vault exists');
+        await ensureAdminVault();
+        logger.info('Ensured Admin Vault exists');
 
         server = app.listen(PORT, () => {
             logger.info(

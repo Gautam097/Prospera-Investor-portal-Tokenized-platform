@@ -14,6 +14,7 @@ router.route('/receive-address').post(userAuth, WalletController.getReceivingAdd
 
 // GET ROUTES
 router.route('/supported-assets').get(userAuth, WalletController.getSupportedAssetsAndNetworks);
+router.route('/getcryptoAssets').get(WalletController.getcryptoAssets);
 router.route('/').get(userAuth, WalletController.getUserWalletDetails);
 router.route('/transactions').get(userAuth, WalletController.getUserRecentWalletTransactions);
 

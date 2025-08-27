@@ -1,3 +1,5 @@
+import { randomUUID } from "crypto";
+
 export function formatTransactionType(type) {
     switch (type) {
         case 'PURCHASE':
@@ -30,4 +32,8 @@ export function formatStatus(status) {
         default:
             return status;
     }
+}
+
+export function generateProsperaId() {
+    return `PROSPERA-${randomUUID()}`.toUpperCase();
 }

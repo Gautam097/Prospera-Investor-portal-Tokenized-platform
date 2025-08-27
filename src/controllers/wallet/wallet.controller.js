@@ -1148,3 +1148,14 @@ export async function fireblockCryptoWebhook(req, res) {
 
     }
 }
+
+export async function getcryptoAssets(req, res) {
+    try {
+        const assets = await getSupportedAssets();
+
+        return sendSuccess(res, assets, "Supported crypto assets fetched successfully");
+    } catch (error) {
+        logger.error("getcryptoAssets error:", error);
+        return sendError(res, "Internal Server Error", "Failed to fetch crypto assets", 500);
+    }
+}

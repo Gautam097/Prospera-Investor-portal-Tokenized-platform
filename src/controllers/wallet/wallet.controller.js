@@ -870,7 +870,12 @@ export async function getSupportedAssetsAndNetworks(req, res) {
             },
         });
 
-        const result = tokens.map(token => ({
+        // sort tokens by name (case-insensitive)
+        const sortedTokens = tokens.sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        );
+
+        const result = sortedTokens.map(token => ({
             id: token.id,
             code: token.code,
             name: token.name,

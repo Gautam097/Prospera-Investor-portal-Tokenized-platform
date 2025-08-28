@@ -315,7 +315,7 @@ export async function initiateProsperaTransfer(req, res) {
  *       500:
  *         description: Internal server error
  */
-export async function verifyWithdrawalEmailOtp(req, res) {
+export async function verifyProsperaTransferEmailOtp(req, res) {
     try {
         const { userId } = req.user;
         const { withdrawalRequestId, otp } = req.body;
@@ -384,7 +384,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
     }
 }
 
-export async function resendWithdrawalEmailOtp(req, res) {
+export async function resendProsperaTransferEmailOtp(req, res) {
     try {
 
     } catch (error) {
@@ -453,7 +453,7 @@ export async function resendWithdrawalEmailOtp(req, res) {
  *       500:
  *         description: Internal server error
  */
-export async function verifyWithdrawalMfa(req, res) {
+export async function verifyProsperaTransferMfa(req, res) {
     try {
         const { userId } = req.user;
         const { withdrawalRequestId, mfaCode } = req.body;
@@ -574,7 +574,7 @@ export async function verifyWithdrawalMfa(req, res) {
  *       500:
  *         description: Internal server error
  */
-export async function approveWithdrawalRequest(req, res) {
+export async function approveProsperaTransferRequest(req, res) {
     try {
         const { userId } = req.user;
         const { withdrawalRequestId } = req.body;

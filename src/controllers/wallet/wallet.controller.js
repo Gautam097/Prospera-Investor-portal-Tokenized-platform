@@ -598,7 +598,12 @@ export async function getUserRecentWalletTransactions(req, res) {
             prisma.cryptoTransaction.findMany({
                 where,
                 include: {
-                    tokenNetwork: true,
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
                     vault: true,
                 },
                 orderBy: { createdAt: "desc" },

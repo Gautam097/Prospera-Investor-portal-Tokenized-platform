@@ -322,11 +322,16 @@ export async function getUserWalletDetails(req, res) {
             return acc;
         }, {});
 
-        const mergedWallets = Object.values(wallets).map((entry) => ({
+        let mergedWallets = Object.values(wallets).map((entry) => ({
             token: entry.token,
             amount: entry.totalAmount.toString(),
             networks: entry.networks,
         }));
+
+        // ✅ Sort wallets by token name
+        mergedWallets = mergedWallets.sort((a, b) =>
+            a.token.name.localeCompare(b.token.name)
+        );
 
         // ================================
         // Token Holdings (Staked + Liquid)

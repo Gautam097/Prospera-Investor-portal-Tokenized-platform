@@ -888,7 +888,7 @@ export async function getSupportedAssetsAndNetworks(req, res) {
             symbol: token.symbol,
             logoUrl: token.logoUrl,
             networks: token.tokenNetworks
-                // .filter(tn => tn.network?.isActive)
+                .filter(tn => tn.network?.isActive)
                 .map(tn => ({
                     id: tn.network.id,
                     code: tn.network.code,
@@ -1146,6 +1146,7 @@ export async function fireblockCryptoWebhook(req, res) {
             status: "COMPLETED",
             amount: new Decimal(netAmount),
             fireblocksTransactionId,
+            txHash: data.txHash || null,
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },

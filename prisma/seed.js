@@ -4,19 +4,33 @@ import { getSupportedAssets } from '../src/services/fireblock/index.js';
 const prisma = new PrismaClient();
 
 async function seedAsset(asset) {
-    const tokenCode = asset.displaySymbol;                      // e.g. MATIC_T
-    const tokenName = asset.displayName;                        // e.g. MATIC (Goerli)
+    const tokenCode = asset.displaySymbol; // e.g. MATIC_T
+    const tokenName = asset.displayName;   // e.g. MATIC (Goerli)
     const tokenSymbol = (asset.onchain && asset.onchain.symbol) || asset.displaySymbol;
-    const tokenIsActive = !(asset.metadata && asset.metadata.deprecated === true);
-
-    // Extract network from "MATIC (Goerli)" -> "Goerli"
-    const networkName = asset.onchain.name ? asset.onchain.name : 'UNKNOWN';
-    const networkCode = asset.onchain.symbol; // GOERLI
-    const networkFireblocksSuffix = asset.displaySymbol; // can tweak if you want
-    const networkIsActive = tokenIsActive;
+    const isDeprecated = asset.metadata && asset.metadata.deprecated === true;
+    const tokenIsActive = !isDeprecated;
 
     // Fireblocks asset ID
     const fbAssetId = asset.legacyId;
+
+    if (isDeprecated) {
+        // ❌ Remove if exists in DB
+        const existingToken = await prisma.supportedToken.findUnique({
+            where: { code: tokenCode },
+        });
+        if (existingToken) {
+            await prisma.tokenNetwork.deleteMany({ where: { tokenId: existingToken.id } });
+            await prisma.supportedToken.delete({ where: { code: tokenCode } });
+            console.log(`Removed deprecated asset: ${tokenCode}`);
+        }
+        return;
+    }
+
+    // Extract network name/symbol safely
+    const networkName = asset.onchain?.name || "UNKNOWN";
+    const networkCode = asset.onchain?.symbol || tokenCode;
+    const networkFireblocksSuffix = asset.displaySymbol;
+    const networkIsActive = tokenIsActive;
 
     // --- SupportedToken ---
     const token = await prisma.supportedToken.upsert({
@@ -25,15 +39,15 @@ async function seedAsset(asset) {
             name: tokenName,
             symbol: tokenSymbol,
             logoUrl: null,
-            isActive: tokenIsActive
+            isActive: tokenIsActive,
         },
         create: {
             code: tokenCode,
             name: tokenName,
             symbol: tokenSymbol,
             logoUrl: null,
-            isActive: tokenIsActive
-        }
+            isActive: tokenIsActive,
+        },
     });
 
     // --- SupportedNetwork ---
@@ -43,23 +57,23 @@ async function seedAsset(asset) {
             name: networkName,
             fireblocksAssetSuffix: networkFireblocksSuffix,
             logoUrl: null,
-            isActive: networkIsActive
+            isActive: networkIsActive,
         },
         create: {
             code: networkCode,
             name: networkName,
             fireblocksAssetSuffix: networkFireblocksSuffix,
             logoUrl: null,
-            isActive: networkIsActive
-        }
+            isActive: networkIsActive,
+        },
     });
 
     // --- TokenNetwork ---
     const existingTokenNetwork = await prisma.tokenNetwork.findFirst({
         where: {
             tokenId: token.id,
-            networkId: network.id
-        }
+            networkId: network.id,
+        },
     });
 
     if (existingTokenNetwork) {
@@ -67,8 +81,8 @@ async function seedAsset(asset) {
             where: { id: existingTokenNetwork.id },
             data: {
                 fireblocksAssetId: fbAssetId,
-                isActive: tokenIsActive
-            }
+                isActive: tokenIsActive,
+            },
         });
     } else {
         await prisma.tokenNetwork.create({
@@ -76,8 +90,8 @@ async function seedAsset(asset) {
                 tokenId: token.id,
                 networkId: network.id,
                 fireblocksAssetId: fbAssetId,
-                isActive: tokenIsActive
-            }
+                isActive: tokenIsActive,
+            },
         });
     }
 
@@ -92,7 +106,7 @@ async function main() {
     const assets = await getSupportedAssets(); // <- your Fireblocks call
 
     console.log(assets);
-    
+
     for (const asset of assets) {
         try {
             await seedAsset(asset);

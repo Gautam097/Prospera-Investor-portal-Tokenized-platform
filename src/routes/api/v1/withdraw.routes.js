@@ -7,8 +7,8 @@ import userAuth from '../../../middleware/user.auth.js';
 
 // POST ROUTES
 router.route('/prospera-trns/request').post(userAuth, WithdrawController.initiateProsperaTransfer);
-router.route('/prospera-trns/verify-email').post(userAuth, WithdrawController.verifyWithdrawalEmailOtp);
-router.route('/prospera-trns/verify-mfa').post(userAuth, WithdrawController.verifyWithdrawalMfa);
+router.route('/verify-email').post(userAuth, WithdrawController.verifyWithdrawalEmailOtp);
+router.route('/verify-mfa').post(userAuth, WithdrawController.verifyWithdrawalMfa);
 router.route('/resend-email-otp').post(userAuth, WithdrawController.resendWithdrawalEmailOtp);
 router.route('/prospera-trns/request-complete').post(userAuth, WithdrawController.approveProsperaTransferRequest);
 

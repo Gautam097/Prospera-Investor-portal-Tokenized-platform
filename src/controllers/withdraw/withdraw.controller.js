@@ -220,7 +220,7 @@ export async function initiateProsperaTransfer(req, res) {
 
 /**
  * @swagger
- * /withdraw/prospera-trns/verify-email:
+ * /withdraw/verify-email:
  *   post:
  *     summary: Verify withdrawal email OTP
  *     description: Verifies the OTP sent to the user's registered email for a crypto withdrawal request.
@@ -386,9 +386,137 @@ export async function verifyWithdrawalEmailOtp(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/resend-email-otp:
+ *   post:
+ *     summary: Resend withdrawal email OTP
+ *     description: Resends a new OTP to the user's registered email for crypto withdrawal verification.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal OTP resent successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     email:
+ *                       type: string
+ *                       example: johndoe@example.com
+ *       400:
+ *         description: User not found or missing email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Bad Request
+ *                 message:
+ *                   type: string
+ *                   example: User not found or missing email
+ *       401:
+ *         description: Unauthorized (missing or invalid token)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *       500:
+ *         description: Internal Server Error (failed to send email or DB issue)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
+ */
 export async function resendWithdrawalEmailOtp(req, res) {
     try {
+        const { userId } = req.user;
 
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+
+        // Fetch user email & phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user || !user.email) {
+            return sendError(res, "User not found or missing email", "Bad Request", 400);
+        }
+
+        // Generate new OTP
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
+
+        // Send OTP email
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "CRYPTO_WITHDRAWAL");
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        // Save OTP in DB (upsert so existing record is replaced)
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: "CRYPTO_WITHDRAWAL",
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: "CRYPTO_WITHDRAWAL",
+            },
+        });
+
+        return sendSuccess(res, { email: user.email }, "Withdrawal OTP resent successfully");
     } catch (error) {
         logger.error("Error in resendWithdrawalEmailOtp:", error);
         return sendError(res, "Internal Server Error", "Server Error", 500);
@@ -397,7 +525,7 @@ export async function resendWithdrawalEmailOtp(req, res) {
 
 /**
  * @swagger
- * /withdraw/prospera-trns/verify-mfa:
+ * /withdraw/verify-mfa:
  *   post:
  *     summary: Verify MFA code for a withdrawal request
  *     description: >
@@ -764,6 +892,90 @@ export async function approveProsperaTransferRequest(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/crypto/request:
+ *   post:
+ *     summary: Initiate a crypto withdrawal
+ *     description: >
+ *       Initiates a new crypto withdrawal request for a user.  
+ *       This will create a pending withdrawal, send an **Email OTP**,  
+ *       and require subsequent verification steps (**Email OTP** and **MFA**)  
+ *       before admin approval and execution.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - destination
+ *               - tokenId
+ *               - networkId
+ *               - amount
+ *             properties:
+ *               destination:
+ *                 type: string
+ *                 description: Destination ProsperA ID or wallet address
+ *                 example: "prospera_abc123"
+ *               tokenId:
+ *                 type: string
+ *                 description: Token identifier
+ *                 example: "usdt"
+ *               networkId:
+ *                 type: string
+ *                 description: Blockchain network identifier
+ *                 example: "ethereum"
+ *               amount:
+ *                 type: number
+ *                 format: decimal
+ *                 description: Amount to withdraw
+ *                 example: 150.75
+ *     responses:
+ *       200:
+ *         description: Withdrawal request created successfully, OTP sent to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "wr_1234567890abcdef"
+ *                     userId:
+ *                       type: string
+ *                       example: "user_12345"
+ *                     tokenNetworkId:
+ *                       type: string
+ *                       example: "tn_98765"
+ *                     destination:
+ *                       type: string
+ *                       example: "prospera_abc123"
+ *                     amount:
+ *                       type: number
+ *                       example: 150.75
+ *       400:
+ *         description: Invalid input (missing fields, invalid amount, insufficient balance, etc.)
+ *       401:
+ *         description: Unauthorized (user not authenticated)
+ *       404:
+ *         description: User vault not found
+ *       500:
+ *         description: Internal server error
+ */
 export async function initiateCryptoWithdrawal(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
@@ -871,6 +1083,78 @@ export async function initiateCryptoWithdrawal(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/crypto/request-complete:
+ *   post:
+ *     summary: Approve a crypto withdrawal request
+ *     description: >
+ *       This endpoint allows an **admin** to approve a pending withdrawal request.  
+ *       Once approved, a Fireblocks transaction is initiated and the withdrawal status is updated to `PROCESSING`.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalId
+ *             properties:
+ *               withdrawalId:
+ *                 type: string
+ *                 example: "clz9v6r8s0000yqxp23h3d9r0"
+ *     responses:
+ *       200:
+ *         description: Withdrawal approved and sent to Fireblocks
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal approved and sent to Fireblocks
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "clz9v6r8s0000yqxp23h3d9r0"
+ *                     status:
+ *                       type: string
+ *                       example: PROCESSING
+ *       400:
+ *         description: Bad Request - Missing or invalid withdrawalId, or invalid withdrawal state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized - Missing/invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Withdrawal not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function approveCryptoWithdrawalRequest(req, res) {
     try {
         const { userId } = req.user;

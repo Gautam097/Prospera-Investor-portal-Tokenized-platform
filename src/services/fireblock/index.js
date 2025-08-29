@@ -317,3 +317,17 @@ export async function moveAssetsToAdminVault(transactionId) {
         throw new Error(error.message || "Failed to move assets to admin vault");
     }
 }
+
+export async function getAdminVaultId() {
+    const config = await prisma.systemConfig.findUnique({
+        where: { key: "ADMIN_VAULT_ID" },
+    });
+
+    if (config && config.value) {
+        return config.value;
+    }
+
+    // If not found, ensure vault exists and save it
+    const adminVault = await ensureAdminVault();
+    return adminVault.id;
+}

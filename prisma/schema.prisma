@@ -205,62 +205,62 @@ enum WalletStatus {
 // --------------------------------------------------
 
 model SystemConfig {
-  id            String   @id @default(cuid())
-  key           String   @unique
-  value         String
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
-
 
 // --------------------------------------------------
 // USER CORE MODELS
 // --------------------------------------------------
 
 model User {
-  id                     String                 @id @default(cuid())
-  email                  String                 @unique
-  password               String
-  name                   String?
-  phoneNumber            String?
-  isActive               Boolean                @default(true)
-  role                   Role                   @default(USER)
-  refreshToken           String?
-  refreshTokenExp        DateTime?
-  lastLogin              DateTime?
-  mfaSecret              String?
+  id              String    @id @default(cuid())
+  email           String    @unique
+  password        String
+  name            String?
+  phoneNumber     String?
+  isActive        Boolean   @default(true)
+  role            Role      @default(USER)
+  refreshToken    String?
+  refreshTokenExp DateTime?
+  lastLogin       DateTime?
+  mfaSecret       String?
 
-  createdAt              DateTime               @default(now())
-  updatedAt              DateTime               @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  userType               UserType               @default(INDIVIDUAL)
-  investorType           InvestorType           @default(RETAIL_INVESTOR)
-  verficationStatus      UserVerificationStatus @default(UNVERIFIED)
-  preferredCurrencyId    String?
-  preferredCurrency      SupportedCurrency?     @relation("UserPreferredCurrency", fields: [preferredCurrencyId], references: [id])
+  userType            UserType               @default(INDIVIDUAL)
+  investorType        InvestorType           @default(RETAIL_INVESTOR)
+  verficationStatus   UserVerificationStatus @default(UNVERIFIED)
+  preferredCurrencyId String?
+  preferredCurrency   SupportedCurrency?     @relation("UserPreferredCurrency", fields: [preferredCurrencyId], references: [id])
 
   // Relations
-  profile                UserProfile?
-  securityQuestions      UserSecurityQuestion[]
-  sessions               UserSession[]
+  profile                 UserProfile?
+  securityQuestions       UserSecurityQuestion[]
+  sessions                UserSession[]
   onboardingQuestionnaire OnboardingQuestionnaire?
-  tokenHoldings          TokenHoldings?
-  vault                  UserVault?
+  tokenHoldings           TokenHoldings?
+  vault                   UserVault?
   // transactions           Transaction[]
-  cryptoTransactions     CryptoTransaction[]
-  depositAddresses       DepositAddress[]
-  cards                  UserCard[]             // User's saved cards
-  bankAccounts           UserBankAccount[]      // User's saved bank accounts
-  microDeposits          MicroDeposit[]
-  stakings               Staking[]
+  cryptoTransactions      CryptoTransaction[]
+  depositAddresses        DepositAddress[]
+  cards                   UserCard[] // User's saved cards
+  bankAccounts            UserBankAccount[] // User's saved bank accounts
+  microDeposits           MicroDeposit[]
+  stakings                Staking[]
+  NotificationSetting     NotificationSetting[]
 
-  @@map("users")
   @@index([email])
+  @@map("users")
 }
 
 model UserProfile {
-  id                String   @id @default(cuid())
-  userId            String   @unique
+  id                String    @id @default(cuid())
+  userId            String    @unique
   dob               DateTime?
   address           String?
   country           String?
@@ -269,73 +269,72 @@ model UserProfile {
   sumsubApplicantId String?
   kycStartedAt      DateTime?
 
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
 }
 
 model UserSecurityQuestion {
-  id        String   @id @default(cuid())
-  userId    String
-  question  String
-  answer    String
+  id       String @id @default(cuid())
+  userId   String
+  question String
+  answer   String
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@map("user_security_questions")
   @@index([userId])
+  @@map("user_security_questions")
 }
 
 model OnboardingQuestionnaire {
-  id                                 String   @id @default(cuid())
-  userId                             String   @unique
+  id     String @id @default(cuid())
+  userId String @unique
 
-  employmentStatus                   EmploymentStatus
-  annualIncome                       AnnualIncome
-  netWorth                           NetWorth
-  expectedInvestedVolume             ExpectedInvestedVolume
-  sourceOfFunds                      SourceOfFunds
+  employmentStatus       EmploymentStatus
+  annualIncome           AnnualIncome
+  netWorth               NetWorth
+  expectedInvestedVolume ExpectedInvestedVolume
+  sourceOfFunds          SourceOfFunds
 
-  proofOfFundBankStatementUrl        String?
-  proofOfFundInvestmentStatementUrl  String?
-  riskTolerance                      RiskTolerance
+  proofOfFundBankStatementUrl       String?
+  proofOfFundInvestmentStatementUrl String?
+  riskTolerance                     RiskTolerance
 
-  createdAt                          DateTime @default(now())
-  updatedAt                          DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user                               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("onboarding_questionnaires")
 }
 
 model PasswordChangeRequest {
-  id            String   @id @default(cuid())
-  userId        String   @unique
-  newPassword   String
-  createdAt     DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  newPassword String
+  createdAt   DateTime @default(now())
 
   @@index([userId])
-
   @@map("password_change_request")
 }
 
 model UserSession {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  device      String
-  os          String
-  browser     String
-  location    String?
-  ipAddress   String?
+  device    String
+  os        String
+  browser   String
+  location  String?
+  ipAddress String?
 
-  refreshToken     String
-  refreshTokenExp  DateTime
+  refreshToken    String
+  refreshTokenExp DateTime
 
-  isCurrent   Boolean  @default(false)
-  lastActive  DateTime @default(now())
-  createdAt   DateTime @default(now())
+  isCurrent  Boolean  @default(false)
+  lastActive DateTime @default(now())
+  createdAt  DateTime @default(now())
 
   @@index([userId])
   @@index([refreshToken])
@@ -346,24 +345,24 @@ model UserSession {
 // --------------------------------------------------
 
 model PendingUserRegistration {
-  email              String   @id
-  name               String
-  phoneNumber        String
-  password           String
-  dob                DateTime
-  address            String?
-  country            String?
-  state              String?
-  zipCode            Int?
+  email       String   @id
+  name        String
+  phoneNumber String
+  password    String
+  dob         DateTime?
+  address     String?
+  country     String?
+  state       String?
+  zipCode     Int?
 
-  securityQuestions  Json?
-  mfaSecret          String?
+  securityQuestions Json?
+  mfaSecret         String?
 
-  userType           UserType     @default(INDIVIDUAL)
-  investorType       InvestorType @default(RETAIL_INVESTOR)
+  userType     UserType     @default(INDIVIDUAL)
+  investorType InvestorType @default(RETAIL_INVESTOR)
 
-  currentStep        RegistrationStep @default(INITIATED)
-  createdAt          DateTime @default(now())
+  currentStep RegistrationStep @default(INITIATED)
+  createdAt   DateTime         @default(now())
 }
 
 model LoginSession {
@@ -379,14 +378,14 @@ model LoginSession {
 }
 
 model UserOtp {
-  id          String   @id @default(cuid())
+  id          String     @id @default(cuid())
   email       String
   phoneNumber String?
   code        String
   secret      String?
   purpose     OtpPurpose
   expiresAt   DateTime
-  createdAt   DateTime @default(now())
+  createdAt   DateTime   @default(now())
 
   @@unique([email, phoneNumber, purpose], name: "email_phone_purpose_unique")
   @@index([email, phoneNumber, purpose])
@@ -408,127 +407,126 @@ model SecurityQuestion {
 // USER BANK/CARD MODELS
 // --------------------------------------------------
 
-
 model UserCard {
-  id                String            @id @default(cuid())
-  userId            String
-  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   // Card Information (encrypted/hashed in production)
-  cardNumber        String            // Should be encrypted - store only last 4 digits in plain text
-  lastFourDigits    String            // Plain text for display (e.g., "1234")
-  cvv               String            // ⚠️ Encrypted – REMOVE in production
-  cardHolderName    String
-  expiryMonth       Int               // 1-12
-  expiryYear        Int               // Full year (e.g., 2025)
-  cardType          CardType          // VISA, MASTERCARD, AMEX, etc.
-  
+  cardNumber     String // Should be encrypted - store only last 4 digits in plain text
+  lastFourDigits String // Plain text for display (e.g., "1234")
+  cvv            String // ⚠️ Encrypted – REMOVE in production
+  cardHolderName String
+  expiryMonth    Int // 1-12
+  expiryYear     Int // Full year (e.g., 2025)
+  cardType       CardType // VISA, MASTERCARD, AMEX, etc.
+
   // Metadata
-  nickname          String?           // User-defined name for the card
-  isDefault         Boolean           @default(false)
-  isActive          Boolean           @default(true)
-  
+  nickname  String? // User-defined name for the card
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+
   // Security & Compliance
-  isVerified        Boolean           @default(false)
-  verifiedAt        DateTime?
-  
+  isVerified Boolean   @default(false)
+  verifiedAt DateTime?
+
   // Timestamps
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
   // Relations
   // transactions      Transaction[]     // Link to transactions made with this card create seprate transactions model to record each card transaction
-  
-  @@map("user_cards")
+
   @@index([userId])
   @@index([userId, isDefault])
   @@index([userId, isActive])
+  @@map("user_cards")
 }
 
 model UserBankAccount {
-  id                     String            @id @default(cuid())
-  userId                 String
-  user                   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   // Encrypted sensitive fields
-  encryptedAccountNumber String            // Encrypted account number
-  hashedRoutingNumber    String            // Hashed routing number (one-way)
-  encryptedIban          String?           // Encrypted IBAN if provided
-  encryptedSwiftCode     String?           // Encrypted SWIFT code if provided
-  keyVersion             Int               @default(1) // For key rotation
-  
+  encryptedAccountNumber String // Encrypted account number
+  hashedRoutingNumber    String // Hashed routing number (one-way)
+  encryptedIban          String? // Encrypted IBAN if provided
+  encryptedSwiftCode     String? // Encrypted SWIFT code if provided
+  keyVersion             Int     @default(1) // For key rotation
+
   // Non-sensitive fields (plain text)
-  accountType            BankAccountType
-  bankName               String
-  accountHolderName      String
-  branchName             String?
-  
+  accountType       BankAccountType
+  bankName          String
+  accountHolderName String
+  branchName        String?
+
   // Address Information
-  bankAddress            String?
-  bankCity               String?
-  bankState              String?
-  bankCountry            String            @default("US")
-  bankZipCode            String?
-  
+  bankAddress String?
+  bankCity    String?
+  bankState   String?
+  bankCountry String  @default("US")
+  bankZipCode String?
+
   // Metadata
-  nickname               String?           // User-defined name
-  isDefault              Boolean           @default(false)
-  isActive               Boolean           @default(true)
-  
+  nickname  String? // User-defined name
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+
   // Security & Compliance
-  isVerified             Boolean           @default(false)
-  verifiedAt             DateTime?
-  kycStatus              KYCStatus         @default(PENDING)
-  
+  isVerified Boolean   @default(false)
+  verifiedAt DateTime?
+  kycStatus  KYCStatus @default(PENDING)
+
   // Micro-deposit verification
-  microDepositStatus     MicroDepositStatus @default(PENDING)
-  microDepositAttempts   Int               @default(0)
-  microDepositExpiresAt  DateTime?
-  
+  microDepositStatus    MicroDepositStatus @default(PENDING)
+  microDepositAttempts  Int                @default(0)
+  microDepositExpiresAt DateTime?
+
   // For duplicate detection (hash of account + routing)
-  accountHash            String?           @unique // Hash for duplicate checking
-  
+  accountHash String? @unique // Hash for duplicate checking
+
   // Timestamps
-  createdAt              DateTime          @default(now())
-  updatedAt              DateTime          @updatedAt
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
   // Relations
   // transactions        Transaction[]     // Link to transactions from/to this account create seprate transactions model to record bank account transactions
   // auditLogs           BankAccountAuditLog[]
-  microDeposits          MicroDeposit[]
-  
-  @@map("user_bank_accounts")
+  microDeposits MicroDeposit[]
+
   @@index([userId])
   @@index([userId, isDefault])
   @@index([userId, isActive])
   @@index([hashedRoutingNumber])
   @@index([accountHash])
   @@index([keyVersion])
+  @@map("user_bank_accounts")
 }
 
 // Micro-deposit tracking
 model MicroDeposit {
-  id                String            @id @default(cuid())
-  userId            String
-  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accountId         String
-  account           UserBankAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  
-  amount1           Decimal           @db.Decimal(3, 2) // e.g., 0.32
-  amount2           Decimal           @db.Decimal(3, 2) // e.g., 0.68
-  
-  status            MicroDepositStatus @default(SENT)
-  attempts          Int               @default(0)
-  maxAttempts       Int               @default(3)
-  
-  sentAt            DateTime          @default(now())
-  expiresAt         DateTime          // Usually 3-5 business days
-  verifiedAt        DateTime?
-  
-  @@map("micro_deposits")
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId String
+  account   UserBankAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  amount1 Decimal @db.Decimal(3, 2) // e.g., 0.32
+  amount2 Decimal @db.Decimal(3, 2) // e.g., 0.68
+
+  status      MicroDepositStatus @default(SENT)
+  attempts    Int                @default(0)
+  maxAttempts Int                @default(3)
+
+  sentAt     DateTime  @default(now())
+  expiresAt  DateTime // Usually 3-5 business days
+  verifiedAt DateTime?
+
   @@index([accountId])
   @@index([status])
   @@index([expiresAt])
+  @@map("micro_deposits")
 }
 
 // --------------------------------------------------
@@ -536,88 +534,88 @@ model MicroDeposit {
 // --------------------------------------------------
 
 model SupportedToken {
-  id                    String           @id @default(cuid())
-  code                  String           @unique @map("code")             // e.g., BTC, ETH, USDC
-  name                  String                                            // Bitcoin, Ethereum, etc.
-  symbol                String
-  logoUrl               String?
-  isActive              Boolean          @default(true)
+  id       String  @id @default(cuid())
+  code     String  @unique @map("code") // e.g., BTC, ETH, USDC
+  name     String // Bitcoin, Ethereum, etc.
+  symbol   String
+  logoUrl  String?
+  isActive Boolean @default(true)
 
   // Relations
-  supportedNetworks     SupportedNetwork[] @relation("TokenNetworks")
-  cryptoHoldings        CryptoHolding[]
-  tokenPrices           TokenPrice[]
+  supportedNetworks SupportedNetwork[] @relation("TokenNetworks")
+  cryptoHoldings    CryptoHolding[]
+  tokenPrices       TokenPrice[]
   // transactions          Transaction[]
-  depositAddresses      DepositAddress[]
-  tokenNetworks         TokenNetwork[]
+  depositAddresses  DepositAddress[]
+  tokenNetworks     TokenNetwork[]
 
   @@map("supported_tokens")
 }
 
 model SupportedNetwork {
-  id                        String            @id @default(cuid())
-  name                      String            // e.g., Ethereum, Polygon
-  code                      String            @unique                        // e.g., ETH, POLYGON
-  fireblocksAssetSuffix     String  // e.g., "ETH", "POLYGON" to build fireblocks assetId: "USDC-ETH"
-  logoUrl                   String?
-  isActive                  Boolean           @default(true)
+  id                    String  @id @default(cuid())
+  name                  String // e.g., Ethereum, Polygon
+  code                  String  @unique // e.g., ETH, POLYGON
+  fireblocksAssetSuffix String // e.g., "ETH", "POLYGON" to build fireblocks assetId: "USDC-ETH"
+  logoUrl               String?
+  isActive              Boolean @default(true)
 
   // Relations
-  supportedTokens           SupportedToken[] @relation("TokenNetworks")
-  depositAddresses          DepositAddress[]
+  supportedTokens  SupportedToken[] @relation("TokenNetworks")
+  depositAddresses DepositAddress[]
   // transactions              Transaction[]     @relation("NetworkTransactions")
-  tokenNetworks             TokenNetwork[]
+  tokenNetworks    TokenNetwork[]
 
   @@map("supported_networks")
 }
 
 model TokenNetwork {
-  id              String           @id @default(cuid())
-  tokenId         String
-  networkId       String
-  fireblocksAssetId String         // e.g. "USDC_ETH", "BTC"
-  isActive        Boolean          @default(true)
+  id                String  @id @default(cuid())
+  tokenId           String
+  networkId         String
+  fireblocksAssetId String // e.g. "USDC_ETH", "BTC"
+  isActive          Boolean @default(true)
 
-  token           SupportedToken   @relation(fields: [tokenId], references: [id])
-  network         SupportedNetwork @relation(fields: [networkId], references: [id])
-  wallets         Wallet[]
-  cryptoTransactions   CryptoTransaction[]
+  token              SupportedToken      @relation(fields: [tokenId], references: [id])
+  network            SupportedNetwork    @relation(fields: [networkId], references: [id])
+  wallets            Wallet[]
+  cryptoTransactions CryptoTransaction[]
 
   @@unique([tokenId, networkId])
   @@map("token_networks")
 }
 
 model SupportedCurrency {
-  id             String           @id @default(cuid())
-  code           String           @unique @map("code")
-  name           String
-  symbol         String
-  isActive       Boolean          @default(true)
+  id       String  @id @default(cuid())
+  code     String  @unique @map("code")
+  name     String
+  symbol   String
+  isActive Boolean @default(true)
 
   // Required reverse relations
-  tokenPrices              TokenPrice[]     @relation("TokenPriceCurrency")         // For TokenPrice.quoteCurrency
-  pricedAsCurrency         CurrencyPrice[]  @relation("PricedCurrency")             // For CurrencyPrice.currency
-  usedAsReferenceCurrency  CurrencyPrice[]  @relation("ReferenceCurrency")          // For CurrencyPrice.referenceCurrency
+  tokenPrices             TokenPrice[]    @relation("TokenPriceCurrency") // For TokenPrice.quoteCurrency
+  pricedAsCurrency        CurrencyPrice[] @relation("PricedCurrency") // For CurrencyPrice.currency
+  usedAsReferenceCurrency CurrencyPrice[] @relation("ReferenceCurrency") // For CurrencyPrice.referenceCurrency
   // transactions             Transaction[]     @relation("CurrencyTransactions")
 
   // Other relations
-  fiatHoldings       FiatHolding[]
-  preferredByUsers   User[]           @relation("UserPreferredCurrency")
+  fiatHoldings     FiatHolding[]
+  preferredByUsers User[]        @relation("UserPreferredCurrency")
 
   @@map("supported_currencies")
 }
 
 model TokenPrice {
-  id              String            @id @default(cuid())
+  id String @id @default(cuid())
 
-  token           SupportedToken    @relation(fields: [tokenId], references: [id])
-  tokenId         String
+  token   SupportedToken @relation(fields: [tokenId], references: [id])
+  tokenId String
 
   quoteCurrency   SupportedCurrency @relation("TokenPriceCurrency", fields: [quoteCurrencyId], references: [id])
   quoteCurrencyId String
 
-  price           Decimal           @db.Decimal(18, 8)
-  timestamp       DateTime          @default(now())
+  price     Decimal  @db.Decimal(18, 8)
+  timestamp DateTime @default(now())
 
   @@unique([tokenId, quoteCurrencyId])
   @@index([tokenId, quoteCurrencyId, timestamp])
@@ -625,143 +623,143 @@ model TokenPrice {
 }
 
 model CurrencyPrice {
-  id                    String            @id @default(cuid())
+  id String @id @default(cuid())
 
-  currency              SupportedCurrency @relation("PricedCurrency", fields: [currencyId], references: [id])
-  currencyId            String
+  currency   SupportedCurrency @relation("PricedCurrency", fields: [currencyId], references: [id])
+  currencyId String
 
-  referenceCurrency     SupportedCurrency @relation("ReferenceCurrency", fields: [referenceCurrencyId], references: [id])
-  referenceCurrencyId   String
+  referenceCurrency   SupportedCurrency @relation("ReferenceCurrency", fields: [referenceCurrencyId], references: [id])
+  referenceCurrencyId String
 
-  price                 Decimal           @db.Decimal(18, 8)
-  timestamp             DateTime          @default(now())
+  price     Decimal  @db.Decimal(18, 8)
+  timestamp DateTime @default(now())
 
   @@unique([currencyId, referenceCurrencyId])
   @@map("currency_prices")
 }
 
 model TokenHoldings {
-  id             String   @id @default(cuid())
-  userId         String   @unique @map("user_id")
-  liquidTokens   Decimal  @default(0) @db.Decimal(18, 8) @map("liquid_tokens")  // Available for staking
-  stakedTokens   Decimal  @default(0) @db.Decimal(18, 8) @map("staked_tokens")  // Currently staked
-  lastUpdated    DateTime @default(now()) @updatedAt @map("last_updated")
+  id           String   @id @default(cuid())
+  userId       String   @unique @map("user_id")
+  liquidTokens Decimal  @default(0) @map("liquid_tokens") @db.Decimal(18, 8) // Available for staking
+  stakedTokens Decimal  @default(0) @map("staked_tokens") @db.Decimal(18, 8) // Currently staked
+  lastUpdated  DateTime @default(now()) @updatedAt @map("last_updated")
 
   // Relations
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("token_holdings")
 }
 
 model UserVault {
-  id             String      @id @default(cuid())
-  userId         String      @unique
-  fireblocksId   String      @unique  // Fireblocks Vault ID
-  name           String
-  autoFuel       Boolean     @default(true)
-  hiddenOnUI     Boolean     @default(false)
-  status         VaultStatus @default(ACTIVE)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  id           String      @id @default(cuid())
+  userId       String      @unique
+  fireblocksId String      @unique // Fireblocks Vault ID
+  name         String
+  autoFuel     Boolean     @default(true)
+  hiddenOnUI   Boolean     @default(false)
+  status       VaultStatus @default(ACTIVE)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   // Relations
-  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  wallets        Wallet[]
-  cryptoTransactions   CryptoTransaction[]
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallets            Wallet[]
+  cryptoTransactions CryptoTransaction[]
 }
 
 model Wallet {
-  id              String         @id @default(cuid())
-  userVaultId     String
-  tokenNetworkId  String         @map("token_network_id")
-  address         String         // Deposit address
-  amount          Decimal        @default(0) @db.Decimal(18, 8)
-  status          WalletStatus   @default(ACTIVE)
+  id             String       @id @default(cuid())
+  userVaultId    String
+  tokenNetworkId String       @map("token_network_id")
+  address        String // Deposit address
+  amount         Decimal      @default(0) @db.Decimal(18, 8)
+  status         WalletStatus @default(ACTIVE)
 
   // Relations
-  userVault       UserVault      @relation(fields: [userVaultId], references: [id], onDelete: Cascade)
-  tokenNetwork    TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
+  userVault    UserVault    @relation(fields: [userVaultId], references: [id], onDelete: Cascade)
+  tokenNetwork TokenNetwork @relation(fields: [tokenNetworkId], references: [id])
   // transactions    Transaction[]
 
-  @@map("wallet")
   @@unique([userVaultId, tokenNetworkId])
+  @@map("wallet")
 }
 
 model CryptoHolding {
-  id          String         @id @default(cuid())
-  walletId    String         @map("wallet_id")
-  tokenId     String         @map("token_id")
-  amount      Decimal        @default(0) @db.Decimal(18, 8)
-  updatedAt   DateTime       @default(now()) @updatedAt
+  id        String   @id @default(cuid())
+  walletId  String   @map("wallet_id")
+  tokenId   String   @map("token_id")
+  amount    Decimal  @default(0) @db.Decimal(18, 8)
+  updatedAt DateTime @default(now()) @updatedAt
 
   // Relations
-  token       SupportedToken @relation(fields: [tokenId], references: [id])
+  token SupportedToken @relation(fields: [tokenId], references: [id])
 
   @@unique([walletId, tokenId])
   @@map("crypto_holdings")
 }
 
 model FiatHolding {
-  id          String            @id @default(cuid())
-  walletId    String            @map("wallet_id")
-  currencyId  String            @map("currency_id")
-  amount      Decimal           @default(0) @db.Decimal(18, 2)
-  updatedAt   DateTime          @default(now()) @updatedAt
+  id         String   @id @default(cuid())
+  walletId   String   @map("wallet_id")
+  currencyId String   @map("currency_id")
+  amount     Decimal  @default(0) @db.Decimal(18, 2)
+  updatedAt  DateTime @default(now()) @updatedAt
 
   // Relations
-  currency    SupportedCurrency @relation(fields: [currencyId], references: [id])
+  currency SupportedCurrency @relation(fields: [currencyId], references: [id])
 
   @@unique([walletId, currencyId])
   @@map("fiat_holdings")
 }
 
 model DepositAddress {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id])
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
 
-  tokenId     String   @map("token_id")
-  token       SupportedToken @relation(fields: [tokenId], references: [id])
+  tokenId String         @map("token_id")
+  token   SupportedToken @relation(fields: [tokenId], references: [id])
 
-  networkId   String   @map("network_id")
-  network     SupportedNetwork @relation(fields: [networkId], references: [id])
+  networkId String           @map("network_id")
+  network   SupportedNetwork @relation(fields: [networkId], references: [id])
 
-  assetId     String
-  address     String   @unique
-  tag         String?
-  createdAt   DateTime @default(now())
+  assetId   String
+  address   String   @unique
+  tag       String?
+  createdAt DateTime @default(now())
 
   @@unique([userId, tokenId, networkId])
 }
 
 model CryptoTransaction {
-  id                  String              @id @default(cuid())
-  userId              String
-  user                User         @relation(fields: [userId], references: [id])
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
 
-  vaultId             String 
-  vault               UserVault    @relation(fields: [vaultId], references: [id])
+  vaultId String
+  vault   UserVault @relation(fields: [vaultId], references: [id])
 
-  tokenNetworkId      String         @map("token_network_id")
-  tokenNetwork        TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
+  tokenNetworkId String       @map("token_network_id")
+  tokenNetwork   TokenNetwork @relation(fields: [tokenNetworkId], references: [id])
 
-  type                CryptoTransactionType
-  status              CryptoTransactionStatus
+  type   CryptoTransactionType
+  status CryptoTransactionStatus
 
-  amount              Decimal      @db.Decimal(36, 18)
-  fee                 Decimal?     @db.Decimal(36, 18)
+  amount Decimal  @db.Decimal(36, 18)
+  fee    Decimal? @db.Decimal(36, 18)
 
-  fireblocksTransactionId        String?      // Fireblocks transaction id
-  txHash              String?      // blockchain transaction hash
-  sourceAddress       String?
-  destinationAddress  String?
-  metadata            Json?
+  fireblocksTransactionId String? // Fireblocks transaction id
+  txHash                  String? // blockchain transaction hash
+  sourceAddress           String?
+  destinationAddress      String?
+  metadata                Json?
 
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@map("crypto_transactions")
   @@index([userId])
+  @@map("crypto_transactions")
 }
 
 // --------------------------------------------------
@@ -787,28 +785,28 @@ enum Status {
 }
 
 model Staking {
-  id                  String             @id @default(cuid())
-  userId              String
-  stakeId             String             @unique
-  assetName           String
-  lockUpPeriod        LockUpPeriod
-  amountToStake       Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
-  rewardClaiming      RewardClaimingType
-  currentValue        Decimal            @db.Decimal(10, 3) // The latest value of the stake
-  currentProgress     Decimal            @default(0) @db.Decimal(5, 2)  // <-- Progress % (0-100)
-  stakeStartDate      DateTime           @default(now())
-  stakeEndDate        DateTime
-  redemptionDate      DateTime?
-  interestPeriod      String?
-  accruedInterest     Decimal            @db.Decimal(10, 3) @default(0)
-  estAPY              Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
-  estimatedInterests  Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
-  status              Status             @default(ACTIVE)
+  id                 String             @id @default(cuid())
+  userId             String
+  stakeId            String             @unique
+  assetName          String
+  lockUpPeriod       LockUpPeriod
+  amountToStake      Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
+  rewardClaiming     RewardClaimingType
+  currentValue       Decimal            @db.Decimal(10, 3) // The latest value of the stake
+  currentProgress    Decimal            @default(0) @db.Decimal(5, 2) // <-- Progress % (0-100)
+  stakeStartDate     DateTime           @default(now())
+  stakeEndDate       DateTime
+  redemptionDate     DateTime?
+  interestPeriod     String?
+  accruedInterest    Decimal            @default(0) @db.Decimal(10, 3)
+  estAPY             Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
+  estimatedInterests Decimal            @db.Decimal(10, 3) // 10 total digits, 3 after decimal
+  status             Status             @default(ACTIVE)
 
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("staking")
@@ -819,34 +817,49 @@ enum CountryStatus {
   INACTIVE
 }
 
-
 model Country {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  code      String?  // e.g., IN, US
-  status    CountryStatus   @default(ACTIVE)
+  id        String        @id @default(uuid())
+  name      String        @unique
+  code      String? // e.g., IN, US
+  status    CountryStatus @default(ACTIVE)
   states    State[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
 }
 
 model State {
-  id        String   @id @default(uuid())
+  id        String        @id @default(uuid())
   name      String
-  status    CountryStatus  @default(ACTIVE)
+  status    CountryStatus @default(ACTIVE)
   countryId String
-  country   Country  @relation(fields: [countryId], references: [id])
+  country   Country       @relation(fields: [countryId], references: [id])
   cities    City[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
 }
 
 model City {
-  id        String   @id @default(uuid())
+  id        String        @id @default(uuid())
   name      String
-  status    CountryStatus  @default(ACTIVE)
+  status    CountryStatus @default(ACTIVE)
   stateId   String
-  state     State    @relation(fields: [stateId], references: [id])
+  state     State         @relation(fields: [stateId], references: [id])
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model NotificationSetting {
+  userId    String   @id
+  email     String   @default("on") 
+  phone     String   @default("on") 
+  push      String   @default("on") 
+  portfolioSummary     String @default("on")
+  marketPrice          String @default("on")
+  receiveInvestment    String @default("on")
+  receiveSecurity      String @default("on")
+  receiveTransaction   String @default("on")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
 }

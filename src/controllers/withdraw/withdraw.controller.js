@@ -5,7 +5,9 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { Prisma } from '@prisma/client';
 import { createTransaction } from '../../models/transaction.model.js';
-import { getPusdTokenNetworkId } from '../../models/wallet.models.js';
+import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
+import { Decimal } from '@prisma/client/runtime/library';
+import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 
 /**
  * @swagger
@@ -167,7 +169,7 @@ export async function initiateProsperaTransfer(req, res) {
             }
 
             // create withdrawal request for recipient
-            const withdrawalRequest= await tx.cryptoWithdrawalRequest.create({
+            const withdrawalRequest = await tx.cryptoWithdrawalRequest.create({
                 data: {
                     userId,
                     amount: amountDecimal,
@@ -315,7 +317,7 @@ export async function initiateProsperaTransfer(req, res) {
  *       500:
  *         description: Internal server error
  */
-export async function verifyProsperaTransferEmailOtp(req, res) {
+export async function verifyWithdrawalEmailOtp(req, res) {
     try {
         const { userId } = req.user;
         const { withdrawalRequestId, otp } = req.body;
@@ -384,7 +386,7 @@ export async function verifyProsperaTransferEmailOtp(req, res) {
     }
 }
 
-export async function resendProsperaTransferEmailOtp(req, res) {
+export async function resendWithdrawalEmailOtp(req, res) {
     try {
 
     } catch (error) {
@@ -453,7 +455,7 @@ export async function resendProsperaTransferEmailOtp(req, res) {
  *       500:
  *         description: Internal server error
  */
-export async function verifyProsperaTransferMfa(req, res) {
+export async function verifyWithdrawalMfa(req, res) {
     try {
         const { userId } = req.user;
         const { withdrawalRequestId, mfaCode } = req.body;
@@ -614,6 +616,14 @@ export async function approveProsperaTransferRequest(req, res) {
             return sendError(res, "Not Verified", "MFA not verified", 400);
         }
 
+        const user = await prisma.user.findUnique({
+            where: { id: withdrawalRequest.userId },
+            select: { prosperaId: true },
+        });
+
+        if (!user || !user.prosperaId) {
+            return sendError(res, "Sender account not found", "Bad Request", 400);
+        }
         // fetch sender vault
         const senderVault = await prisma.userVault.findFirst({
             where: { userId: withdrawalRequest.userId },
@@ -720,6 +730,8 @@ export async function approveProsperaTransferRequest(req, res) {
                 type: "TRANSFER",
                 status: "COMPLETED",
                 amount: transferAmount,
+                sourceAddress: user.prosperaId,
+                destinationAddress: withdrawalRequest.destination,
                 metadata: {
                     withdrawalRequestId: wr.id,
                     role: "SENDER",
@@ -748,6 +760,198 @@ export async function approveProsperaTransferRequest(req, res) {
         return sendSuccess(res, { withdrawalRequestId }, "Transfer executed and completed");
     } catch (error) {
         console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function initiateCryptoWithdrawal(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { destination, tokenId, networkId, amount } = req.body;
+
+        // fetch sender user for email/phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        // 1. Validate input
+        if (!destination || !tokenId || !networkId || !amount) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (isNaN(amount) || parseFloat(amount) <= 0) {
+            return sendError(res, "Invalid withdrawal amount", "Bad Request", 400);
+        }
+
+        const tokenNetwork = await getTokenNetwork(tokenId, networkId);
+        if (!tokenNetwork) {
+            return sendError(res, "Invalid token or network", "Bad Request", 400);
+        }
+
+        const tokenNetworkId = tokenNetwork.id;
+
+        // const isValid = await fireblocks.validateAddress(tokenNetwork.fireblocksAssetId, destination);
+        // if (!isValid.valid) {
+        //     return sendError(res, "Invalid or unsupported destination address", "Bad Request", 400);
+        // }
+
+        // 2. Check if user has enough balance
+        const userVault = await prisma.userVault.findUnique({
+            where: { userId },
+            select: { id: true },
+        });
+
+        if (!userVault) {
+            return sendError(res, "User vault not found", "Not Found", 404);
+        }
+
+        // 3. Get wallet inside that vault
+        const wallet = await prisma.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: userVault.id,
+                    tokenNetworkId,
+                },
+            },
+        });
+
+        if (!wallet || wallet.amount.lt(amount)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // 3. Create withdrawal request
+        const withdrawal = await prisma.cryptoWithdrawalRequest.create({
+            data: {
+                userId,
+                tokenNetworkId,
+                destination,
+                amount: new Decimal(amount),
+            },
+        });
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'CRYPTO_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'CRYPTO_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, withdrawal, "Withdrawal request initiated");
+    } catch (error) {
+        logger.error("Error in initiateCryptoWithdrawal:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+export async function approveCryptoWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalId } = req.body;
+        if (!withdrawalId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal
+        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                400
+            );
+        }
+
+        if (!withdrawal.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawal.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const tokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.tokenNetworkId },
+        });
+        if (!tokenNetwork) {
+            return sendError(res, "Token network not found", "Bad Request", 400);
+        }
+        console.log(tokenNetwork);
+
+        const adminVaultId = await getAdminVaultId();
+
+        // 2. Initiate Fireblocks transfer
+        const txPayload = {
+            assetId: tokenNetwork.fireblocksAssetId,
+            source: {
+                type: "VAULT_ACCOUNT",
+                id: adminVaultId, // user's Fireblocks vault
+            },
+            destination: {
+                type: "ONE_TIME_ADDRESS",
+                oneTimeAddress: {
+                    address: withdrawal.destination,
+                },
+            },
+            amount: withdrawal.amount.toString(),
+            extraParameters: {
+                customerRefId: withdrawal.id,
+            },
+        };
+
+
+        const fireblocksTx = await fireblocks.createTransaction(txPayload);
+
+        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
+        const updated = await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawalId },
+            data: {
+                status: "PROCESSING",
+            },
+        });
+
+        return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
+    } catch (error) {
+        console.error(error.response || error);
         return sendError(res, "Server Error", "Something went wrong", 500);
     }
 }

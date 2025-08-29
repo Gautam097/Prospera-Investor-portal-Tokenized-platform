@@ -32,8 +32,8 @@ Useful links:
                 description: 'Local development server',
             },
             {
-                url: 'https://api.prospera.global/api/v1',
-                description: 'Production server',
+                url: 'https://devinvestor.prospera.global/api/v1',
+                description: 'Staging server',
             },
         ],
         tags: [

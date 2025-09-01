@@ -211,6 +211,12 @@ enum WithdrawalStatus {
   FAILED
 }
 
+enum WithdrawalRequestType {
+  TRANSFER
+  WITHDRAW
+  CONVERT
+}
+
 // --------------------------------------------------
 // SYSTEM MODELS
 // --------------------------------------------------
@@ -778,20 +784,21 @@ model CryptoTransaction {
 }
 
 model CryptoWithdrawalRequest {
-  id                  String              @id @default(cuid())
+  id                  String                    @id @default(cuid())
   userId              String
-  user                User                @relation(fields: [userId], references: [id])
+  user                User                      @relation(fields: [userId], references: [id])
 
-  amount              Decimal             @db.Decimal(36,18)
-  tokenNetworkId      String?              @map("token_network_id")
-  destination         String              // destination prosperaId
+  amount              Decimal                   @db.Decimal(36,18)
+  tokenNetworkId      String?                   @map("token_network_id")
+  destination         String                    // destination prosperaId
+  status              WithdrawalStatus          @default(PENDING_VERIFICATION)
+  requestType         WithdrawalRequestType     @default(WITHDRAW)
 
-  emailVerified       Boolean             @default(false)
-  mfaVerified         Boolean             @default(false)
+  emailVerified       Boolean                   @default(false)
+  mfaVerified         Boolean                   @default(false)
 
-  status              WithdrawalStatus    @default(PENDING_VERIFICATION)
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
 }
 
 // --------------------------------------------------

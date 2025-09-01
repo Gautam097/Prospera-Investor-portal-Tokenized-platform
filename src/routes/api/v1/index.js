@@ -9,6 +9,7 @@ import stakeRoutes from './stake.routes.js';
 import adminRoutes from './admin.routes.js';
 import publicPortalRoutes from './public-portal.routes.js';
 import withdrawRoutes from './withdraw.routes.js';
+import assetsRoutes from './assets.routes.js';
 
 const router = express.Router();
 
@@ -23,5 +24,6 @@ router.use('/stake', stakeRoutes);
 router.use('/admin', adminRoutes);
 router.use('/public-portal', publicPortalRoutes);
 router.use('/withdraw', withdrawRoutes);
+router.use('/assets', assetsRoutes);
 
 export default router;

@@ -16,6 +16,7 @@ router.route('/crypto/request').post(userAuth, WithdrawController.initiateCrypto
 router.route('/crypto/request-complete').post(userAuth, WithdrawController.approveCryptoWithdrawalRequest);
 
 // GET ROUTES
+router.route('/requests').get(userAuth, WithdrawController.getAllWithdrawRequests);
 
 // POST ROUTES
 

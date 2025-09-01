@@ -84,6 +84,30 @@ jobs:
           echo "${{ secrets.KUBECONFIG_CONTENT }}" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
 
+      - name: Ensure namespace exists and is Helm-owned
+        run: |
+          kubectl create namespace default --dry-run=client -o yaml | kubectl apply -f -
+          kubectl annotate namespace default meta.helm.sh/release-namespace=default --overwrite
+          kubectl annotate namespace default meta.helm.sh/release-name=investor-portal-backend-blue --overwrite
+          kubectl label namespace default app.kubernetes.io/managed-by=Helm --overwrite
+
+      - name: Fix ownership of orphaned resources
+        run: |
+          for kind in service deployment statefulset daemonset configmap secret horizontalpodautoscaler; do
+            for res in $(kubectl get $kind -n default -o name | grep investor-portal-backend || true); do
+              echo "Patching $res for Helm ownership..."
+              kubectl annotate $res \
+                -n default \
+                meta.helm.sh/release-name=investor-portal-backend-blue \
+                meta.helm.sh/release-namespace=default \
+                --overwrite || true
+              kubectl label $res \
+                -n default \
+                app.kubernetes.io/managed-by=Helm \
+                --overwrite || true
+            done
+          done
+
       - name: Delete stuck ingress (if needed)
         run: |
           kubectl delete ingress investor-portal-backend-ingress-blue -n default --ignore-not-found --wait=false || true
@@ -98,7 +122,7 @@ jobs:
             --set image.tag=$IMAGE_TAG \
             --set ingress.nameOverride=investor-portal-backend-ingress-blue \
             -f ./devops/modules/portals/investor-backend-values/values.yaml \
-            --atomic --timeout 5m
+            --atomic --timeout 5m --force
 
       - name: Smoke Test backend
         id: backendsmoke

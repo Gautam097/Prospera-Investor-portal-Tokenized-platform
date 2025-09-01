@@ -14,7 +14,6 @@ async function seedAsset(asset) {
     const fbAssetId = asset.legacyId;
 
     if (isDeprecated) {
-        // ❌ Remove if exists in DB
         const existingToken = await prisma.supportedToken.findUnique({
             where: { code: tokenCode },
         });

@@ -175,6 +175,7 @@ export async function initiateProsperaTransfer(req, res) {
                     amount: amountDecimal,
                     tokenNetworkId,
                     destination: prosperaId,
+                    requestType: 'TRANSFER',
                 },
             });
 
@@ -1043,6 +1044,7 @@ export async function initiateCryptoWithdrawal(req, res) {
                 tokenNetworkId,
                 destination,
                 amount: new Decimal(amount),
+                requestType: 'WITHDRAW',
             },
         });
 
@@ -1232,6 +1234,339 @@ export async function approveCryptoWithdrawalRequest(req, res) {
                 status: "PROCESSING",
             },
         });
+
+        return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
+    } catch (error) {
+        console.error(error.response || error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/requests:
+ *   get:
+ *     summary: Get all withdrawal requests
+ *     description: Fetch a paginated list of withdrawal requests filtered by request type and status.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: requestType
+ *         required: true
+ *         schema:
+ *           type: string
+ *           example: TRANSFER
+ *         description: Type of withdrawal request (e.g., TRANSFER, WITHDRAWAL).
+ *       - in: query
+ *         name: status
+ *         required: false
+ *         schema:
+ *           type: string
+ *           example: AWAITING_ADMIN_APPROVAL
+ *         description: Status of withdrawal requests to filter.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *         description: Page number for pagination.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *         description: Number of records per page.
+ *     responses:
+ *       200:
+ *         description: Withdrawal requests fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal requests fetched successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     data:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: cmf0zam3n001k5t08vxe0t7wl
+ *                           userId:
+ *                             type: string
+ *                             example: cmf0xnqj0000a5t08th2mv9w4
+ *                           amount:
+ *                             type: string
+ *                             example: "5"
+ *                           tokenNetworkId:
+ *                             type: string
+ *                             example: cmett49kg0003bmyc1l283q8d
+ *                           destination:
+ *                             type: string
+ *                             example: PROSPERA-94129EFD-9245-4F8A-A366-F3B54EB01FC9
+ *                           status:
+ *                             type: string
+ *                             example: AWAITING_ADMIN_APPROVAL
+ *                           requestType:
+ *                             type: string
+ *                             example: TRANSFER
+ *                           emailVerified:
+ *                             type: boolean
+ *                             example: true
+ *                           mfaVerified:
+ *                             type: boolean
+ *                             example: true
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T10:30:26.915Z
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T10:31:24.817Z
+ *                           user:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: cmf0xnqj0000a5t08th2mv9w4
+ *                               email:
+ *                                 type: string
+ *                                 example: mdamir@prospera.global
+ *                               prosperaId:
+ *                                 type: string
+ *                                 example: PROSPERA-123B7F61-4337-475B-AA31-BD16C3CBC155
+ *                               name:
+ *                                 type: string
+ *                                 example: md amir
+ *                               phoneNumber:
+ *                                 type: string
+ *                                 example: +918757358034
+ *                     pagination:
+ *                       type: object
+ *                       properties:
+ *                         total:
+ *                           type: integer
+ *                           example: 3
+ *                         page:
+ *                           type: integer
+ *                           example: 1
+ *                         limit:
+ *                           type: integer
+ *                           example: 10
+ *                         totalPages:
+ *                           type: integer
+ *                           example: 1
+ *       400:
+ *         description: Validation Error - Missing requestType
+ *       401:
+ *         description: Unauthorized - Missing or invalid token
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function getAllWithdrawRequests(req, res) {
+    try {
+        const { requestType, status, page = 1, limit = 10 } = req.query;
+
+        if (!requestType) {
+            return sendError(res, "Validation Error", "requestType is required", 400);
+        }
+
+        const pageNumber = parseInt(page, 10) || 1;
+        const pageSize = parseInt(limit, 10) || 10;
+        const skip = (pageNumber - 1) * pageSize;
+
+        const [requests, totalCount] = await Promise.all([
+            prisma.cryptoWithdrawalRequest.findMany({
+                where: {
+                    requestType,
+                    status: status || "AWAITING_ADMIN_APPROVAL",
+                },
+                include: {
+                    user: {
+                        select: {
+                            id: true,
+                            email: true,
+                            prosperaId: true,
+                            name: true,
+                            phoneNumber: true,
+                        },
+                    },
+                },
+                orderBy: { createdAt: "desc" },
+                skip,
+                take: pageSize,
+            }),
+            prisma.cryptoWithdrawalRequest.count({
+                where: {
+                    requestType,
+                    status: status || "AWAITING_ADMIN_APPROVAL",
+                },
+            }),
+        ]);
+
+        return sendSuccess(res, {
+            data: requests,
+            pagination: {
+                total: totalCount,
+                page: pageNumber,
+                limit: pageSize,
+                totalPages: Math.ceil(totalCount / pageSize),
+            },
+        }, "Withdrawal requests fetched successfully");
+    } catch (error) {
+        logger.error("Error in getAllWithdrawRequests:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+export async function initiateCryptoConvertRequest(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { fromTokenId, fromNetworkId, toTokenId, toNetworkId, amount } = req.body;
+
+        if (!fromTokenId || !fromNetworkId || !toTokenId || !toNetworkId || !amount) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (isNaN(amount) || parseFloat(amount) <= 0) {
+            return sendError(res, "Invalid conversion amount", "Bad Request", 400);
+        }
+
+        const fromTokenNetwork = await getTokenNetwork(fromTokenId, fromNetworkId);
+        if (!fromTokenNetwork) {
+            return sendError(res, "Invalid from token or network", "Bad Request", 400);
+        }
+
+        const toTokenNetwork = await getTokenNetwork(toTokenId, toNetworkId);
+        if (!toTokenNetwork) {
+            return sendError(res, "Invalid to token or network", "Bad Request", 400);
+        }
+
+        if (fromTokenNetwork.id === toTokenNetwork.id) {
+            return sendError(res, "From and To token networks must be different", "Bad Request", 400);
+        }
+
+        // 2. Check if user has enough balance
+        const userVault = await prisma.userVault.findUnique({
+            where: { userId },
+            select: { id: true },
+        });
+
+        if (!userVault) {
+            return sendError(res, "User vault not found", "Not Found", 404);
+        }
+
+        // 3. Get wallet inside that vault
+        const wallet = await prisma.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: userVault.id,
+                    tokenNetworkId: fromTokenNetwork.id,
+                },
+            },
+        });
+
+        if (!wallet || wallet.amount.lt(amount)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // 3. Create conversion request
+        const conversion = await prisma.cryptoWithdrawalRequest.create({
+            data: {
+                userId,
+                tokenNetworkId: fromTokenNetwork.id,
+                destination: toTokenNetwork.id,
+                amount: new Decimal(amount),
+                requestType: 'CONVERT',
+            },
+        });
+
+        return sendSuccess(res, conversion, "Conversion request initiated", 201);
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function approveCryptoConvertRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalId } = req.body;
+        if (!withdrawalId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal
+        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                400
+            );
+        }
+
+        if (!withdrawal.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawal.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const toTokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.tokenNetworkId },
+        });
+        if (!toTokenNetwork) {
+            return sendError(res, "Token network not found", "Bad Request", 400);
+        }
+
+        const fromTokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.destination },
+        });
+        if (!fromTokenNetwork) {
+            return sendError(res, "Token network not found", "Bad Request", 400);
+        }
+
+        const adminVaultId = await getAdminVaultId();
+
+        // 2. Initiate Fireblocks transfer
+
+
+        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
+        // const updated = await prisma.cryptoWithdrawalRequest.update({
+        //     where: { id: withdrawalId },
+        //     data: {
+        //         status: "PROCESSING",
+        //     },
+        // });
 
         return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
     } catch (error) {

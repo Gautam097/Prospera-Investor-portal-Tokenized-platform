@@ -84,38 +84,36 @@ jobs:
           echo "${{ secrets.KUBECONFIG_CONTENT }}" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
 
-      - name: Ensure namespace exists and is Helm-owned
+      # 🔹 Fix Helm ownership conflicts (namespace + resources)
+      - name: Prepare namespace and fix Helm ownership
         run: |
-          kubectl create namespace default --dry-run=client -o yaml | kubectl apply -f -
-          kubectl annotate namespace default meta.helm.sh/release-namespace=default --overwrite
-          kubectl annotate namespace default meta.helm.sh/release-name=investor-portal-backend-blue --overwrite
-          kubectl label namespace default app.kubernetes.io/managed-by=Helm --overwrite
+          kubectl create namespace investor-portal-backend --dry-run=client -o yaml | kubectl apply -f -
+          kubectl annotate namespace investor-portal-backend \
+            meta.helm.sh/release-namespace=investor-portal-backend \
+            meta.helm.sh/release-name=investor-portal-backend-blue \
+            --overwrite
+          kubectl label namespace investor-portal-backend \
+            app.kubernetes.io/managed-by=Helm \
+            --overwrite
 
-      - name: Fix ownership of orphaned resources
-        run: |
           for kind in service deployment statefulset daemonset configmap secret horizontalpodautoscaler; do
-            for res in $(kubectl get $kind -n default -o name | grep investor-portal-backend || true); do
+            for res in $(kubectl -n investor-portal-backend get $kind -o name | grep investor-portal-backend || true); do
               echo "Patching $res for Helm ownership..."
-              kubectl annotate $res \
-                -n default \
-                meta.helm.sh/release-name=investor-portal-backend-blue \
-                meta.helm.sh/release-namespace=default \
-                --overwrite || true
-              kubectl label $res \
-                -n default \
-                app.kubernetes.io/managed-by=Helm \
-                --overwrite || true
+              kubectl -n investor-portal-backend annotate $res meta.helm.sh/release-name=investor-portal-backend-blue --overwrite || true
+              kubectl -n investor-portal-backend annotate $res meta.helm.sh/release-namespace=investor-portal-backend --overwrite || true
+              kubectl -n investor-portal-backend label $res app.kubernetes.io/managed-by=Helm --overwrite || true
             done
           done
 
       - name: Delete stuck ingress (if needed)
         run: |
-          kubectl delete ingress investor-portal-backend-ingress-blue -n default --ignore-not-found --wait=false || true
+          kubectl delete ingress investor-portal-backend-ingress-blue -n investor-portal-backend --ignore-not-found --wait=false || true
 
       - name: Deploy backend (blue)
         run: |
           helm upgrade --install investor-portal-backend-blue ./devops/modules/portals \
-            --namespace default \
+            --namespace investor-portal-backend \
+            --create-namespace \
             --set portal.name=investor-portal-backend \
             --set portal.color=blue \
             --set portal.isPrimary=true \

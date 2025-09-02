@@ -13,6 +13,100 @@ import { getGraphInformation } from '../../utils/stake.utils.js';
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
 
+/**
+ * @swagger
+ * /stake/create:
+ *   post:
+ *     summary: Create a new staking for the authenticated user
+ *     description: Allows an authenticated user to stake their tokens for a defined lock-up period. Tokens are deducted from liquid balance and added to staked balance.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - assetName
+ *               - lockUpPeriod
+ *               - amountToStake
+ *               - interestPeriod
+ *             properties:
+ *               assetName:
+ *                 type: string
+ *                 example: "WIWI"
+ *               lockUpPeriod:
+ *                 type: string
+ *                 description: Lock-up period for staking
+ *                 enum: [THREE_MONTHS, SIX_MONTHS, TWELVE_MONTHS]
+ *                 example: "SIX_MONTHS"
+ *               amountToStake:
+ *                 type: number
+ *                 format: float
+ *                 example: 1000
+ *               rewardClaiming:
+ *                 type: string
+ *                 description: Reward claiming preference (optional)
+ *                 example: "AUTO"
+ *               interestPeriod:
+ *                 type: string
+ *                 description: Interval for calculating interest
+ *                 enum: [MONTHLY, QUARTERLY, YEARLY]
+ *                 example: "MONTHLY"
+ *     responses:
+ *       201:
+ *         description: Staking created successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Staking created successfully"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     stakeId:
+ *                       type: string
+ *                       example: "stake_abc123"
+ *                     assetName:
+ *                       type: string
+ *                       example: "WIWI"
+ *                     amountToStake:
+ *                       type: number
+ *                       example: 1000
+ *                     lockUpPeriod:
+ *                       type: string
+ *                       example: "SIX_MONTHS"
+ *                     stakeStartDate:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2025-08-29T12:00:00.000Z"
+ *                     stakeEndDate:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2026-02-28T12:00:00.000Z"
+ *                     estAPY:
+ *                       type: number
+ *                       example: 21.09
+ *                     estimatedInterests:
+ *                       type: number
+ *                       example: 210.9
+ *       400:
+ *         description: Missing or invalid staking fields / insufficient tokens
+ *       401:
+ *         description: Unauthorized, invalid or missing token
+ *       500:
+ *         description: Failed to create staking due to internal server error
+ */
+
 export const createStakingForUser = async (req, res) => {
     try {
         const { userId } = req.user;
@@ -80,63 +174,113 @@ export const createStakingForUser = async (req, res) => {
     }
 };
 
-export async function getUserStakings(req, res) {
-    try {
-        const { userId } = req.user;
-
-        if (!userId) {
-            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
-        }
-
-        // Fetch all staking records for the user
-        const stakings = await prisma.staking.findMany({
-            where: { userId },
-            orderBy: { createdAt: 'desc' },
-        });
-
-        if (!stakings.length) {
-            return sendSuccess(res, [], 'No staking records found');
-        }
-
-        return sendSuccess(res, stakings, 'Staking records fetched successfully');
-    } catch (error) {
-        logger.error('getUserStakings error:', error);
-        return sendError(res, error, 'Error fetching staking records');
-    }
-}
-
-// This is our Old Listing Function without Pagination
-export async function getUserStakingsWithFilter(req, res) {
-    try {
-        const { userId } = req.user;
-        const { status } = req.query; // get filter from query params
-
-        if (!userId) {
-            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
-        }
-
-        let whereClause = { userId };
-
-        // Add filter only if status is passed
-        if (status) {
-            whereClause.status = status;
-        }
-
-        const stakings = await prisma.staking.findMany({
-            where: whereClause,
-            orderBy: { createdAt: 'desc' },
-        });
-
-        if (!stakings.length) {
-            return sendSuccess(res, [], 'No staking records found');
-        }
-
-        return sendSuccess(res, stakings, 'Staking records fetched successfully');
-    } catch (error) {
-        logger.error('getUserStakings error:', error);
-        return sendError(res, error, 'Error fetching staking records');
-    }
-}
+/**
+ * @swagger
+ * /stake/list:
+ *   post:
+ *     summary: List stakings for the authenticated user
+ *     description: Fetches paginated staking records for the logged-in user with filtering, sorting, and search options.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - limit
+ *               - pageNo
+ *             properties:
+ *               limit:
+ *                 type: integer
+ *                 description: Number of records per page
+ *                 example: 10
+ *               pageNo:
+ *                 type: integer
+ *                 description: Current page number
+ *                 example: 1
+ *               orderBy:
+ *                 type: string
+ *                 description: Field to sort by
+ *                 example: "createdAt"
+ *               order:
+ *                 type: integer
+ *                 description: Sort order (1 for ascending, -1 for descending)
+ *                 example: -1
+ *               fieldName:
+ *                 type: string
+ *                 description: Field name to apply filter on
+ *                 example: "assetName"
+ *               fieldValue:
+ *                 type: string
+ *                 description: Field value to filter records by
+ *                 example: "WIWI"
+ *               status:
+ *                 type: string
+ *                 description: Filter by staking status
+ *                 example: "ACTIVE"
+ *               search:
+ *                 type: string
+ *                 description: Search term to match across multiple fields (status, assetName)
+ *                 example: "WIWI"
+ *     responses:
+ *       200:
+ *         description: Staking records fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Staking records fetched successfully"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     data:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           stakeId:
+ *                             type: string
+ *                             example: "stake_abc123"
+ *                           assetName:
+ *                             type: string
+ *                             example: "WIWI"
+ *                           amountToStake:
+ *                             type: number
+ *                             example: 1000
+ *                           lockUpPeriod:
+ *                             type: string
+ *                             example: "SIX_MONTHS"
+ *                           status:
+ *                             type: string
+ *                             example: "ACTIVE"
+ *                           stakeStartDate:
+ *                             type: string
+ *                             format: date-time
+ *                             example: "2025-08-29T12:00:00.000Z"
+ *                           stakeEndDate:
+ *                             type: string
+ *                             format: date-time
+ *                             example: "2026-02-28T12:00:00.000Z"
+ *                     count:
+ *                       type: integer
+ *                       example: 25
+ *       401:
+ *         description: Unauthorized, invalid or missing token
+ *       404:
+ *         description: Required fields (limit, pageNo) missing
+ *       500:
+ *         description: Error fetching staking records
+ */
 
 export async function listStakings(req, res) {
     try {
@@ -208,6 +352,124 @@ export async function listStakings(req, res) {
         return sendError(res, error, 'Error fetching staking records');
     }
 }
+
+/**
+ * @swagger
+ * /stake/{stakeId}:
+ *   get:
+ *     summary: Get details of a specific staking
+ *     description: Fetches staking details for the authenticated user including summary, earning projection, early withdrawal disclaimer, and penalty calculator.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: stakeId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The unique ID of the staking record
+ *         example: "stake_abc123"
+ *     responses:
+ *       200:
+ *         description: Stake details fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Stake details fetched successfully"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     stakeSummary:
+ *                       type: object
+ *                       description: Original staking record
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "stake_abc123"
+ *                         assetName:
+ *                           type: string
+ *                           example: "WIWI"
+ *                         amountToStake:
+ *                           type: number
+ *                           example: 1000
+ *                         lockUpPeriod:
+ *                           type: string
+ *                           example: "SIX_MONTHS"
+ *                         status:
+ *                           type: string
+ *                           example: "ACTIVE"
+ *                         stakeStartDate:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-08-29T12:00:00.000Z"
+ *                         stakeEndDate:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2026-02-28T12:00:00.000Z"
+ *                         estAPY:
+ *                           type: number
+ *                           example: 21.09
+ *                         estimatedInterests:
+ *                           type: number
+ *                           example: 210.9
+ *                         accruedInterest:
+ *                           type: number
+ *                           example: 50.5
+ *                     earningProjection:
+ *                       type: object
+ *                       properties:
+ *                         projectedInterest:
+ *                           type: number
+ *                           example: 210.9
+ *                         interestAccrued:
+ *                           type: number
+ *                           example: 50.5
+ *                         nextPayoutDate:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2026-02-28T12:00:00.000Z"
+ *                     earlyWithdrawalDisclaimer:
+ *                       type: object
+ *                       properties:
+ *                         penaltyFee:
+ *                           type: string
+ *                           example: "2% of Staked Amount"
+ *                         forfeiture:
+ *                           type: string
+ *                           example: "Any Interest earned will be voided"
+ *                         processingTime:
+ *                           type: string
+ *                           example: "2-3 business days"
+ *                     penaltyCalculator:
+ *                       type: object
+ *                       properties:
+ *                         earlyWithdrawalAmount:
+ *                           type: number
+ *                           example: 1000
+ *                         penalty:
+ *                           type: number
+ *                           example: 20
+ *                         netWithdrawable:
+ *                           type: number
+ *                           example: 980
+ *       400:
+ *         description: Stake ID is required
+ *       401:
+ *         description: Unauthorized, invalid or missing token
+ *       404:
+ *         description: Stake not found
+ *       500:
+ *         description: Error fetching stake details
+ */
 
 export async function getUserStakeDetails(req, res) {
     try {
@@ -293,6 +555,42 @@ export async function getUserStakeDetails(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /stake/download:
+ *   get:
+ *     summary: Export user's active stakes as CSV
+ *     description: Exports all ACTIVE staking records of the authenticated user into a CSV file, uploads it to S3/CDN, and returns the file URL.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Stake data CSV uploaded successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Stake data CSV uploaded successfully"
+ *                 data:
+ *                   type: string
+ *                   description: Public/temporary URL to the exported CSV file
+ *                   example: "https://cdn.example.com/stake_data/stakes_user123.csv"
+ *       401:
+ *         description: Unauthorized, invalid or missing token
+ *       404:
+ *         description: No active stakes found for this user
+ *       500:
+ *         description: Error exporting stake data
+ */
+
 export async function exportStakeData(req, res) {
     try {
         const { userId } = req.user;
@@ -363,6 +661,103 @@ export async function exportStakeData(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /stake/earlyWithdrawal/{stakeId}:
+ *   patch:
+ *     summary: Withdraw or redeem a staking
+ *     description: Allows a user to withdraw staked tokens early (with penalties) or redeem normally after the lock-up period ends. Updates both the staking record and the user's token holdings.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: stakeId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The unique ID of the staking record to withdraw
+ *         example: "stake_abc123"
+ *     responses:
+ *       200:
+ *         description: Withdrawal or redemption processed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Early withdrawal processed successfully"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     stakeSummary:
+ *                       type: object
+ *                       description: Updated staking record
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "stake_abc123"
+ *                         assetName:
+ *                           type: string
+ *                           example: "WIWI"
+ *                         amountToStake:
+ *                           type: number
+ *                           example: 1000
+ *                         status:
+ *                           type: string
+ *                           example: "WITHDRAW"
+ *                         redemptionDate:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-01T10:00:00.000Z"
+ *                         currentValue:
+ *                           type: number
+ *                           example: 980
+ *                     withdrawalType:
+ *                       type: string
+ *                       description: Indicates if it was an early withdrawal or normal redemption
+ *                       enum: [EARLY, COMPLETED]
+ *                       example: "EARLY"
+ *                     penaltyCalculator:
+ *                       type: object
+ *                       properties:
+ *                         earlyWithdrawalAmount:
+ *                           type: number
+ *                           example: 1000
+ *                         penalty:
+ *                           type: number
+ *                           example: 20
+ *                         netWithdrawable:
+ *                           type: number
+ *                           example: 980
+ *                     tokenHoldings:
+ *                       type: object
+ *                       description: Updated token holdings after withdrawal
+ *                       properties:
+ *                         userId:
+ *                           type: string
+ *                           example: "user_12345"
+ *                         liquidTokens:
+ *                           type: number
+ *                           example: 5000
+ *                         stakedTokens:
+ *                           type: number
+ *                           example: 2000
+ *       400:
+ *         description: Stake ID is required
+ *       401:
+ *         description: Unauthorized, invalid or missing token
+ *       404:
+ *         description: Active stake not found
+ *       500:
+ *         description: Error processing withdrawal
+ */
 
 export async function proceedWithEarlyWithdrawal(req, res) {
     try {
@@ -451,6 +846,54 @@ export async function proceedWithEarlyWithdrawal(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /stake/dashboard/yield:
+ *   get:
+ *     summary: Get stake dashboard yield summary
+ *     description: Fetches yield-related statistics for the user's active stakes including active stake count, average APY, current annual yield, and total yield to date.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []   # Assumes JWT authentication
+ *     responses:
+ *       200:
+ *         description: Stake dashboard yield details fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "STAKE DASHBOARD SUCCESS"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     activeStakes:
+ *                       type: integer
+ *                       example: 3
+ *                     avgAnnualRewardRate:
+ *                       type: string
+ *                       description: Average APY (%) across all active stakes
+ *                       example: "6.25"
+ *                     currentAnnualYield:
+ *                       type: string
+ *                       description: Annualized yield percentage based on accrued interest
+ *                       example: "5.40"
+ *                     totalYieldToDate:
+ *                       type: string
+ *                       description: Total accrued interest across all active stakes
+ *                       example: "120.50"
+ *       401:
+ *         description: Unauthorized - User not authenticated
+ *       500:
+ *         description: Error fetching stake dashboard yield
+ */
+
 export async function stakeDashboardYield(req, res) {
     try {
         const { userId } = req.user;
@@ -498,6 +941,72 @@ export async function stakeDashboardYield(req, res) {
         return sendError(res, error, "Error fetching stake dashboard yield");
     }
 }
+
+/**
+ * @swagger
+ * /stake/revenue:
+ *   get:
+ *     summary: Get revenue graph information
+ *     description: Fetches revenue graph details (based on filter, year, and status) for the logged-in user.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []   # Assumes JWT authentication
+ *     parameters:
+ *       - in: query
+ *         name: filter
+ *         schema:
+ *           type: string
+ *           enum: [daily, monthly, yearly]
+ *         required: false
+ *         description: Filter type for graph aggregation
+ *         example: monthly
+ *       - in: query
+ *         name: year
+ *         schema:
+ *           type: integer
+ *         required: false
+ *         description: Year for which revenue data is requested
+ *         example: 2025
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [ACTIVE, INACTIVE, CLOSED]
+ *           default: ACTIVE
+ *         required: false
+ *         description: Stake status filter
+ *         example: ACTIVE
+ *     responses:
+ *       200:
+ *         description: Revenue graph information fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "GRAPH INFO SUCCESS"
+ *                 data:
+ *                   type: object
+ *                   description: Revenue graph details
+ *                   example:
+ *                     filter: "monthly"
+ *                     year: 2025
+ *                     revenuePoints:
+ *                       - month: "Jan"
+ *                         revenue: 500
+ *                       - month: "Feb"
+ *                         revenue: 750
+ *       401:
+ *         description: Unauthorized - User not authenticated
+ *       500:
+ *         description: Error fetching revenue
+ */
 
 export async function revenue(req, res) {
     try {

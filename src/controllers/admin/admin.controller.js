@@ -2,6 +2,65 @@ import prisma from '../../lib/prisma.js';
 import logger from '../../utils/winston.logger.js';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 
+/**
+ * @swagger
+ * /country/list:
+ *   get:
+ *     summary: Get list of countries
+ *     description: Fetches all countries available in the system.
+ *     tags:
+ *       - admin
+ *     responses:
+ *       200:
+ *         description: Countries fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Countries fetched successfully
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                         example: "c1d2e3f4"
+ *                       name:
+ *                         type: string
+ *                         example: "India"
+ *                       code:
+ *                         type: string
+ *                         example: "IN"
+ *                       createdAt:
+ *                         type: string
+ *                         format: date-time
+ *                         example: "2025-08-29T12:34:56.000Z"
+ *                       updatedAt:
+ *                         type: string
+ *                         format: date-time
+ *                         example: "2025-08-29T12:34:56.000Z"
+ *       500:
+ *         description: Error fetching countries
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Error fetching countries
+ */
+
 // Get Countries
 export async function getCountries(req, res) {
     try {
@@ -59,73 +118,6 @@ export async function createCountry(req, res) {
     } catch (err) {
         console.error("Error in adding new Country:", err);
         return sendError(res, err, "Error in adding new Country");
-    }
-}
-
-export async function countryList(req, res) {
-    try {
-        let data = req.body;
-
-        // Require limit and pageNo
-        if (!data.limit || !data.pageNo) {
-            return sendError(res, 'Required Fields', "limit and pageNo are required", 404);
-        }
-
-        // Pagination
-        let pageSize = parseInt(data.limit) || 10;
-        let pageNo = parseInt(data.pageNo) || 1;
-        let sortByField = data.orderBy || "createdAt";   // default sort by createdAt
-        let sortOrder = data.order === -1 ? "desc" : "asc";
-
-        // Where clause
-        let whereClause = {};
-
-        // Filtering by fieldName & fieldValue
-        if (data.fieldName && data.fieldValue) {
-            whereClause[data.fieldName] = {
-                contains: data.fieldValue,
-                mode: 'insensitive'
-            };
-        }
-
-        // Searching multiple fields
-        if (data.search) {
-            whereClause.OR = [
-                { name: { contains: data.search.trim(), mode: 'insensitive' } },
-                { code: { contains: data.search.trim(), mode: 'insensitive' } }
-            ];
-        }
-
-        // 👇 Status filter (must match enum exactly)
-        if (data.status) {
-            whereClause.status = data.status.toUpperCase();
-        }
-
-        // Get total count
-        let count = await prisma.country.count({
-            where: whereClause
-        });
-
-        // Fetch paginated data
-        let aggregateList = await prisma.country.findMany({
-            where: whereClause,
-            orderBy: { [sortByField]: sortOrder },
-            skip: (pageNo - 1) * pageSize,
-            take: pageSize,
-            include: {
-                states: true   // 👈 includes linked states for dropdowns
-            }
-        });
-
-        if (!aggregateList.length) {
-            return sendSuccess(res, { data: [], count: 0 }, "No countries found");
-        }
-
-        return sendSuccess(res, { data: aggregateList, count }, "Countries fetched successfully");
-
-    } catch (error) {
-        logger.error('countryList error:', error);
-        return sendError(res, error, 'Error fetching countries');
     }
 }
 
@@ -245,73 +237,6 @@ export async function addState(req, res) {
     }
 }
 
-export async function stateList(req, res) {
-    try {
-        let data = req.body;
-
-        // Require limit and pageNo
-        if (!data.limit || !data.pageNo) {
-            return sendError(res, 'Required Fields', "limit and pageNo are required", 404);
-        }
-
-        // Pagination
-        let pageSize = parseInt(data.limit) || 10;
-        let pageNo = parseInt(data.pageNo) || 1;
-        let sortByField = data.orderBy || "createdAt";   // default sort by createdAt
-        let sortOrder = data.order === -1 ? "desc" : "asc";
-
-        // Where clause
-        let whereClause = {};
-
-        // Filtering by fieldName & fieldValue
-        if (data.fieldName && data.fieldValue) {
-            whereClause[data.fieldName] = {
-                contains: data.fieldValue,
-                mode: 'insensitive'
-            };
-        }
-
-        // Searching multiple fields
-        if (data.search) {
-            whereClause.OR = [
-                { name: { contains: data.search.trim(), mode: 'insensitive' } },
-            ];
-        }
-
-        // 👇 Status filter (must match enum exactly)
-        if (data.status) {
-            whereClause.status = data.status.toUpperCase();
-        }
-
-        // Get total count
-        let count = await prisma.state.count({
-            where: whereClause
-        });
-
-        // Fetch paginated data
-        let aggregateList = await prisma.state.findMany({
-            where: whereClause,
-            orderBy: { [sortByField]: sortOrder },
-            skip: (pageNo - 1) * pageSize,
-            take: pageSize,
-            include: {
-                // country: true,   // show country details
-                cities: true     // show related cities
-            }
-        });
-
-        if (!aggregateList.length) {
-            return sendSuccess(res, { data: [], count: 0 }, "No states found");
-        }
-
-        return sendSuccess(res, { data: aggregateList, count }, "States fetched successfully");
-
-    } catch (error) {
-        logger.error('stateList error:', error);
-        return sendError(res, error, 'Error fetching states');
-    }
-}
-
 export const getStateById = async (req, res) => {
     try {
         const { id } = req.params;
@@ -417,72 +342,6 @@ export async function addCity(req, res) {
     } catch (err) {
         console.error("Error in adding new City:", err);
         return sendError(res, err, "Error in adding new City");
-    }
-}
-
-export async function cityList(req, res) {
-    try {
-        let data = req.body;
-
-        // Require limit and pageNo
-        if (!data.limit || !data.pageNo) {
-            return sendError(res, 'Required Fields', "limit and pageNo are required", 400);
-        }
-
-        // Pagination
-        let pageSize = parseInt(data.limit) || 10;
-        let pageNo = parseInt(data.pageNo) || 1;
-        let sortByField = data.orderBy || "createdAt";   // default sort by createdAt
-        let sortOrder = data.order === -1 ? "desc" : "asc";
-
-        // Where clause
-        let whereClause = {};
-
-        // Filtering by fieldName & fieldValue
-        if (data.fieldName && data.fieldValue) {
-            whereClause[data.fieldName] = {
-                contains: data.fieldValue,
-                mode: 'insensitive'
-            };
-        }
-
-        // Searching by city name
-        if (data.search) {
-            whereClause.OR = [
-                { name: { contains: data.search.trim(), mode: 'insensitive' } }
-            ];
-        }
-
-        // 👇 Status filter (must match enum exactly)
-        if (data.status) {
-            whereClause.status = data.status.toUpperCase();
-        }
-
-        // Get total count
-        let count = await prisma.city.count({
-            where: whereClause
-        });
-
-        // Fetch paginated data
-        let aggregateList = await prisma.city.findMany({
-            where: whereClause,
-            orderBy: { [sortByField]: sortOrder },
-            skip: (pageNo - 1) * pageSize,
-            take: pageSize,
-            include: {
-                state: true   // 👈 correct relation (city belongs to one state)
-            }
-        });
-
-        if (!aggregateList.length) {
-            return sendSuccess(res, { data: [], count: 0 }, "No cities found");
-        }
-
-        return sendSuccess(res, { data: aggregateList, count }, "Cities fetched successfully");
-
-    } catch (error) {
-        logger.error('cityList error:', error);
-        return sendError(res, error, 'Error fetching cities');
     }
 }
 

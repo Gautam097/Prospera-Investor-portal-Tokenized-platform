@@ -263,6 +263,7 @@ model User {
   sessions               UserSession[]
   onboardingQuestionnaire OnboardingQuestionnaire?
   tokenHoldings          TokenHoldings?
+  fiatHoldings           FiatHolding[]      // FiatHolding relation
   vault                  UserVault?
   // transactions           Transaction[]
   cryptoTransactions     CryptoTransaction[]
@@ -705,7 +706,6 @@ model Wallet {
   userVault       UserVault      @relation(fields: [userVaultId], references: [id], onDelete: Cascade)
   tokenNetwork    TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
   // transactions    Transaction[]
-   fiatHoldings      FiatHolding[]
 
   @@map("wallet")
   @@unique([userVaultId, tokenNetworkId])
@@ -726,17 +726,17 @@ model CryptoHolding {
 }
 
 model FiatHolding {
-  id          String            @id @default(cuid())
-  walletId    String            @map("wallet_id")
-  currencyId  String            @map("currency_id")
-  amount      Decimal           @default(0) @db.Decimal(18, 2)
-  updatedAt   DateTime          @default(now()) @updatedAt
+  id         String            @id @default(cuid())
+  userId     String            @map("user_id")
+  currencyId String            @map("currency_id")
+  amount     Decimal           @default(0) @db.Decimal(18, 2)
+  updatedAt  DateTime          @default(now()) @updatedAt
 
   // Relations
-  currency    SupportedCurrency @relation(fields: [currencyId], references: [id])
-  wallet      Wallet[]
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currency   SupportedCurrency @relation(fields: [currencyId], references: [id])
 
-  @@unique([walletId, currencyId])
+  @@unique([userId, currencyId])
   @@map("fiat_holdings")
 }
 

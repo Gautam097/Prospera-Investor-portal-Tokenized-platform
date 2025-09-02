@@ -155,133 +155,122 @@ export async function exportBuyTokenTransaction(req, res) {
 }
 
 export async function getUserAvailableTokens(req, res) {
-    try {
-        const { userId } = req.user;
-        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+  try {
+    const { userId } = req.user;
+    if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
-        // Fetch user with vault, wallet, tokenHoldings + fiat holdings
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            include: {
-                preferredCurrency: true,
-                tokenHoldings: true,
-                vault: {
-                    include: {
-                        wallets: {
-                            include: {
-                                tokenNetwork: {
-                                    include: {
-                                        token: true,
-                                        network: true,
-                                    },
-                                },
-                                fiatHoldings: {
-                                    include: {
-                                        currency: true,
-                                    },
-                                },
-                            },
-                        },
-                    },
+    // Fetch user with fiat + crypto
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        preferredCurrency: true,
+        tokenHoldings: true,
+        fiatHoldings: {  
+          include: { currency: true },
+        },
+        vault: {
+          include: {
+            wallets: {
+              include: {
+                tokenNetwork: {
+                  include: {
+                    token: true,
+                    network: true,
+                  },
                 },
+              },
             },
-        });
+          },
+        },
+      },
+    });
 
-        if (!user) return sendError(res, null, "User not found", 404);
+    if (!user) return sendError(res, null, "User not found", 404);
 
-        const preferredCurrencyCode = user.preferredCurrency?.code || "USD";
+    const preferredCurrencyCode = user.preferredCurrency?.code || "USD";
 
-        // ================================
-        // Group Wallets by Token (Crypto)
-        // ================================
-        const wallets = (user.vault?.wallets || []).reduce((acc, wallet) => {
-            const tokenCode = wallet.tokenNetwork.token.code;
+    // ================================
+    // Group Wallets by Token (Crypto)
+    // ================================
+    const wallets = (user.vault?.wallets || []).reduce((acc, wallet) => {
+      const tokenCode = wallet.tokenNetwork.token.code;
 
-            if (!acc[tokenCode]) {
-                acc[tokenCode] = {
-                    token: wallet.tokenNetwork.token,
-                    totalAmount: new Decimal(0),
-                    networks: [],
-                };
-            }
+      if (!acc[tokenCode]) {
+        acc[tokenCode] = {
+          token: wallet.tokenNetwork.token,
+          totalAmount: new Decimal(0),
+          networks: [],
+        };
+      }
 
-            acc[tokenCode].totalAmount = acc[tokenCode].totalAmount.plus(new Decimal(wallet.amount));
-            acc[tokenCode].networks.push({
-                id: wallet.tokenNetwork.network.id,
-                name: wallet.tokenNetwork.network.name,
-                code: wallet.tokenNetwork.network.code,
-                address: wallet.address,
-                amount: wallet.amount,
-            });
+      acc[tokenCode].totalAmount = acc[tokenCode].totalAmount.plus(new Decimal(wallet.amount));
+      acc[tokenCode].networks.push({
+        id: wallet.tokenNetwork.network.id,
+        name: wallet.tokenNetwork.network.name,
+        code: wallet.tokenNetwork.network.code,
+        address: wallet.address,
+        amount: wallet.amount,
+      });
 
-            return acc;
-        }, {});
+      return acc;
+    }, {});
 
-        const mergedWallets = Object.values(wallets).map((entry) => ({
-            token: entry.token,
-            amount: entry.totalAmount.toString(),
-            networks: entry.networks,
-        }));
+    const mergedWallets = Object.values(wallets).map((entry) => ({
+      token: entry.token,
+      amount: entry.totalAmount.toString(),
+      networks: entry.networks,
+    }));
 
-        // ================================
-        // Fiat Holdings
-        // ================================
-        const fiatHoldings = await prisma.fiatHolding.findMany({
-            where: {
-                walletId: { in: user.vault?.wallets.map((w) => w.id) || [] },
-            },
-            include: {
-                currency: true,
-            },
-        });
+    // ================================
+    // Fiat Holdings (from user)
+    // ================================
+    const formattedFiatHoldings = user.fiatHoldings.map((fh) => ({
+      currency: fh.currency.code,
+      amount: fh.amount.toFixed(2),
+    }));
 
-        const formattedFiatHoldings = fiatHoldings.map((fh) => ({
-            currency: fh.currency.code,
-            amount: fh.amount.toFixed(2),
-        }));
+    // ================================
+    // Token Holdings (Staked + Liquid)
+    // ================================
+    const liquidTokens = Number(user.tokenHoldings?.liquidTokens || 0);
+    const stakedTokens = Number(user.tokenHoldings?.stakedTokens || 0);
+    const totalTokens = liquidTokens + stakedTokens;
 
-        // ================================
-        // Token Holdings (Staked + Liquid)
-        // ================================
-        const liquidTokens = Number(user.tokenHoldings?.liquidTokens || 0);
-        const stakedTokens = Number(user.tokenHoldings?.stakedTokens || 0);
-        const totalTokens = liquidTokens + stakedTokens;
+    // ================================
+    // Get PROSPERA Token Price
+    // ================================
+    const prosperaPriceEntry = await prisma.tokenPrice.findFirst({
+      where: {
+        token: { code: "PROSPERA" },
+        quoteCurrency: { code: preferredCurrencyCode },
+      },
+      include: {
+        token: true,
+        quoteCurrency: true,
+      },
+    });
 
-        // ================================
-        // Get PROSPERA Token Price
-        // ================================
-        const prosperaPriceEntry = await prisma.tokenPrice.findFirst({
-            where: {
-                token: { code: "PROSPERA" },
-                quoteCurrency: { code: preferredCurrencyCode },
-            },
-            include: {
-                token: true,
-                quoteCurrency: true,
-            },
-        });
+    const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
+    const tokenHoldingsValue = totalTokens * prosperaPrice;
 
-        const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
-        const tokenHoldingsValue = totalTokens * prosperaPrice;
+    // ================================
+    // Final Response
+    // ================================
+    return sendSuccess(res, {
+      preferredCurrency: preferredCurrencyCode,
+      wallets: mergedWallets,             // Crypto
+      fiatHoldings: formattedFiatHoldings, // Fiat (direct)
+      tokenHoldings: {
+        liquid: liquidTokens,
+        staked: stakedTokens,
+        total: tokenHoldingsValue.toFixed(2),
+        token: "PROSPERA",
+        pricePerToken: prosperaPrice.toFixed(2),
+      },
+    });
 
-        // ================================
-        // Final Response
-        // ================================
-        return sendSuccess(res, {
-            preferredCurrency: preferredCurrencyCode,
-            wallets: mergedWallets,       // Crypto
-            fiatHoldings: formattedFiatHoldings, // Fiat
-            tokenHoldings: {
-                liquid: liquidTokens,
-                staked: stakedTokens,
-                total: tokenHoldingsValue.toFixed(2),
-                token: "PROSPERA",
-                pricePerToken: prosperaPrice.toFixed(2),
-            },
-        });
-
-    } catch (error) {
-        logger.error("getUserWalletDetails error:", error);
-        return sendError(res, error, "Error fetching wallet details");
-    }
+  } catch (error) {
+    logger.error("getUserAvailableTokens error:", error);
+    return sendError(res, error, "Error fetching wallet details");
+  }
 }

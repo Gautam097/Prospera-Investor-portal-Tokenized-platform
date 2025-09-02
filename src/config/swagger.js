@@ -58,13 +58,10 @@ Useful links:
                 description: 'Endpoints related to payment methods operations.',
             },
             {
-<<<<<<< HEAD
                 name: 'withdraw',
                 description: 'Endpoints related to withdraw operations.',
             },
             {
-=======
->>>>>>> 2552a373d41616369d39ee6fc74c9c428d13a41f
                 name: 'stake',
                 description: 'Endpoints related to stake operations.',
             },
@@ -75,13 +72,10 @@ Useful links:
             {
                 name: 'buyToken',
                 description: 'Endpoints related to buyToken operations.',
-<<<<<<< HEAD
-=======
             },
             {
                 name: 'withdraw',
                 description: 'Endpoints related to withdraw operations.',
->>>>>>> 2552a373d41616369d39ee6fc74c9c428d13a41f
             },
         ],
         security: [

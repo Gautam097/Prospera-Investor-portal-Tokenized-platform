@@ -611,6 +611,7 @@ model SupportedCurrency {
   code           String           @unique @map("code")
   name           String
   symbol         String
+  logoUrl        String?
   isActive       Boolean          @default(true)
 
   // Required reverse relations

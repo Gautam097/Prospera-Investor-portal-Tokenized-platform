@@ -80,3 +80,100 @@ export async function updateTokenActiveState(req, res) {
         );
     }
 }
+
+export async function addFiatCurrency(req, res) {
+    try {
+        const { code, name, symbol, logoUrl, referenceCode, price } = req.body;
+
+        if (!code || !name || !symbol || !referenceCode || !price) {
+            return sendError(res, "Validation Error", "Missing required fields", 400);
+        }
+
+        // 1. Ensure currency exists (or create it)
+        let currency = await prisma.supportedCurrency.findUnique({ where: { code } });
+
+        if (!currency) {
+            currency = await prisma.supportedCurrency.create({
+                data: { code, name, symbol, logoUrl },
+            });
+        }
+
+        // 2. Ensure reference currency exists
+        const referenceCurrency = await prisma.supportedCurrency.findUnique({
+            where: { code: referenceCode },
+        });
+
+        if (!referenceCurrency) {
+            return sendError(res, "Reference currency not found", `Reference currency '${referenceCode}' does not exist`, 404);
+        }
+
+        // 3. Create or update currency price
+        const currencyPrice = await prisma.currencyPrice.upsert({
+            where: {
+                currencyId_referenceCurrencyId: {
+                    currencyId: currency.id,
+                    referenceCurrencyId: referenceCurrency.id,
+                },
+            },
+            update: { price },
+            create: {
+                currencyId: currency.id,
+                referenceCurrencyId: referenceCurrency.id,
+                price,
+            },
+        });
+
+        return sendSuccess(res, {
+            currency,
+            price: currencyPrice
+        }, "Fiat currency added successfully");
+    } catch (error) {
+        logger.error("addFiatCurrency error:", error);
+        return sendError(
+            res,
+            error.message || "Internal Server Error",
+            "Failed to add fiat currency",
+            500
+        );
+    }
+}
+
+export async function getAllSupportedCurrencies(req, res) {
+    try {
+        const currencies = await prisma.supportedCurrency.findMany({
+            where: { isActive: true },
+            include: {
+                pricedAsCurrency: {
+                    orderBy: { timestamp: "desc" },
+                    take: 1, // get only the latest price
+                    include: {
+                        referenceCurrency: true,
+                    },
+                },
+            },
+        });
+
+        // Format response
+        const result = currencies.map((currency) => ({
+            id: currency.id,
+            code: currency.code,
+            name: currency.name,
+            symbol: currency.symbol,
+            logoUrl: currency.logoUrl,
+            isActive: currency.isActive,
+            latestPrice:
+                currency.pricedAsCurrency.length > 0
+                    ? {
+                        price: currency.pricedAsCurrency[0].price,
+                        referenceCode: currency.pricedAsCurrency[0].referenceCurrency.code,
+                        timestamp: currency.pricedAsCurrency[0].timestamp,
+                    }
+                    : null,
+        }));
+
+        return sendSuccess(res, "Currencies fetched successfully", result);
+    } catch (error) {
+        console.error("Error in getAllCurrencies:", error);
+        return sendError(res, "Internal Server Error", error.message, 500);
+    }
+}

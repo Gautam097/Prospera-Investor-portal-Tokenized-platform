@@ -1246,7 +1246,7 @@ export async function approveCryptoWithdrawalRequest(req, res) {
  * @swagger
  * /withdraw/requests:
  *   get:
- *     summary: Get all withdrawal requests
+ *     summary: Get all withdrawal requests FOR ADMIN
  *     description: Fetch a paginated list of withdrawal requests filtered by request type and status.
  *     tags:
  *       - withdraw
@@ -1430,6 +1430,180 @@ export async function getAllWithdrawRequests(req, res) {
         }, "Withdrawal requests fetched successfully");
     } catch (error) {
         logger.error("Error in getAllWithdrawRequests:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/transcations:
+ *   get:
+ *     summary: Get user withdrawal requests
+ *     description: Fetch a paginated list of withdrawal requests for the authenticated user, optionally filtered by status.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [PENDING_VERIFICATION, AWAITING_ADMIN_APPROVAL, PROCESSING, APPROVED, REJECTED, COMPLETED, FAILED]
+ *           example: PENDING_VERIFICATION
+ *         description: Filter withdrawal requests by status.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *         description: Page number for pagination.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *         description: Number of records per page.
+ *     responses:
+ *       200:
+ *         description: User withdrawal requests fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: User withdrawal requests fetched successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     data:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: cmf0wp4on0005bm4hg5mpiwc3
+ *                           userId:
+ *                             type: string
+ *                             example: cmer146vw0008bm0ain16nbef
+ *                           amount:
+ *                             type: string
+ *                             example: "100"
+ *                           tokenNetworkId:
+ *                             type: string
+ *                             example: cmett49kg0003bmyc1l283q8d
+ *                           destination:
+ *                             type: string
+ *                             example: PROSPERA-513A4D4F-6D4E-4E09-935B-9C67D6754CD7
+ *                           status:
+ *                             type: string
+ *                             enum: [PENDING_VERIFICATION, AWAITING_ADMIN_APPROVAL, PROCESSING, APPROVED, REJECTED, COMPLETED, FAILED]
+ *                             example: PENDING_VERIFICATION
+ *                           requestType:
+ *                             type: string
+ *                             example: TRANSFER
+ *                           emailVerified:
+ *                             type: boolean
+ *                             example: false
+ *                           mfaVerified:
+ *                             type: boolean
+ *                             example: false
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T09:17:45.335Z
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T09:17:45.335Z
+ *                     pagination:
+ *                       type: object
+ *                       properties:
+ *                         total:
+ *                           type: integer
+ *                           example: 20
+ *                         page:
+ *                           type: integer
+ *                           example: 1
+ *                         limit:
+ *                           type: integer
+ *                           example: 10
+ *                         totalPages:
+ *                           type: integer
+ *                           example: 2
+ *       400:
+ *         description: Validation Error - Invalid status
+ *       401:
+ *         description: Unauthorized - User authentication required
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function getUserWithdrawRequests(req, res) {
+    try {
+        const { userId } = req.user || {};
+        const { status, page = 1, limit = 10 } = req.query;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "User authentication required", 401);
+        }
+
+        const VALID_STATUSES = [
+            "PENDING_VERIFICATION",
+            "AWAITING_ADMIN_APPROVAL",
+            "PROCESSING",
+            "APPROVED",
+            "REJECTED",
+            "COMPLETED",
+            "FAILED",
+        ];
+
+        // Validate status if provided
+        if (status && !VALID_STATUSES.includes(status)) {
+            return sendError(res, "Validation Error", `Invalid status: ${status}`, 400);
+        }
+
+        const pageNumber = parseInt(page, 10) || 1;
+        const pageSize = parseInt(limit, 10) || 10;
+        const skip = (pageNumber - 1) * pageSize;
+
+        const [requests, totalCount] = await Promise.all([
+            prisma.cryptoWithdrawalRequest.findMany({
+                where: {
+                    userId,
+                    ...(status ? { status } : {}), // optional filter by status
+                },
+                orderBy: { createdAt: "desc" },
+                skip,
+                take: pageSize,
+            }),
+            prisma.cryptoWithdrawalRequest.count({
+                where: {
+                    userId,
+                    ...(status ? { status } : {}),
+                },
+            }),
+        ]);
+
+        return sendSuccess(res, {
+            data: requests,
+            pagination: {
+                total: totalCount,
+                page: pageNumber,
+                limit: pageSize,
+                totalPages: Math.ceil(totalCount / pageSize),
+            },
+        }, "User withdrawal requests fetched successfully");
+    } catch (error) {
+        logger.error("Error in getUserWithdrawRequests:", error);
         return sendError(res, "Internal Server Error", "Server Error", 500);
     }
 }

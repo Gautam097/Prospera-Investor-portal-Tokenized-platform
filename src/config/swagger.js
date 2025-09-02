@@ -61,6 +61,22 @@ Useful links:
                 name: 'withdraw',
                 description: 'Endpoints related to withdraw operations.',
             },
+            {
+                name: 'stake',
+                description: 'Endpoints related to stake operations.',
+            },
+            {
+                name: 'admin',
+                description: 'Endpoints related to admin operations.',
+            },
+            {
+                name: 'buyToken',
+                description: 'Endpoints related to buyToken operations.',
+            },
+            {
+                name: 'withdraw',
+                description: 'Endpoints related to withdraw operations.',
+            },
         ],
         security: [
             {

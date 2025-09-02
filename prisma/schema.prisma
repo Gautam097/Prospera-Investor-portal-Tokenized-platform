@@ -266,6 +266,8 @@ model User {
   vault                  UserVault?
   // transactions           Transaction[]
   cryptoTransactions     CryptoTransaction[]
+  fiatTransactions       FiatTransaction[]
+  tokenPurchases         TokenPurchase[]
   depositAddresses       DepositAddress[]
   cards                  UserCard[]             // User's saved cards
   bankAccounts           UserBankAccount[]      // User's saved bank accounts
@@ -601,6 +603,7 @@ model TokenNetwork {
   network         SupportedNetwork @relation(fields: [networkId], references: [id])
   wallets         Wallet[]
   cryptoTransactions   CryptoTransaction[]
+  tokenPurchases       TokenPurchase[]
 
   @@unique([tokenId, networkId])
   @@map("token_networks")
@@ -623,6 +626,7 @@ model SupportedCurrency {
   // Other relations
   fiatHoldings       FiatHolding[]
   preferredByUsers   User[]           @relation("UserPreferredCurrency")
+  fiatTransactions   FiatTransaction[]
 
   @@map("supported_currencies")
 }
@@ -702,6 +706,7 @@ model Wallet {
   userVault       UserVault      @relation(fields: [userVaultId], references: [id], onDelete: Cascade)
   tokenNetwork    TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
   // transactions    Transaction[]
+   fiatHoldings      FiatHolding[]
 
   @@map("wallet")
   @@unique([userVaultId, tokenNetworkId])
@@ -730,6 +735,7 @@ model FiatHolding {
 
   // Relations
   currency    SupportedCurrency @relation(fields: [currencyId], references: [id])
+  wallet      Wallet[]
 
   @@unique([walletId, currencyId])
   @@map("fiat_holdings")
@@ -776,6 +782,7 @@ model CryptoTransaction {
   sourceAddress       String?
   destinationAddress  String?
   metadata            Json?
+  tokenPurchases      TokenPurchase[]  //back-relation
 
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -800,6 +807,88 @@ model CryptoWithdrawalRequest {
 
   createdAt           DateTime                  @default(now())
   updatedAt           DateTime                  @updatedAt
+}
+
+// --------------------------------------------------
+// BUY TOKEN MODELS
+// --------------------------------------------------
+
+enum FiatTransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  PURCHASE   // user buys PST or other tokens
+  REFUND
+}
+
+enum FiatTransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum FiatPaymentMethod {
+  CARD
+  BANK_TRANSFER
+  UPI
+  WALLET
+}
+
+enum TokenPurchaseStatus {
+  PENDING
+  COMPLETED
+}
+
+model FiatTransaction {
+  id                String      @id @default(cuid())
+  userId            String
+  user              User        @relation(fields: [userId], references: [id])
+
+  type              FiatTransactionType   // DEPOSIT, WITHDRAWAL, PURCHASE, REFUND
+  status            FiatTransactionStatus // PENDING, SUCCESS, FAILED, CANCELLED
+
+  amount            Decimal     @db.Decimal(18, 2)  // Fiat amount
+  currencyId        String
+  currency          SupportedCurrency @relation(fields: [currencyId], references: [id])
+
+  paymentMethod     FiatPaymentMethod // CARD, BANK_TRANSFER, UPI, WALLET, etc.
+  referenceId       String?           // Gateway reference (Stripe ID, bank txn ID)
+  metadata          Json?
+
+  tokenPurchases    TokenPurchase[]   //back-relation
+
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@map("fiat_transactions")
+  @@index([userId])
+}
+
+model TokenPurchase {
+  id                String      @id @default(cuid())
+  userId            String
+  user              User        @relation(fields: [userId], references: [id])
+
+  tokenNetworkId    String
+  tokenNetwork      TokenNetwork @relation(fields: [tokenNetworkId], references: [id])
+
+  amountToken       Decimal     @db.Decimal(36, 18)   // Tokens purchased
+  tokenPrice        Decimal     @db.Decimal(18, 6)    // Price per token at purchase
+  totalCost         Decimal     @db.Decimal(18, 2)    // Total cost in fiat/crypto
+
+  // Relations to either FiatTransaction or CryptoTransaction
+  fiatTransactionId   String?
+  fiatTransaction     FiatTransaction? @relation(fields: [fiatTransactionId], references: [id])
+
+  cryptoTransactionId String?
+  cryptoTransaction   CryptoTransaction? @relation(fields: [cryptoTransactionId], references: [id])
+
+  status            TokenPurchaseStatus @default(PENDING)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("token_purchases")
+  @@index([userId])
 }
 
 // --------------------------------------------------
@@ -851,6 +940,10 @@ model Staking {
   @@index([userId])
   @@map("staking")
 }
+
+// --------------------------------------------------
+// ADMIN PORTAL COUNTRY STATE MODELS
+// --------------------------------------------------
 
 enum CountryStatus {
   ACTIVE

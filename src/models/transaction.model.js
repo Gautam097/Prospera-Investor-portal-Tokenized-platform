@@ -42,3 +42,37 @@ export async function createTransaction(data) {
         throw new Error('Transaction creation failed');
     }
 }
+
+export async function createFiatTransaction(data) {
+    const {
+        userId,
+        type = 'DEPOSIT',
+        status = 'PENDING',
+        amount,
+        currencyId,
+        paymentMethod,
+        referenceId = null,
+        metadata = {},
+    } = data;
+
+    try {
+        const transaction = await prisma.fiatTransaction.create({
+            data: {
+                userId,
+                type,
+                status,
+                amount: new Decimal(amount),
+                currencyId,
+                paymentMethod,
+                referenceId,
+                metadata,
+            },
+        });
+
+
+        return transaction;
+    } catch (error) {
+        console.error('Failed to create transaction:', error);
+        throw new Error('Transaction creation failed');
+    }
+}

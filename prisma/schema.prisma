@@ -450,6 +450,7 @@ model UserCard {
   isActive          Boolean           @default(true)
   
   // Security & Compliance
+  seonSecurityScore Int?              // Risk score from SEON
   isVerified        Boolean           @default(false)
   verifiedAt        DateTime?
   
@@ -493,6 +494,7 @@ model UserBankAccount {
   
   // Metadata
   nickname               String?           // User-defined name
+  seonSecurityScore      Int?              // Risk score from SEON
   isDefault              Boolean           @default(false)
   isActive               Boolean           @default(true)
   
@@ -822,6 +824,7 @@ enum FiatTransactionType {
 
 enum FiatTransactionStatus {
   PENDING
+  PROCESSING
   SUCCESS
   FAILED
   CANCELLED

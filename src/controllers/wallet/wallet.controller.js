@@ -5,7 +5,7 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
-import { createTransaction } from '../../models/transaction.model.js';
+import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
 import { getTokenNetwork } from '../../models/wallet.models.js';
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
@@ -671,27 +671,28 @@ export async function addWalletMoneyBankTransfer(req, res) {
         }
 
         // Create a PENDING transaction record
-        // const transaction = await createTransaction({
-        //     userId,
-        //     type: 'BANK_TRANSFER',
-        //     status: 'PENDING',
-        //     amount: new Prisma.Decimal(amount),
-        //     currencySymbol: currency.code,
-        //     metadata: {
-        //         bankAccountId: bankAccount.id,
-        //         bankName: bankAccount.bankName,
-        //         accountHolderName: bankAccount.accountHolderName,
-        //         accountNumber: bankAccount.accountNumberMasked,
-        //     },
-        // });
+        const transaction = await createFiatTransaction({
+            userId,
+            type: 'BANK_TRANSFER',
+            status: 'PENDING',
+            amount: new Prisma.Decimal(amount),
+            currencyId: currency.id,
+            paymentMethod: 'BANK_TRANSFER',
+            metadata: {
+                bankAccountId: bankAccount.id,
+                bankName: bankAccount.bankName,
+                accountHolderName: bankAccount.accountHolderName,
+                accountNumber: bankAccount.accountNumberMasked,
+            },
+        });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
         // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
 
         return sendSuccess(res, {
-            // transactionId: transaction.id,
-            // status: transaction.status,
-            // amount: transaction.amount.toString(),
+            transactionId: transaction.id,
+            status: transaction.status,
+            amount: transaction.amount.toString(),
             currency: currency.code,
             message: 'Bank transfer initiated. Please complete the transfer from your bank.',
         }, 'Bank transfer initiated');
@@ -723,44 +724,6 @@ export async function confirmBankTransfer(req, res) {
         if (!currency) {
             return sendError(res, 'Currency error', 'Currency not found', 400);
         }
-
-        const holding = await prisma.fiatHolding.findUnique({
-            where: {
-                walletId_currencyId: {
-                    walletId: tx.walletId,
-                    currencyId: currency.id,
-                },
-            },
-        });
-
-        if (holding) {
-            await prisma.fiatHolding.update({
-                where: {
-                    walletId_currencyId: {
-                        walletId: tx.walletId,
-                        currencyId: currency.id,
-                    },
-                },
-                data: {
-                    amount: {
-                        increment: tx.amount,
-                    },
-                },
-            });
-        } else {
-            await prisma.fiatHolding.create({
-                data: {
-                    walletId: tx.walletId,
-                    currencyId: currency.id,
-                    amount: tx.amount,
-                },
-            });
-        }
-
-        await prisma.transaction.update({
-            where: { id: transactionId },
-            data: { status: 'COMPLETED' },
-        });
 
         return sendSuccess(res, null, 'Bank transfer confirmed and wallet updated');
     } catch (error) {
@@ -1042,7 +1005,7 @@ export async function fireblockCryptoWebhook(req, res) {
         if (data?.destination?.name === "Admin Vault") {
             return sendSuccess(res, null, "Admin Vault transfer ignored");
         }
-        
+
         if (event.data.extraParameters) {
             const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findFirst({
                 where: {

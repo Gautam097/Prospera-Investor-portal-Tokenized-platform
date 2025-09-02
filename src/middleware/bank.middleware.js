@@ -92,3 +92,17 @@ export const sanitizeBankInput = (req, res, next) => {
         );
     }
 };
+
+export async function bankAccountMiddleware(req, res, next) {
+    try {
+        // Seon middleware logic here
+        next();
+    } catch (error) {
+        return sendError(
+            res,
+            'Bank Account middleware failed',
+            'Bank Account middleware failed',
+            400
+        );
+    }
+}

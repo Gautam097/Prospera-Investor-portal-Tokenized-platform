@@ -57,6 +57,18 @@ Useful links:
                 name: 'payment-methods',
                 description: 'Endpoints related to payment methods operations.',
             },
+            {
+                name: 'stake',
+                description: 'Endpoints related to stake operations.',
+            },
+            {
+                name: 'admin',
+                description: 'Endpoints related to admin operations.',
+            },
+            {
+                name: 'buyToken',
+                description: 'Endpoints related to buyToken operations.',
+            },
         ],
         security: [
             {

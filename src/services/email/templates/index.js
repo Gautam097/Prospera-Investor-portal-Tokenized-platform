@@ -1,15 +1,15 @@
 export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
-    const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
+	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	});
 
-    const message = `Your One-Time Password (OTP) is ${otp}. It is valid until ${formattedExpiry}.`;
+	const message = `Your One-Time Password (OTP) is ${otp}. It is valid until ${formattedExpiry}.`;
 
-    return {
-        subject: 'Your Registration OTP Code',
-        textBody: message,
-        htmlBody: `
+	return {
+		subject: 'Your Registration OTP Code',
+		textBody: message,
+		htmlBody: `
         <!DOCTYPE html>
         <html>
             <head>
@@ -36,7 +36,7 @@ export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
             </body>
         </html>
     `,
-    };
+	};
 }
 
 export async function createLoginOtpTemplate(otp, expiresAt) {
@@ -122,17 +122,17 @@ export async function createForgotPasswordOtpTemplate(otp, expiresAt) {
 }
 
 export async function createPasswordResetOtpTemplate(otp, expiresAt) {
-    const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
+	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	});
 
-    const message = `You requested to reset your password. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
+	const message = `You requested to reset your password. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
-    return {
-        subject: 'Confirm Your Password Reset OTP',
-        textBody: message,
-        htmlBody: `
+	return {
+		subject: 'Confirm Your Password Reset OTP',
+		textBody: message,
+		htmlBody: `
 		<!DOCTYPE html>
 		<html>
 			<head>
@@ -159,21 +159,21 @@ export async function createPasswordResetOtpTemplate(otp, expiresAt) {
 			</body>
 		</html>
 		`,
-    };
+	};
 }
 
 export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
-    const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
+	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	});
 
-    const message = `You requested to reset your MFA Device. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
+	const message = `You requested to reset your MFA Device. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
-    return {
-        subject: 'Confirm Your MFA Device Reset OTP',
-        textBody: message,
-        htmlBody: `
+	return {
+		subject: 'Confirm Your MFA Device Reset OTP',
+		textBody: message,
+		htmlBody: `
 		<!DOCTYPE html>
 		<html>
 			<head>
@@ -200,21 +200,21 @@ export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
 			</body>
 		</html>
 		`,
-    };
+	};
 }
 
 export async function createNewEmailOtpTemplate(otp, expiresAt) {
-    const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
+	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	});
 
-    const message = `You requested to change your registered email address. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
+	const message = `You requested to change your registered email address. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
-    return {
-        subject: 'Verify Your New Email Address',
-        textBody: message,
-        htmlBody: `
+	return {
+		subject: 'Verify Your New Email Address',
+		textBody: message,
+		htmlBody: `
         <!DOCTYPE html>
         <html>
             <head>
@@ -241,13 +241,13 @@ export async function createNewEmailOtpTemplate(otp, expiresAt) {
             </body>
         </html>
         `,
-    };
+	};
 }
 
 export async function createEmailChangeNotificationTemplate(oldEmail, newEmail) {
-    const subject = 'Your Prospera Email Address Has Been Changed';
-    const textBody = `Your Prospera account email was changed from ${oldEmail} to ${newEmail}. If this wasn't you, contact support immediately.`;
-    const htmlBody = `
+	const subject = 'Your Prospera Email Address Has Been Changed';
+	const textBody = `Your Prospera account email was changed from ${oldEmail} to ${newEmail}. If this wasn't you, contact support immediately.`;
+	const htmlBody = `
     <!DOCTYPE html>
     <html>
         <head>
@@ -274,5 +274,49 @@ export async function createEmailChangeNotificationTemplate(oldEmail, newEmail) 
     </html>
     `;
 
-    return { subject, textBody, htmlBody };
+	return { subject, textBody, htmlBody };
+}
+
+export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt) {
+	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	});
+
+	const message = `You requested a crypto withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
+
+	return {
+		subject: 'Verify Your Crypto Withdrawal',
+		textBody: message,
+		htmlBody: `
+		<!DOCTYPE html>
+		<html>
+			<head>
+				<meta charset="UTF-8" />
+				<title>Verify Crypto Withdrawal</title>
+			</head>
+			<body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
+				<div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+					<h2 style="color: #2c3e50;">Verify Your Crypto Withdrawal</h2>
+					<p style="font-size: 16px; color: #333;">
+						Use the following OTP to confirm your withdrawal:
+					</p>
+					<p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
+					${otp}
+					</p>
+					<p style="font-size: 14px; color: #555;">
+						This OTP is valid until <strong>${formattedExpiry}</strong>. Please do not share it with anyone.
+					</p>
+					<hr style="margin: 30px 0;" />
+					<p style="font-size: 14px; color: #999;">
+						If you did not request this withdrawal, please ignore this message or contact support immediately.
+					</p>
+					<p style="font-size: 14px; margin-top: 30px;">
+						Best regards,<br />
+					<strong>The Prospera Team</strong>
+					</p>
+				</div>
+			</body>
+		</html>`,
+	};
 }

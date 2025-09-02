@@ -17,18 +17,100 @@ export async function getDefaultPerferedCurrency() {
     }
 }
 
-export async function getTokenNetworkId(tokenId, networkId) {
-    const tokenNetwork = await prisma.tokenNetwork.findFirst({
-        where: {
-            tokenId,
-            networkId,
-        },
-        select: { id: true },
-    });
+export async function getTokenNetwork(tokenId, networkId) {
+    try {
+        if (!tokenId || !networkId) {
+            throw new Error('Token ID and Network ID are required');
+        }
 
-    if (!tokenNetwork) {
-        throw new Error("Invalid tokenId or networkId combination.");
+        const tokenNetwork = await prisma.tokenNetwork.findFirst({
+            where: {
+                tokenId,
+                networkId,
+            },
+        });
+
+        if (!tokenNetwork) {
+            throw new Error('Token network not found');
+        }
+
+        return tokenNetwork;
+    } catch (error) {
+        console.error('Error fetching token network ID:', error);
+        throw new Error('Failed to fetch token network ID');
     }
-
-    return tokenNetwork.id;
 }
+
+export async function getPusdTokenNetworkId() {
+    try {
+        // fetch token
+        const token = await prisma.supportedToken.findUnique({
+            where: { code: "PUSD" },
+            select: { id: true },
+        });
+
+        if (!token) {
+            throw new Error("PUSD token not found");
+        }
+
+        // fetch network
+        const network = await prisma.supportedNetwork.findUnique({
+            where: { code: "PUSD" },
+            select: { id: true },
+        });
+
+        if (!network) {
+            throw new Error("PUSD network not found");
+        }
+
+        // fetch tokenNetwork
+        const tokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: {
+                tokenId_networkId: {
+                    tokenId: token.id,
+                    networkId: network.id,
+                },
+            },
+            select: { id: true },
+        });
+
+        if (!tokenNetwork) {
+            throw new Error("TokenNetwork for PUSD not found");
+        }
+
+        return tokenNetwork.id;
+    } catch (error) {
+        logger.error("Error fetching PUSD TokenNetworkId:", error);
+        throw error;
+    }
+}
+
+export async function getUserWallet(userId, tokenNetworkId) {
+    try {
+        const userVault = await prisma.userVault.findFirst({
+            where: {
+                userId,
+            },
+        });
+        if (!userVault) {
+            return null;
+        }
+
+        const wallet = await prisma.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: userVault.id,
+                    tokenNetworkId,
+                },
+            },
+            include: {
+                tokenNetwork: true, // optional if you want network details
+            },
+        });
+
+        return wallet;
+    } catch (error) {
+        console.error('Error fetching user wallet:', error);
+        throw new Error('Failed to fetch user wallet');
+    }
+}   

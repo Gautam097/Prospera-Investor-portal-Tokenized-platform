@@ -1,0 +1,26 @@
+import express from 'express';
+
+const router = express.Router();
+
+import * as WithdrawController from '../../../controllers/withdraw/withdraw.controller.js';
+import userAuth from '../../../middleware/user.auth.js';
+
+// POST ROUTES
+router.route('/prospera-trns/request').post(userAuth, WithdrawController.initiateProsperaTransfer);
+router.route('/verify-email').post(userAuth, WithdrawController.verifyWithdrawalEmailOtp);
+router.route('/verify-mfa').post(userAuth, WithdrawController.verifyWithdrawalMfa);
+router.route('/resend-email-otp').post(userAuth, WithdrawController.resendWithdrawalEmailOtp);
+router.route('/prospera-trns/request-complete').post(userAuth, WithdrawController.approveProsperaTransferRequest);
+
+router.route('/crypto/request').post(userAuth, WithdrawController.initiateCryptoWithdrawal);
+router.route('/crypto/request-complete').post(userAuth, WithdrawController.approveCryptoWithdrawalRequest);
+
+// GET ROUTES
+router.route('/requests').get(userAuth, WithdrawController.getAllWithdrawRequests);
+router.route('/transcations').get(userAuth, WithdrawController.getUserWithdrawRequests);
+
+// POST ROUTES
+
+// DELETE ROUTES
+
+export default router;

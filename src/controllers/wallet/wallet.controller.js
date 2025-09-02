@@ -7,7 +7,8 @@ import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
 import { createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
-import { getTokenNetworkId } from '../../models/wallet.models.js';
+import { getTokenNetwork } from '../../models/wallet.models.js';
+import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -125,7 +126,7 @@ export const seedWalletForUser = async (req, res) => {
 
 /**
  * @swagger
- * /wallet/details:
+ * /wallet:
  *   get:
  *     summary: Get user wallet details
  *     description: Fetches the authenticated user's wallet details, token holdings, and balances across networks.
@@ -321,11 +322,16 @@ export async function getUserWalletDetails(req, res) {
             return acc;
         }, {});
 
-        const mergedWallets = Object.values(wallets).map((entry) => ({
+        let mergedWallets = Object.values(wallets).map((entry) => ({
             token: entry.token,
             amount: entry.totalAmount.toString(),
             networks: entry.networks,
         }));
+
+        // ✅ Sort wallets by token name
+        mergedWallets = mergedWallets.sort((a, b) =>
+            a.token.name.localeCompare(b.token.name)
+        );
 
         // ================================
         // Token Holdings (Staked + Liquid)
@@ -598,7 +604,12 @@ export async function getUserRecentWalletTransactions(req, res) {
             prisma.cryptoTransaction.findMany({
                 where,
                 include: {
-                    tokenNetwork: true,
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
                     vault: true,
                 },
                 orderBy: { createdAt: "desc" },
@@ -865,14 +876,19 @@ export async function getSupportedAssetsAndNetworks(req, res) {
             },
         });
 
-        const result = tokens.map(token => ({
+        // sort tokens by name (case-insensitive)
+        const sortedTokens = tokens.sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        );
+
+        const result = sortedTokens.map(token => ({
             id: token.id,
             code: token.code,
             name: token.name,
             symbol: token.symbol,
             logoUrl: token.logoUrl,
             networks: token.tokenNetworks
-                // .filter(tn => tn.network?.isActive)
+                .filter(tn => tn.network?.isActive)
                 .map(tn => ({
                     id: tn.network.id,
                     code: tn.network.code,
@@ -975,21 +991,21 @@ export async function getReceivingAddress(req, res) {
             return sendError(res, "Validation Error", "tokenId and networkId are required", 400);
         }
 
-        let tokenNetworkId;
+        let tokenNetwork;
         try {
-            tokenNetworkId = await getTokenNetworkId(tokenId, networkId);
+            tokenNetwork = await getTokenNetwork(tokenId, networkId);
         } catch (err) {
-            logger.error("getTokenNetworkId failed:", err);
+            logger.error("getTokenNetwork failed:", err);
             return sendError(res, "Database Error", "Failed to fetch token-network mapping", 500);
         }
 
-        if (!tokenNetworkId) {
+        if (!tokenNetwork) {
             return sendError(res, "Not Found", "Token or network not supported", 404);
         }
 
         let wallet;
         try {
-            wallet = await createUserWallet(userId, tokenNetworkId);
+            wallet = await createUserWallet(userId, tokenNetwork.id);
         } catch (err) {
             logger.error("createUserWallet failed:", err);
             return sendError(res, "Internal Server Error", "Could not create wallet", 500);
@@ -1024,7 +1040,6 @@ export async function fireblockCryptoWebhook(req, res) {
 
         const { data } = event;
 
-
         // Only handle completed transaction status updates of type RECEIVE
         if (data.status !== "COMPLETED") {
             return sendSuccess(res, null, "Event ignored");
@@ -1033,6 +1048,17 @@ export async function fireblockCryptoWebhook(req, res) {
         // 🚨 Ignore internal transfers to Admin Vault
         if (data?.destination?.name === "Admin Vault") {
             return sendSuccess(res, null, "Admin Vault transfer ignored");
+        }
+        
+        if (event.data.extraParameters) {
+            const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findFirst({
+                where: {
+                    id: event.data.extraParameters.customerRefId
+                }
+            });
+            if (withdrawalRequest) {
+                return withdrawalRequestHandler(res, withdrawalRequest, event);
+            }
         }
 
         const {
@@ -1097,8 +1123,6 @@ export async function fireblockCryptoWebhook(req, res) {
                 userVault: true,
             },
         });
-        console.log('sdfghjkjhgfd');
-
         if (!userWallet) {
             return sendError(
                 res,
@@ -1122,6 +1146,7 @@ export async function fireblockCryptoWebhook(req, res) {
             status: "COMPLETED",
             amount: new Decimal(netAmount),
             fireblocksTransactionId,
+            txHash: data.txHash || null,
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
@@ -1146,5 +1171,16 @@ export async function fireblockCryptoWebhook(req, res) {
         logger.error("fireblockCryptoWebhook error:", error);
         return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
 
+    }
+}
+
+export async function getcryptoAssets(req, res) {
+    try {
+        const assets = await getSupportedAssets();
+
+        return sendSuccess(res, assets, "Supported crypto assets fetched successfully");
+    } catch (error) {
+        logger.error("getcryptoAssets error:", error);
+        return sendError(res, "Internal Server Error", "Failed to fetch crypto assets", 500);
     }
 }

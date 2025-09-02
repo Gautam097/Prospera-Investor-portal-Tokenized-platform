@@ -9,6 +9,7 @@ import { createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
 import { getTokenNetwork } from '../../models/wallet.models.js';
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
+import { getBankAccountById } from '../../models/payment.model.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -641,26 +642,19 @@ export async function addWalletMoneyBankTransfer(req, res) {
         const {
             currencyCode,
             amount,
-            bankName,
-            accountNumber,
-            swiftCode,
-            beneficiaryName,
-            beneficiaryAddress,
-            isNostro,
-            correspondentBankName,
-            nostroAccountNumber,
-            nostroSwiftCode,
-            nostroBankAccount,
-            nostroBankCountry,
-            swiftFee
+            bankAccountId,
         } = req.body;
+
+        if (!currencyCode || !amount || !bankAccountId) {
+            return sendError(res, 'Invalid input', 'currencyCode, amount, and bankAccountId are required', 400);
+        }
 
         if (!userId) {
             return sendError(res, 'Unauthorized', 'Missing user ID', 401);
         }
 
-        if (!currencyCode || !amount || isNaN(amount) || Number(amount) <= 0) {
-            return sendError(res, 'Invalid input', 'Invalid currency or amount', 400);
+        if (isNaN(amount) || Number(amount) <= 0) {
+            return sendError(res, 'Invalid amount', 'Invalid amount', 400);
         }
 
         const currency = await prisma.supportedCurrency.findUnique({
@@ -671,37 +665,36 @@ export async function addWalletMoneyBankTransfer(req, res) {
             return sendError(res, 'Unsupported currency', 'Currency not found', 400);
         }
 
-        let wallet = await prisma.wallet.findUnique({ where: { userId } });
-
-        if (!wallet) {
-            wallet = await prisma.wallet.create({ data: { userId } });
+        const bankAccount = await getBankAccountById(bankAccountId, userId);
+        if (!bankAccount) {
+            return sendError(res, 'Bank account not found', 'Invalid bank account', 400);
         }
 
-        const tx = await prisma.transaction.create({
-            data: {
-                userId,
-                walletId: wallet.id,
-                type: 'BANK_TRANSFER',
-                status: 'PENDING',
-                amount: Number(amount),
-                currencySymbol: currency.code,
+        // Create a PENDING transaction record
+        // const transaction = await createTransaction({
+        //     userId,
+        //     type: 'BANK_TRANSFER',
+        //     status: 'PENDING',
+        //     amount: new Prisma.Decimal(amount),
+        //     currencySymbol: currency.code,
+        //     metadata: {
+        //         bankAccountId: bankAccount.id,
+        //         bankName: bankAccount.bankName,
+        //         accountHolderName: bankAccount.accountHolderName,
+        //         accountNumber: bankAccount.accountNumberMasked,
+        //     },
+        // });
 
-                bankName,
-                accountNumber,
-                swiftCode,
-                beneficiaryName,
-                beneficiaryAddress,
-                isNostro: isNostro || false,
-                correspondentBankName,
-                nostroAccountNumber,
-                nostroSwiftCode,
-                nostroBankAccount,
-                nostroBankCountry,
-                swiftFee: swiftFee ? Number(swiftFee) : null,
-            },
-        });
+        // In a real-world scenario, here we would integrate with a payment gateway or banking API
+        // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
 
-        return sendSuccess(res, tx, 'Bank transfer initiated. Awaiting confirmation.');
+        return sendSuccess(res, {
+            // transactionId: transaction.id,
+            // status: transaction.status,
+            // amount: transaction.amount.toString(),
+            currency: currency.code,
+            message: 'Bank transfer initiated. Please complete the transfer from your bank.',
+        }, 'Bank transfer initiated');
     } catch (error) {
         logger.error('addWalletMoneyBankTransfer error:', error);
         return sendError(

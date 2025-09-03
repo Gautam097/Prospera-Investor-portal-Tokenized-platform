@@ -698,15 +698,39 @@ export async function getUserRecentWalletTransactions(req, res) {
  *                     status:
  *                       type: string
  *                       example: "PENDING"
- *                     amount:
- *                       type: string
- *                       example: "500"
  *                     currency:
  *                       type: string
  *                       example: "USD"
+ *                     amount:
+ *                       type: string
+ *                       example: "500.00"
+ *                     method:
+ *                       type: string
+ *                       example: "Bank Transfer"
+ *                     bankName:
+ *                       type: string
+ *                       example: "Chase Bank"
+ *                     accountNumber:
+ *                       type: string
+ *                       example: "****5678"
+ *                     swiftCode:
+ *                       type: string
+ *                       example: "CHASUS33"
+ *                     beneficiaryName:
+ *                       type: string
+ *                       example: "John Doe"
+ *                     beneficiaryAddress:
+ *                       type: string
+ *                       example: "New York, NY"
+ *                     transactionStatus:
+ *                       type: string
+ *                       example: "Pending"
+ *                     estimatedProcessingTime:
+ *                       type: string
+ *                       example: "1–3 Business Days"
  *                     message:
  *                       type: string
- *                       example: Bank transfer initiated. Please complete the transfer from your bank.
+ *                       example: "Bank transfer initiated. Please complete the transfer from your bank."
  *       400:
  *         description: Invalid input or unsupported currency/bank account
  *         content:
@@ -779,19 +803,33 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
                 bankName: bankAccount.bankName,
                 accountHolderName: bankAccount.accountHolderName,
                 accountNumber: bankAccount.maskedAccountNumber,
+                swiftCode: bankAccount.swiftCode || null,
+                beneficiaryName: bankAccount.accountHolderName,
+                beneficiaryAddress: `${bankAccount.bankCity}, ${bankAccount.bankState}`,
             },
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
         // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
 
-        return sendSuccess(res, {
+        // Build response payload
+        const responsePayload = {
             transactionId: transaction.id,
             status: transaction.status,
-            amount: transaction.amount.toString(),
             currency: currency.code,
+            amount: transaction.amount.toString(),
+            method: 'Bank Transfer',
+            bankName: bankAccount.bankName,
+            accountNumber: bankAccount.maskedAccountNumber,
+            swiftCode: bankAccount.swiftCode || 'N/A',
+            beneficiaryName: bankAccount.accountHolderName,
+            beneficiaryAddress: bankAccount.branchName || 'N/A',
+            transactionStatus: 'Pending',
+            estimatedProcessingTime: '1–3 Business Days',
             message: 'Bank transfer initiated. Please complete the transfer from your bank.',
-        }, 'Bank transfer initiated');
+        };
+
+        return sendSuccess(res, responsePayload, 'Bank transfer initiated');
     } catch (error) {
         logger.error('addWalletMoneyBankTransfer error:', error);
         return sendError(

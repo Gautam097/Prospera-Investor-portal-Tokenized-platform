@@ -493,6 +493,15 @@ model UserBankAccount {
   bankCountry            String            @default("US")
   bankZipCode            String?
   
+  // Nostro account details
+  isNostroAccount        Boolean           @default(false)
+  nostroBankName         String?
+  nostroAccountNumber    String?           // For international transfers
+  nostroBankswiftCode    String?
+  nostroBankswiftFee     String?
+  nostroBankCountry      String?
+  nostroBankAddress      String?
+
   // Metadata
   nickname               String?           // User-defined name
   seonSecurityScore      Int?              // Risk score from SEON

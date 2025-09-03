@@ -213,6 +213,13 @@ export async function addBankAccount(data) {
                 keyVersion: encryptedData.keyVersion,
                 seonSecurityScore: data.seonSecurityScore || null,
                 isVerified: false, // Starts as unverified
+                isNostroAccount: data.isNostroAccount || false,
+                nostroBankName: data.nostroBankName || null,
+                nostroAccountNumber: data.nostroAccountNumber || null,
+                nostroBankswiftCode: data.nostroBankswiftCode || null,
+                nostroBankswiftFee: data.nostroBankswiftFee || null,
+                nostroBankCountry: data.nostroBankCountry || null,
+                nostroBankAddress: data.nostroBankAddress || null,
             }
         });
 

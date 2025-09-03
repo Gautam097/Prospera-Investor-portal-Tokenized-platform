@@ -417,7 +417,10 @@ export async function deleteUserCard(req, res) {
  * /payment/bank-account/new:
  *   post:
  *     summary: Add a new bank account for the user
- *     description: Allows the authenticated user to add a new bank account. Sensitive fields (like account number) will be securely stored.
+ *     description: >
+ *       Allows the authenticated user to add a new bank account.  
+ *       Sensitive fields (like account number) will be securely stored.  
+ *       Supports both **domestic accounts** and **nostro accounts** for international transfers.
  *     tags:
  *       - payment-methods
  *     security:
@@ -435,11 +438,11 @@ export async function deleteUserCard(req, res) {
  *             properties:
  *               accountNumber:
  *                 type: string
- *                 example: "123456789012"
+ *                 example: "123456789019"
  *                 description: Bank account number (will be encrypted)
  *               routingNumber:
  *                 type: string
- *                 example: "110000000"
+ *                 example: "120000001"
  *                 description: Routing number (will be hashed)
  *               accountType:
  *                 type: string
@@ -450,7 +453,7 @@ export async function deleteUserCard(req, res) {
  *                 example: "Chase Bank"
  *               accountHolderName:
  *                 type: string
- *                 example: "John Doe"
+ *                 example: "Anshul"
  *               branchName:
  *                 type: string
  *                 example: "Downtown Branch"
@@ -481,6 +484,32 @@ export async function deleteUserCard(req, res) {
  *               isDefault:
  *                 type: boolean
  *                 example: true
+ *               isNostroAccount:
+ *                 type: boolean
+ *                 example: true
+ *                 description: Whether this account is a Nostro account (for international transfers)
+ *               nostroBankName:
+ *                 type: string
+ *                 example: "Nostro Chase Bank"
+ *                 description: Nostro bank name (if `isNostroAccount` is true)
+ *               nostroAccountNumber:
+ *                 type: string
+ *                 example: "123456789018"
+ *                 description: Nostro bank account number (for international transfers)
+ *               nostroBankswiftCode:
+ *                 type: string
+ *                 example: "CHASUK33"
+ *                 description: Nostro bank SWIFT code
+ *               nostroBankswiftFee:
+ *                 type: string
+ *                 example: "23"
+ *                 description: Fee charged by the Nostro bank for processing
+ *               nostroBankCountry:
+ *                 type: string
+ *                 example: "UK"
+ *               nostroBankAddress:
+ *                 type: string
+ *                 example: "London, UK"
  *     responses:
  *       200:
  *         description: Bank account added successfully
@@ -516,6 +545,12 @@ export async function deleteUserCard(req, res) {
  *                     isDefault:
  *                       type: boolean
  *                       example: true
+ *                     isNostroAccount:
+ *                       type: boolean
+ *                       example: true
+ *                     nostroBankName:
+ *                       type: string
+ *                       example: "Nostro Chase Bank"
  *       400:
  *         description: Missing required fields
  *         content:

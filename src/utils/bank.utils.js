@@ -124,6 +124,13 @@ export async function formatBankAccountForDisplay(account) {
         isActive: account.isActive,
         seonSecurityScore: account.seonSecurityScore,
         isVerified: account.isVerified,
+        isNostroAccount: account.isNostroAccount || false,
+        nostroBankName: account.nostroBankName || null,
+        nostroAccountNumber: account.nostroAccountNumber || null,
+        nostroBankswiftCode: account.nostroBankswiftCode || null,
+        nostroBankswiftFee: account.nostroBankswiftFee || null,
+        nostroBankCountry: account.nostroBankCountry || null,
+        nostroBankAddress: account.nostroBankAddress || null,
         verifiedAt: account.verifiedAt,
         createdAt: account.createdAt
     };

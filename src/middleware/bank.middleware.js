@@ -93,15 +93,59 @@ export const sanitizeBankInput = (req, res, next) => {
     }
 };
 
-export async function bankAccountMiddleware(req, res, next) {
+function getRandomSeonScore(min = 40, max = 100) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+export async function bankAccountSeonMiddleware(req, res, next) {
     try {
-        // Seon middleware logic here
+        // Attach seonSecurityScore to request body
+        const score = getRandomSeonScore();
+        req.body.seonSecurityScore = score;
+
+        // Check score threshold
+        if (score < 80) {
+            return sendError(
+                res,
+                'Seon score too low',
+                `Bank account Seon security score is too low: ${score}`,
+                400
+            );
+        }
+
         next();
     } catch (error) {
         return sendError(
             res,
-            'Bank Account middleware failed',
-            'Bank Account middleware failed',
+            'Bank Account Seon middleware failed',
+            'Bank Account Seon middleware failed',
+            400
+        );
+    }
+}
+
+
+export async function cardSeonMiddleware(req, res, next) {
+    try {
+        const score = getRandomSeonScore();
+        req.body.seonSecurityScore = score;
+
+        // Check score threshold
+        if (score < 80) {
+            return sendError(
+                res,
+                'Seon score too low',
+                `Bank account Seon security score is too low: ${score}`,
+                400
+            );
+        }
+
+        next();
+    } catch (error) {
+        return sendError(
+            res,
+            'Card Seon middleware failed',
+            'Card Seon middleware failed',
             400
         );
     }

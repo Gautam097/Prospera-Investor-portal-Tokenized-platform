@@ -9,6 +9,7 @@ import stakeRoutes from './stake.routes.js';
 import adminRoutes from './admin.routes.js';
 import publicPortalRoutes from './public-portal.routes.js';
 import notificationRoutes from './notification.route.js';
+import historyRoutes from './history.route.js';
 
 const router = express.Router();
 
@@ -23,5 +24,6 @@ router.use('/stake', stakeRoutes);
 router.use('/admin', adminRoutes);
 router.use('/public-portal', publicPortalRoutes);
 router.use('/notification', notificationRoutes);
+router.use('/history', historyRoutes);
 
 export default router;

@@ -32,6 +32,7 @@ export const getNotificationSettings = async (req, res) => {
 export const getByIdNotification = async (req, res) => {
   try {
     const { userId } = req.user; // from auth middleware
+
     if (!userId) return sendError(res, 'Unauthorized', 'Unauthorized', 401);
 
     let setting = await prisma.notificationSetting.findUnique({ where: { userId } });

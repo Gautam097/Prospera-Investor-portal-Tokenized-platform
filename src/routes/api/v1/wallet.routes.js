@@ -8,8 +8,10 @@ import userAuth from '../../../middleware/user.auth.js';
 // POST ROUTES
 router.route('/fireblock/callback').post(WalletController.fireblockCryptoWebhook);
 router.route('/seedWalletForUser').post( WalletController.seedWalletForUser);
-router.route('/bank-transfer/init').post(userAuth, WalletController.addWalletMoneyBankTransfer);
-router.route('/confirmBankTransfer').post(userAuth, WalletController.confirmBankTransfer);
+router.route('/fiat/bank-transfer').post(userAuth, WalletController.addFiatMoneyFromBankTransfer);
+router.route('/fiat/card').post(userAuth, WalletController.addFiatMoneyFromCard);
+router.route('/fiat-transfer/complete').post(userAuth, WalletController.confirmBankTransfer);
+
 router.route('/receive-address').post(userAuth, WalletController.getReceivingAddress);
 
 // GET ROUTES

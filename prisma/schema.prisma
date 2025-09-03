@@ -739,7 +739,7 @@ model FiatHolding {
   user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   currency   SupportedCurrency @relation(fields: [currencyId], references: [id])
 
-  @@unique([userId, currencyId])
+  @@unique([userId, currencyId], name: "userId_currencyId")
   @@map("fiat_holdings")
 }
 

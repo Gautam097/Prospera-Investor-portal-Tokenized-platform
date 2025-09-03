@@ -171,7 +171,7 @@ export async function getAllSupportedCurrencies(req, res) {
                     : null,
         }));
 
-        return sendSuccess(res, "Currencies fetched successfully", result);
+        return sendSuccess(res, result, "Currencies fetched successfully");
     } catch (error) {
         console.error("Error in getAllCurrencies:", error);
         return sendError(res, "Internal Server Error", error.message, 500);

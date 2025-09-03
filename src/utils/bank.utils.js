@@ -122,6 +122,7 @@ export async function formatBankAccountForDisplay(account) {
         bankInfo: `${account.bankName} - ${account.bankCity || 'N/A'}`,
         isDefault: account.isDefault,
         isActive: account.isActive,
+        seonSecurityScore: account.seonSecurityScore,
         isVerified: account.isVerified,
         verifiedAt: account.verifiedAt,
         createdAt: account.createdAt

@@ -1,3 +1,1848 @@
 import prisma from '../../lib/prisma.js';
 import logger from '../../utils/winston.logger.js';
+import speakeasy from 'speakeasy';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
+import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
+import { Prisma } from '@prisma/client';
+import { createTransaction } from '../../models/transaction.model.js';
+import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
+import { Decimal } from '@prisma/client/runtime/library';
+import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
+
+/**
+ * @swagger
+ * /withdraw/prospera-trns/request:
+ *   post:
+ *     summary: Initiate a Prospera transfer
+ *     description: >
+ *       Initiates a transfer of PROSPERA tokens from the authenticated user's account to another user identified by their `prosperaId`.  
+ *       The transfer request is created in `PENDING_VERIFICATION` state and requires OTP verification to complete.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - transferAmount
+ *               - prosperaId
+ *             properties:
+ *               transferAmount:
+ *                 type: string
+ *                 example: "1.5"
+ *                 description: Amount of PROSPERA tokens to transfer
+ *               prosperaId:
+ *                 type: string
+ *                 example: "PROSPERA-513A4D4F-6D4E-4E09-935B-9C67D6754CD7"
+ *                 description: Unique Prospera ID of the recipient
+ *     responses:
+ *       200:
+ *         description: Transfer request created and awaiting verification
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Transfer Request Created. Awaiting Verification."
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     success:
+ *                       type: boolean
+ *                       example: true
+ *                     transferred:
+ *                       type: string
+ *                       example: "1"
+ *                     withdrawalRequest:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmetxk2540002bmkkqwq42a9h"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         amount:
+ *                           type: string
+ *                           example: "1"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmett49kg0003bmyc1l283q8d"
+ *                         destination:
+ *                           type: string
+ *                           example: "PROSPERA-513A4D4F-6D4E-4E09-935B-9C67D6754CD7"
+ *                         emailVerified:
+ *                           type: boolean
+ *                           example: false
+ *                         mfaVerified:
+ *                           type: boolean
+ *                           example: false
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING_VERIFICATION"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-08-27T12:07:25.145Z"
+ *                         updatedAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-08-27T12:07:25.145Z"
+ *       400:
+ *         description: Bad Request - Missing or invalid fields
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "All fields are required"
+ *               error: "Bad Request"
+ *       401:
+ *         description: Unauthorized - User not found or not authenticated
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "User not found"
+ *               error: "Unauthorized"
+ *       500:
+ *         description: Internal Server Error - could not process transfer
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Internal Server Error"
+ *               error: "Server Error"
+ */
+export async function initiateProsperaTransfer(req, res) {
+    try {
+        const { userId } = req.user;
+        const { transferAmount, prosperaId } = req.body;
+
+        if (!transferAmount || !prosperaId) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        const tokenNetworkId = await getPusdTokenNetworkId();
+
+        const amountDecimal = new Prisma.Decimal(transferAmount);
+
+        // fetch sender user for email/phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const result = await prisma.$transaction(async (tx) => {
+            const recipientAcc = await tx.user.findUnique({
+                where: { prosperaId },
+                select: { id: true },
+            });
+
+            if (!recipientAcc) {
+                throw new Error("Recipient account not found");
+            }
+
+            const sender = await tx.tokenHoldings.findUnique({
+                where: { userId: userId },
+                select: { liquidTokens: true },
+            });
+
+            if (!sender) {
+                throw new Error("Sender token account not found");
+            }
+
+            if (sender.liquidTokens.lt(amountDecimal)) {
+                throw new Error("Insufficient balance");
+            }
+
+            // create withdrawal request for recipient
+            const withdrawalRequest = await tx.cryptoWithdrawalRequest.create({
+                data: {
+                    userId,
+                    amount: amountDecimal,
+                    tokenNetworkId,
+                    destination: prosperaId,
+                    requestType: 'TRANSFER',
+                },
+            });
+
+            return { success: true, transferred: amountDecimal.toString(), withdrawalRequest };
+        });
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'CRYPTO_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'CRYPTO_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, result, "Transfer Request Created. Awaiting Verification.");
+    } catch (error) {
+        logger.error("Error in initiateWithdrawal:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/verify-email:
+ *   post:
+ *     summary: Verify withdrawal email OTP
+ *     description: Verifies the OTP sent to the user's registered email for a crypto withdrawal request. Marks `emailVerified` as true once verified.  
+ *                  If MFA is also verified, withdrawal can proceed; otherwise, MFA verification is still required.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *               - otp
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the withdrawal request
+ *                 example: "cuid12345"
+ *               otp:
+ *                 type: string
+ *                 description: One-time password sent to the user's email
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Email OTP verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Email verified successfully. MFA is still pending.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: "cuid12345"
+ *                     mfaVerified:
+ *                       type: boolean
+ *                       example: false
+ *       400:
+ *         description: Bad Request (missing fields, invalid OTP, or already verified)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid OTP
+ *                 message:
+ *                   type: string
+ *                   example: The provided OTP is incorrect
+ *       401:
+ *         description: Unauthorized (OTP not found or expired, unauthorized user)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: OTP expired
+ *       404:
+ *         description: Withdrawal request not found or does not belong to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request not found
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
+ */
+export async function verifyWithdrawalEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId, otp } = req.body;
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+
+        if (!withdrawalRequestId || !otp) {
+            return sendError(res, "Missing fields", "withdrawalRequestId and otp are required", 400);
+        }
+
+        // Fetch withdrawal request
+        const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        if (withdrawalRequest.emailVerified) {
+            return sendError(res, "Already Verified", "Email OTP already verified", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true, phoneNumber: true },
+        });
+
+        // Verify OTP
+        const record = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: 'CRYPTO_WITHDRAWAL',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!record) {
+            return sendError(res, 'OTP not found", "No OTP found for withdrawal', 401);
+        }
+
+        if (new Date(record.expiresAt) < new Date()) {
+            await prisma.userOtp.delete({ where: { id: record.id } });
+            return sendError(res, 'OTP expired', 'Unauthorized', 401);
+        }
+
+        if (record.code !== otp) {
+            return sendError(res, "Invalid OTP", "The provided OTP is incorrect", 400);
+        }
+
+        // Mark emailVerified = true
+        const updatedWithdrawal = await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawalRequestId },
+            data: { emailVerified: true },
+        });
+
+        // Consume OTP (delete after success)
+        await prisma.userOtp.delete({ where: { id: record.id } });
+
+        // Response depends on mfa verification status
+        const message = updatedWithdrawal.mfaVerified
+            ? "Email verified successfully. MFA already verified."
+            : "Email verified successfully. MFA is still pending.";
+
+        return sendSuccess(res, { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified }, message);
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/resend-email-otp:
+ *   post:
+ *     summary: Resend withdrawal email OTP
+ *     description: Resends a new OTP to the user's registered email for crypto withdrawal verification.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal OTP resent successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     email:
+ *                       type: string
+ *                       example: johndoe@example.com
+ *       400:
+ *         description: User not found or missing email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Bad Request
+ *                 message:
+ *                   type: string
+ *                   example: User not found or missing email
+ *       401:
+ *         description: Unauthorized (missing or invalid token)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *       500:
+ *         description: Internal Server Error (failed to send email or DB issue)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
+ */
+export async function resendWithdrawalEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+
+        // Fetch user email & phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user || !user.email) {
+            return sendError(res, "User not found or missing email", "Bad Request", 400);
+        }
+
+        // Generate new OTP
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
+
+        // Send OTP email
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "CRYPTO_WITHDRAWAL");
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        // Save OTP in DB (upsert so existing record is replaced)
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: "CRYPTO_WITHDRAWAL",
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: "CRYPTO_WITHDRAWAL",
+            },
+        });
+
+        return sendSuccess(res, { email: user.email }, "Withdrawal OTP resent successfully");
+    } catch (error) {
+        logger.error("Error in resendWithdrawalEmailOtp:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/verify-mfa:
+ *   post:
+ *     summary: Verify MFA code for a withdrawal request
+ *     description: >
+ *       Verifies the user's MFA (TOTP) code for a pending crypto withdrawal request.  
+ *       Email OTP must be verified first before this step.  
+ *       On success, the withdrawal request is updated to **AWAITING_ADMIN_APPROVAL**.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *               - mfaCode
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the withdrawal request
+ *                 example: "wd_1234567890abcdef"
+ *               mfaCode:
+ *                 type: string
+ *                 description: The 6-digit MFA code generated by the authenticator app
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: MFA verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: MFA verified successfully. Email OTP is still pending.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: "wd_1234567890abcdef"
+ *                     emailVerified:
+ *                       type: boolean
+ *                       example: false
+ *       400:
+ *         description: Missing fields, MFA not enabled, or already verified
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: MFA Not Enabled
+ *                 message:
+ *                   type: string
+ *                   example: MFA not set up for this user
+ *       401:
+ *         description: Unauthorized or Invalid MFA code
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid Code
+ *                 message:
+ *                   type: string
+ *                   example: MFA code is incorrect
+ *       403:
+ *         description: Email OTP not verified yet
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Forbidden
+ *                 message:
+ *                   type: string
+ *                   example: Email OTP not verified yet
+ *       404:
+ *         description: Withdrawal request not found or does not belong to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request not found
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
+ */
+export async function verifyWithdrawalMfa(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId, mfaCode } = req.body;
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+
+        if (!withdrawalRequestId || !mfaCode) {
+            return sendError(res, "Missing fields", "withdrawalRequestId and mfaCode are required", 400);
+        }
+
+        // Fetch withdrawal request
+        const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        if (withdrawalRequest.mfaVerified) {
+            return sendError(res, "Already Verified", "MFA already verified", 400);
+        }
+
+        // Fetch user MFA secret
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { mfaSecret: true },
+        });
+
+        if (!user || !user.mfaSecret) {
+            return sendError(res, "MFA Not Enabled", "MFA not set up for this user", 400);
+        }
+
+        // Verify MFA Code using speakeasy
+        const verified = speakeasy.totp.verify({
+            secret: user.mfaSecret,
+            encoding: "base32",
+            token: mfaCode,
+            window: 1, // allow small time drift
+        });
+
+        if (!verified) {
+            return sendError(res, "Invalid Code", "MFA code is incorrect", 401);
+        }
+
+        // Mark MFA as verified
+        const updatedWithdrawal = await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawalRequestId },
+            data: {
+                mfaVerified: true,
+                status: 'AWAITING_ADMIN_APPROVAL'
+            },
+        });
+
+        // Response depends on email verification status
+        const message = updatedWithdrawal.emailVerified
+            ? "MFA verified successfully. Email OTP already verified."
+            : "MFA verified successfully. Email OTP is still pending.";
+
+        return sendSuccess(res, { withdrawalRequestId, emailVerified: updatedWithdrawal.emailVerified }, message);
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/prospera-trns/request-complete:
+ *   post:
+ *     summary: Approve a crypto withdrawal request
+ *     description: >
+ *       Admin-only endpoint to approve and execute a pending withdrawal request.  
+ *       This deducts the requested amount from the sender’s holdings and credits it to the recipient.  
+ *       Only withdrawal requests in **AWAITING_ADMIN_APPROVAL** state with both **Email OTP** and **MFA verified** can be approved.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the withdrawal request to approve
+ *                 example: "wr_1234567890abcdef"
+ *     responses:
+ *       200:
+ *         description: Withdrawal approved and completed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Transfer executed and completed
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: "wr_1234567890abcdef"
+ *       400:
+ *         description: Invalid request state / Missing fields / Not verified / Insufficient balance
+ *       401:
+ *         description: Unauthorized (user not logged in or not admin)
+ *       404:
+ *         description: Withdrawal request not found / Recipient not found / Sender vault not found
+ *       500:
+ *         description: Internal server error
+ */
+export async function approveProsperaTransferRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+        if (!withdrawalRequestId) {
+            return sendError(res, "Missing fields", "withdrawalRequestId is required", 400);
+        }
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+        if (!withdrawalRequestId) {
+            return sendError(res, "Missing fields", "withdrawalRequestId is required", 400);
+        }
+
+        // Load request
+        const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawalRequest.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawalRequest.status}`,
+                400
+            );
+        }
+
+        if (!withdrawalRequest.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawalRequest.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: withdrawalRequest.userId },
+            select: { prosperaId: true },
+        });
+
+        if (!user || !user.prosperaId) {
+            return sendError(res, "Sender account not found", "Bad Request", 400);
+        }
+        // fetch sender vault
+        const senderVault = await prisma.userVault.findFirst({
+            where: { userId: withdrawalRequest.userId },
+        });
+        if (!senderVault) {
+            return sendError(res, "Sender vault not found", "Bad Request", 400);
+        }
+
+        // fetch recipient user first
+        const recipientUser = await prisma.user.findUnique({
+            where: { prosperaId: withdrawalRequest.destination },
+            select: { id: true },
+        });
+        if (!recipientUser) {
+            return sendError(res, "Recipient account not found", "Bad Request", 400);
+        }
+
+        // fetch recipient vault
+        const recipientVault = await prisma.userVault.findFirst({
+            where: { userId: recipientUser.id },
+        });
+        if (!recipientVault) {
+            return sendError(res, "Recipient vault not found", "Bad Request", 400);
+        }
+
+
+        // Execute transfer atomically
+        await prisma.$transaction(async (tx) => {
+            // re-read inside transaction (best practice)
+            const wr = await tx.cryptoWithdrawalRequest.findUnique({
+                where: { id: withdrawalRequestId },
+            });
+
+            const transferAmount = wr.amount; // Prisma Decimal
+            const senderId = wr.userId;
+
+            // ensure sender holdings exist
+            const sender = await tx.tokenHoldings.findUnique({
+                where: { userId: senderId },
+                select: { liquidTokens: true },
+            });
+
+            if (!sender) {
+                // mark failed and abort
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Sender token account not found");
+            }
+
+            if (sender.liquidTokens.lt(transferAmount)) {
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Insufficient balance");
+            }
+
+            // find recipient user by prosperaId (destination stores prosperaId)
+            const recipientUser = await tx.user.findUnique({
+                where: { prosperaId: wr.destination },
+                select: { id: true },
+            });
+
+            if (!recipientUser) {
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Recipient account not found");
+            }
+
+            const recipientId = recipientUser.id;
+
+            // Deduct from sender
+            await tx.tokenHoldings.update({
+                where: { userId: senderId },
+                data: { liquidTokens: { decrement: transferAmount } },
+            });
+
+            // Credit recipient (upsert)
+            await tx.tokenHoldings.upsert({
+                where: { userId: recipientId },
+                update: { liquidTokens: { increment: transferAmount } },
+                create: {
+                    userId: recipientId,
+                    liquidTokens: transferAmount,
+                },
+            });
+
+            // Mark request completed and add internal txId
+            await tx.cryptoWithdrawalRequest.update({
+                where: { id: wr.id },
+                data: {
+                    status: "COMPLETED",
+                },
+            });
+
+            await createTransaction({
+                userId: senderId,
+                vaultId: senderVault.id,
+                tokenNetworkId: wr.tokenNetworkId,
+                type: "TRANSFER",
+                status: "COMPLETED",
+                amount: transferAmount,
+                sourceAddress: user.prosperaId,
+                destinationAddress: withdrawalRequest.destination,
+                metadata: {
+                    withdrawalRequestId: wr.id,
+                    role: "SENDER",
+                    approvedBy: "ADMIN",
+                },
+            });
+
+            await createTransaction({
+                userId: recipientId,
+                vaultId: recipientVault.id,
+                tokenNetworkId: wr.tokenNetworkId,
+                type: "TRANSFER",
+                status: "COMPLETED",
+                amount: transferAmount,
+                metadata: {
+                    withdrawalRequestId: wr.id,
+                    role: "RECIPIENT",
+                    approvedBy: "ADMIN",
+                },
+            });
+        }, {
+            maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
+            timeout: 20000,   // transaction must finish within 20s (default 5000ms)
+        });
+
+        return sendSuccess(res, { withdrawalRequestId }, "Transfer executed and completed");
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/crypto/request:
+ *   post:
+ *     summary: Initiate a crypto withdrawal
+ *     description: >
+ *       Initiates a new crypto withdrawal request for a user.  
+ *       This will create a pending withdrawal, send an **Email OTP**,  
+ *       and require subsequent verification steps (**Email OTP** and **MFA**)  
+ *       before admin approval and execution.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - destination
+ *               - tokenId
+ *               - networkId
+ *               - amount
+ *             properties:
+ *               destination:
+ *                 type: string
+ *                 description: Destination ProsperA ID or wallet address
+ *                 example: "prospera_abc123"
+ *               tokenId:
+ *                 type: string
+ *                 description: Token identifier
+ *                 example: "usdt"
+ *               networkId:
+ *                 type: string
+ *                 description: Blockchain network identifier
+ *                 example: "ethereum"
+ *               amount:
+ *                 type: number
+ *                 format: decimal
+ *                 description: Amount to withdraw
+ *                 example: 150.75
+ *     responses:
+ *       200:
+ *         description: Withdrawal request created successfully, OTP sent to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "wr_1234567890abcdef"
+ *                     userId:
+ *                       type: string
+ *                       example: "user_12345"
+ *                     tokenNetworkId:
+ *                       type: string
+ *                       example: "tn_98765"
+ *                     destination:
+ *                       type: string
+ *                       example: "prospera_abc123"
+ *                     amount:
+ *                       type: number
+ *                       example: 150.75
+ *       400:
+ *         description: Invalid input (missing fields, invalid amount, insufficient balance, etc.)
+ *       401:
+ *         description: Unauthorized (user not authenticated)
+ *       404:
+ *         description: User vault not found
+ *       500:
+ *         description: Internal server error
+ */
+export async function initiateCryptoWithdrawal(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { destination, tokenId, networkId, amount } = req.body;
+
+        // fetch sender user for email/phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        // 1. Validate input
+        if (!destination || !tokenId || !networkId || !amount) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (isNaN(amount) || parseFloat(amount) <= 0) {
+            return sendError(res, "Invalid withdrawal amount", "Bad Request", 400);
+        }
+
+        const tokenNetwork = await getTokenNetwork(tokenId, networkId);
+        if (!tokenNetwork) {
+            return sendError(res, "Invalid token or network", "Bad Request", 400);
+        }
+
+        const tokenNetworkId = tokenNetwork.id;
+
+        // const isValid = await fireblocks.validateAddress(tokenNetwork.fireblocksAssetId, destination);
+        // if (!isValid.valid) {
+        //     return sendError(res, "Invalid or unsupported destination address", "Bad Request", 400);
+        // }
+
+        // 2. Check if user has enough balance
+        const userVault = await prisma.userVault.findUnique({
+            where: { userId },
+            select: { id: true },
+        });
+
+        if (!userVault) {
+            return sendError(res, "User vault not found", "Not Found", 404);
+        }
+
+        // 3. Get wallet inside that vault
+        const wallet = await prisma.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: userVault.id,
+                    tokenNetworkId,
+                },
+            },
+        });
+
+        if (!wallet || wallet.amount.lt(amount)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // 3. Create withdrawal request
+        const withdrawal = await prisma.cryptoWithdrawalRequest.create({
+            data: {
+                userId,
+                tokenNetworkId,
+                destination,
+                amount: new Decimal(amount),
+                requestType: 'WITHDRAW',
+            },
+        });
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'CRYPTO_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'CRYPTO_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, withdrawal, "Withdrawal request initiated");
+    } catch (error) {
+        logger.error("Error in initiateCryptoWithdrawal:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/crypto/request-complete:
+ *   post:
+ *     summary: Approve a crypto withdrawal request
+ *     description: >
+ *       This endpoint allows an **admin** to approve a pending withdrawal request.  
+ *       Once approved, a Fireblocks transaction is initiated and the withdrawal status is updated to `PROCESSING`.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalId
+ *             properties:
+ *               withdrawalId:
+ *                 type: string
+ *                 example: "clz9v6r8s0000yqxp23h3d9r0"
+ *     responses:
+ *       200:
+ *         description: Withdrawal approved and sent to Fireblocks
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal approved and sent to Fireblocks
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "clz9v6r8s0000yqxp23h3d9r0"
+ *                     status:
+ *                       type: string
+ *                       example: PROCESSING
+ *       400:
+ *         description: Bad Request - Missing or invalid withdrawalId, or invalid withdrawal state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized - Missing/invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Withdrawal not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+export async function approveCryptoWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalId } = req.body;
+        if (!withdrawalId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal
+        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                400
+            );
+        }
+
+        if (!withdrawal.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawal.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const tokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.tokenNetworkId },
+        });
+        if (!tokenNetwork) {
+            return sendError(res, "Token network not found", "Bad Request", 400);
+        }
+        console.log(tokenNetwork);
+
+        const adminVaultId = await getAdminVaultId();
+
+        // 2. Initiate Fireblocks transfer
+        const txPayload = {
+            assetId: tokenNetwork.fireblocksAssetId,
+            source: {
+                type: "VAULT_ACCOUNT",
+                id: adminVaultId, // user's Fireblocks vault
+            },
+            destination: {
+                type: "ONE_TIME_ADDRESS",
+                oneTimeAddress: {
+                    address: withdrawal.destination,
+                },
+            },
+            amount: withdrawal.amount.toString(),
+            extraParameters: {
+                customerRefId: withdrawal.id,
+            },
+        };
+
+
+        const fireblocksTx = await fireblocks.createTransaction(txPayload);
+
+        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
+        const updated = await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawalId },
+            data: {
+                status: "PROCESSING",
+            },
+        });
+
+        return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
+    } catch (error) {
+        console.error(error.response || error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/requests:
+ *   get:
+ *     summary: Get all withdrawal requests FOR ADMIN
+ *     description: Fetch a paginated list of withdrawal requests filtered by request type and status.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: requestType
+ *         required: true
+ *         schema:
+ *           type: string
+ *           example: TRANSFER
+ *         description: Type of withdrawal request (e.g., TRANSFER, WITHDRAWAL).
+ *       - in: query
+ *         name: status
+ *         required: false
+ *         schema:
+ *           type: string
+ *           example: AWAITING_ADMIN_APPROVAL
+ *         description: Status of withdrawal requests to filter.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *         description: Page number for pagination.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *         description: Number of records per page.
+ *     responses:
+ *       200:
+ *         description: Withdrawal requests fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal requests fetched successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     data:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: cmf0zam3n001k5t08vxe0t7wl
+ *                           userId:
+ *                             type: string
+ *                             example: cmf0xnqj0000a5t08th2mv9w4
+ *                           amount:
+ *                             type: string
+ *                             example: "5"
+ *                           tokenNetworkId:
+ *                             type: string
+ *                             example: cmett49kg0003bmyc1l283q8d
+ *                           destination:
+ *                             type: string
+ *                             example: PROSPERA-94129EFD-9245-4F8A-A366-F3B54EB01FC9
+ *                           status:
+ *                             type: string
+ *                             example: AWAITING_ADMIN_APPROVAL
+ *                           requestType:
+ *                             type: string
+ *                             example: TRANSFER
+ *                           emailVerified:
+ *                             type: boolean
+ *                             example: true
+ *                           mfaVerified:
+ *                             type: boolean
+ *                             example: true
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T10:30:26.915Z
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T10:31:24.817Z
+ *                           user:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: cmf0xnqj0000a5t08th2mv9w4
+ *                               email:
+ *                                 type: string
+ *                                 example: mdamir@prospera.global
+ *                               prosperaId:
+ *                                 type: string
+ *                                 example: PROSPERA-123B7F61-4337-475B-AA31-BD16C3CBC155
+ *                               name:
+ *                                 type: string
+ *                                 example: md amir
+ *                               phoneNumber:
+ *                                 type: string
+ *                                 example: +918757358034
+ *                     pagination:
+ *                       type: object
+ *                       properties:
+ *                         total:
+ *                           type: integer
+ *                           example: 3
+ *                         page:
+ *                           type: integer
+ *                           example: 1
+ *                         limit:
+ *                           type: integer
+ *                           example: 10
+ *                         totalPages:
+ *                           type: integer
+ *                           example: 1
+ *       400:
+ *         description: Validation Error - Missing requestType
+ *       401:
+ *         description: Unauthorized - Missing or invalid token
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function getAllWithdrawRequests(req, res) {
+    try {
+        const { requestType, status, page = 1, limit = 10 } = req.query;
+
+        if (!requestType) {
+            return sendError(res, "Validation Error", "requestType is required", 400);
+        }
+
+        const pageNumber = parseInt(page, 10) || 1;
+        const pageSize = parseInt(limit, 10) || 10;
+        const skip = (pageNumber - 1) * pageSize;
+
+        const [requests, totalCount] = await Promise.all([
+            prisma.cryptoWithdrawalRequest.findMany({
+                where: {
+                    requestType,
+                    status: status || "AWAITING_ADMIN_APPROVAL",
+                },
+                include: {
+                    user: {
+                        select: {
+                            id: true,
+                            email: true,
+                            prosperaId: true,
+                            name: true,
+                            phoneNumber: true,
+                        },
+                    },
+                },
+                orderBy: { createdAt: "desc" },
+                skip,
+                take: pageSize,
+            }),
+            prisma.cryptoWithdrawalRequest.count({
+                where: {
+                    requestType,
+                    status: status || "AWAITING_ADMIN_APPROVAL",
+                },
+            }),
+        ]);
+
+        return sendSuccess(res, {
+            data: requests,
+            pagination: {
+                total: totalCount,
+                page: pageNumber,
+                limit: pageSize,
+                totalPages: Math.ceil(totalCount / pageSize),
+            },
+        }, "Withdrawal requests fetched successfully");
+    } catch (error) {
+        logger.error("Error in getAllWithdrawRequests:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/transcations:
+ *   get:
+ *     summary: Get user withdrawal requests
+ *     description: Fetch a paginated list of withdrawal requests for the authenticated user, optionally filtered by status.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [PENDING_VERIFICATION, AWAITING_ADMIN_APPROVAL, PROCESSING, APPROVED, REJECTED, COMPLETED, FAILED]
+ *           example: PENDING_VERIFICATION
+ *         description: Filter withdrawal requests by status.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *         description: Page number for pagination.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *         description: Number of records per page.
+ *     responses:
+ *       200:
+ *         description: User withdrawal requests fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: User withdrawal requests fetched successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     data:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: cmf0wp4on0005bm4hg5mpiwc3
+ *                           userId:
+ *                             type: string
+ *                             example: cmer146vw0008bm0ain16nbef
+ *                           amount:
+ *                             type: string
+ *                             example: "100"
+ *                           tokenNetworkId:
+ *                             type: string
+ *                             example: cmett49kg0003bmyc1l283q8d
+ *                           destination:
+ *                             type: string
+ *                             example: PROSPERA-513A4D4F-6D4E-4E09-935B-9C67D6754CD7
+ *                           status:
+ *                             type: string
+ *                             enum: [PENDING_VERIFICATION, AWAITING_ADMIN_APPROVAL, PROCESSING, APPROVED, REJECTED, COMPLETED, FAILED]
+ *                             example: PENDING_VERIFICATION
+ *                           requestType:
+ *                             type: string
+ *                             example: TRANSFER
+ *                           emailVerified:
+ *                             type: boolean
+ *                             example: false
+ *                           mfaVerified:
+ *                             type: boolean
+ *                             example: false
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T09:17:45.335Z
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: 2025-09-01T09:17:45.335Z
+ *                     pagination:
+ *                       type: object
+ *                       properties:
+ *                         total:
+ *                           type: integer
+ *                           example: 20
+ *                         page:
+ *                           type: integer
+ *                           example: 1
+ *                         limit:
+ *                           type: integer
+ *                           example: 10
+ *                         totalPages:
+ *                           type: integer
+ *                           example: 2
+ *       400:
+ *         description: Validation Error - Invalid status
+ *       401:
+ *         description: Unauthorized - User authentication required
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function getUserWithdrawRequests(req, res) {
+    try {
+        const { userId } = req.user || {};
+        const { status, page = 1, limit = 10 } = req.query;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "User authentication required", 401);
+        }
+
+        const VALID_STATUSES = [
+            "PENDING_VERIFICATION",
+            "AWAITING_ADMIN_APPROVAL",
+            "PROCESSING",
+            "APPROVED",
+            "REJECTED",
+            "COMPLETED",
+            "FAILED",
+        ];
+
+        // Validate status if provided
+        if (status && !VALID_STATUSES.includes(status)) {
+            return sendError(res, "Validation Error", `Invalid status: ${status}`, 400);
+        }
+
+        const pageNumber = parseInt(page, 10) || 1;
+        const pageSize = parseInt(limit, 10) || 10;
+        const skip = (pageNumber - 1) * pageSize;
+
+        const [requests, totalCount] = await Promise.all([
+            prisma.cryptoWithdrawalRequest.findMany({
+                where: {
+                    userId,
+                    ...(status ? { status } : {}), // optional filter by status
+                },
+                orderBy: { createdAt: "desc" },
+                skip,
+                take: pageSize,
+            }),
+            prisma.cryptoWithdrawalRequest.count({
+                where: {
+                    userId,
+                    ...(status ? { status } : {}),
+                },
+            }),
+        ]);
+
+        return sendSuccess(res, {
+            data: requests,
+            pagination: {
+                total: totalCount,
+                page: pageNumber,
+                limit: pageSize,
+                totalPages: Math.ceil(totalCount / pageSize),
+            },
+        }, "User withdrawal requests fetched successfully");
+    } catch (error) {
+        logger.error("Error in getUserWithdrawRequests:", error);
+        return sendError(res, "Internal Server Error", "Server Error", 500);
+    }
+}
+
+export async function initiateCryptoConvertRequest(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { fromTokenId, fromNetworkId, toTokenId, toNetworkId, amount } = req.body;
+
+        if (!fromTokenId || !fromNetworkId || !toTokenId || !toNetworkId || !amount) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (isNaN(amount) || parseFloat(amount) <= 0) {
+            return sendError(res, "Invalid conversion amount", "Bad Request", 400);
+        }
+
+        const fromTokenNetwork = await getTokenNetwork(fromTokenId, fromNetworkId);
+        if (!fromTokenNetwork) {
+            return sendError(res, "Invalid from token or network", "Bad Request", 400);
+        }
+
+        const toTokenNetwork = await getTokenNetwork(toTokenId, toNetworkId);
+        if (!toTokenNetwork) {
+            return sendError(res, "Invalid to token or network", "Bad Request", 400);
+        }
+
+        if (fromTokenNetwork.id === toTokenNetwork.id) {
+            return sendError(res, "From and To token networks must be different", "Bad Request", 400);
+        }
+
+        // 2. Check if user has enough balance
+        const userVault = await prisma.userVault.findUnique({
+            where: { userId },
+            select: { id: true },
+        });
+
+        if (!userVault) {
+            return sendError(res, "User vault not found", "Not Found", 404);
+        }
+
+        // 3. Get wallet inside that vault
+        const wallet = await prisma.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: userVault.id,
+                    tokenNetworkId: fromTokenNetwork.id,
+                },
+            },
+        });
+
+        if (!wallet || wallet.amount.lt(amount)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // 3. Create conversion request
+        const conversion = await prisma.cryptoWithdrawalRequest.create({
+            data: {
+                userId,
+                tokenNetworkId: fromTokenNetwork.id,
+                destination: toTokenNetwork.id,
+                amount: new Decimal(amount),
+                requestType: 'CONVERT',
+            },
+        });
+
+        return sendSuccess(res, conversion, "Conversion request initiated", 201);
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function approveCryptoConvertRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalId } = req.body;
+        if (!withdrawalId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal
+        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                400
+            );
+        }
+
+        if (!withdrawal.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawal.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const toTokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.tokenNetworkId },
+        });
+        if (!toTokenNetwork) {
+            return sendError(res, "Token network not found", "Bad Request", 400);
+        }
+
+        const fromTokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.destination },
+        });
+        if (!fromTokenNetwork) {
+            return sendError(res, "Token network not found", "Bad Request", 400);
+        }
+
+        const adminVaultId = await getAdminVaultId();
+
+        // 2. Initiate Fireblocks transfer
+
+
+        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
+        // const updated = await prisma.cryptoWithdrawalRequest.update({
+        //     where: { id: withdrawalId },
+        //     data: {
+        //         status: "PROCESSING",
+        //     },
+        // });
+
+        return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
+    } catch (error) {
+        console.error(error.response || error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}

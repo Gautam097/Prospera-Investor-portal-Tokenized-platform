@@ -120,9 +120,19 @@ export async function formatBankAccountForDisplay(account) {
         maskedAccountNumber: `****${account.encryptedAccountNumber.slice(-4)}`,
         // Show partial routing info (first 4 digits if needed)
         bankInfo: `${account.bankName} - ${account.bankCity || 'N/A'}`,
+        bankAddress: account.bankAddress,
+        branchName: account.branchName,
         isDefault: account.isDefault,
         isActive: account.isActive,
+        seonSecurityScore: account.seonSecurityScore,
         isVerified: account.isVerified,
+        isNostroAccount: account.isNostroAccount || false,
+        nostroBankName: account.nostroBankName || null,
+        nostroAccountNumber: account.nostroAccountNumber || null,
+        nostroBankswiftCode: account.nostroBankswiftCode || null,
+        nostroBankswiftFee: account.nostroBankswiftFee || null,
+        nostroBankCountry: account.nostroBankCountry || null,
+        nostroBankAddress: account.nostroBankAddress || null,
         verifiedAt: account.verifiedAt,
         createdAt: account.createdAt
     };

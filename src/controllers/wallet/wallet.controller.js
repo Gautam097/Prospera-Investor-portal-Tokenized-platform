@@ -5,9 +5,11 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
-import { createTransaction } from '../../models/transaction.model.js';
+import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
-import { getTokenNetworkId } from '../../models/wallet.models.js';
+import { getTokenNetwork } from '../../models/wallet.models.js';
+import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
+import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -125,7 +127,7 @@ export const seedWalletForUser = async (req, res) => {
 
 /**
  * @swagger
- * /wallet/details:
+ * /wallet:
  *   get:
  *     summary: Get user wallet details
  *     description: Fetches the authenticated user's wallet details, token holdings, and balances across networks.
@@ -274,6 +276,11 @@ export async function getUserWalletDetails(req, res) {
             include: {
                 preferredCurrency: true,
                 tokenHoldings: true,
+                fiatHoldings: {
+                    include: {
+                        currency: true,
+                    },
+                },
                 vault: {
                     include: {
                         wallets: {
@@ -321,11 +328,16 @@ export async function getUserWalletDetails(req, res) {
             return acc;
         }, {});
 
-        const mergedWallets = Object.values(wallets).map((entry) => ({
+        let mergedWallets = Object.values(wallets).map((entry) => ({
             token: entry.token,
             amount: entry.totalAmount.toString(),
             networks: entry.networks,
         }));
+
+        // ✅ Sort wallets by token name
+        mergedWallets = mergedWallets.sort((a, b) =>
+            a.token.name.localeCompare(b.token.name)
+        );
 
         // ================================
         // Token Holdings (Staked + Liquid)
@@ -356,6 +368,7 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         return sendSuccess(res, {
             preferredCurrency: preferredCurrencyCode,
+            fiatHoldings: user.fiatHoldings || [],
             wallets: mergedWallets,
             tokenHoldings: {
                 liquid: liquidTokens,
@@ -598,7 +611,12 @@ export async function getUserRecentWalletTransactions(req, res) {
             prisma.cryptoTransaction.findMany({
                 where,
                 include: {
-                    tokenNetwork: true,
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
                     vault: true,
                 },
                 orderBy: { createdAt: "desc" },
@@ -624,73 +642,194 @@ export async function getUserRecentWalletTransactions(req, res) {
     }
 }
 
-export async function addWalletMoneyBankTransfer(req, res) {
+/**
+ * @swagger
+ * /wallet/fiat/bank-transfer:
+ *   post:
+ *     summary: Add fiat money using bank transfer
+ *     description: Initiates a bank transfer deposit into the user's wallet. A pending transaction is created until the transfer is confirmed externally.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - currencyId
+ *               - amount
+ *               - bankAccountId
+ *             properties:
+ *               currencyId:
+ *                 type: string
+ *                 example: "usd_12345"
+ *                 description: The ID of the fiat currency (from SupportedCurrency).
+ *               amount:
+ *                 type: number
+ *                 example: 500
+ *                 description: Amount to deposit (must be greater than 0).
+ *               bankAccountId:
+ *                 type: string
+ *                 example: "bank_acc_98765"
+ *                 description: ID of the linked bank account.
+ *     responses:
+ *       200:
+ *         description: Bank transfer initiated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Bank transfer initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     transactionId:
+ *                       type: string
+ *                       example: "txn_123456"
+ *                     status:
+ *                       type: string
+ *                       example: "PENDING"
+ *                     currency:
+ *                       type: string
+ *                       example: "USD"
+ *                     amount:
+ *                       type: string
+ *                       example: "500.00"
+ *                     method:
+ *                       type: string
+ *                       example: "Bank Transfer"
+ *                     bankName:
+ *                       type: string
+ *                       example: "Chase Bank"
+ *                     accountNumber:
+ *                       type: string
+ *                       example: "****5678"
+ *                     swiftCode:
+ *                       type: string
+ *                       example: "CHASUS33"
+ *                     beneficiaryName:
+ *                       type: string
+ *                       example: "John Doe"
+ *                     beneficiaryAddress:
+ *                       type: string
+ *                       example: "New York, NY"
+ *                     transactionStatus:
+ *                       type: string
+ *                       example: "Pending"
+ *                     estimatedProcessingTime:
+ *                       type: string
+ *                       example: "1–3 Business Days"
+ *                     message:
+ *                       type: string
+ *                       example: "Bank transfer initiated. Please complete the transfer from your bank."
+ *       400:
+ *         description: Invalid input or unsupported currency/bank account
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Invalid input"
+ *                 message:
+ *                   type: string
+ *                   example: "currencyId, amount, and bankAccountId are required"
+ *       401:
+ *         description: Unauthorized (missing or invalid JWT)
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function addFiatMoneyFromBankTransfer(req, res) {
     try {
         const userId = req.user?.userId;
         const {
-            currencyCode,
+            currencyId,
             amount,
-            bankName,
-            accountNumber,
-            swiftCode,
-            beneficiaryName,
-            beneficiaryAddress,
-            isNostro,
-            correspondentBankName,
-            nostroAccountNumber,
-            nostroSwiftCode,
-            nostroBankAccount,
-            nostroBankCountry,
-            swiftFee
+            bankAccountId,
         } = req.body;
+
+        if (!currencyId || !amount || !bankAccountId) {
+            return sendError(res, 'Invalid input', 'currencyId, amount, and bankAccountId are required', 400);
+        }
 
         if (!userId) {
             return sendError(res, 'Unauthorized', 'Missing user ID', 401);
         }
 
-        if (!currencyCode || !amount || isNaN(amount) || Number(amount) <= 0) {
-            return sendError(res, 'Invalid input', 'Invalid currency or amount', 400);
+        if (isNaN(amount) || Number(amount) <= 0) {
+            return sendError(res, 'Invalid amount', 'Invalid amount', 400);
         }
 
         const currency = await prisma.supportedCurrency.findUnique({
-            where: { code: currencyCode.toUpperCase() },
+            where: { id: currencyId },
         });
 
         if (!currency) {
             return sendError(res, 'Unsupported currency', 'Currency not found', 400);
         }
 
-        let wallet = await prisma.wallet.findUnique({ where: { userId } });
-
-        if (!wallet) {
-            wallet = await prisma.wallet.create({ data: { userId } });
+        const bankAccount = await getBankAccountById(bankAccountId, userId);
+        if (!bankAccount) {
+            return sendError(res, 'Bank account not found', 'Invalid bank account', 400);
         }
 
-        const tx = await prisma.transaction.create({
-            data: {
-                userId,
-                walletId: wallet.id,
-                type: 'BANK_TRANSFER',
-                status: 'PENDING',
-                amount: Number(amount),
-                currencySymbol: currency.code,
+        if (bankAccount.seonSecurityScore < 80) {
+            return sendError(res, 'Bank account not verified', 'Please verify your bank account before proceeding', 400);
+        }
 
-                bankName,
-                accountNumber,
-                swiftCode,
-                beneficiaryName,
-                beneficiaryAddress,
-                isNostro: isNostro || false,
-                correspondentBankName,
-                nostroAccountNumber,
-                nostroSwiftCode,
-                nostroBankAccount,
-                nostroBankCountry,
-                swiftFee: swiftFee ? Number(swiftFee) : null,
+        // Create a PENDING transaction record
+        const transaction = await createFiatTransaction({
+            userId,
+            type: 'DEPOSIT',
+            status: 'PENDING',
+            amount: new Prisma.Decimal(amount),
+            currencyId: currency.id,
+            paymentMethod: 'BANK_TRANSFER',
+            metadata: {
+                bankAccountId: bankAccount.id,
+                bankName: bankAccount.bankName,
+                accountHolderName: bankAccount.accountHolderName,
+                accountNumber: bankAccount.maskedAccountNumber,
+                swiftCode: bankAccount.swiftCode || null,
+                beneficiaryName: bankAccount.accountHolderName,
+                beneficiaryAddress: `${bankAccount.bankCity}, ${bankAccount.bankState}`,
             },
         });
 
-        return sendSuccess(res, tx, 'Bank transfer initiated. Awaiting confirmation.');
+        // In a real-world scenario, here we would integrate with a payment gateway or banking API
+        // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
+
+        // Build response payload
+        const responsePayload = {
+            transactionId: transaction.id,
+            status: transaction.status,
+            currency: currency.code,
+            amount: transaction.amount.toString(),
+            method: 'Bank Transfer',
+            bankName: bankAccount.bankName,
+            accountNumber: bankAccount.maskedAccountNumber,
+            swiftCode: bankAccount.swiftCode || 'N/A',
+            beneficiaryName: bankAccount.accountHolderName,
+            beneficiaryAddress: bankAccount.branchName || 'N/A',
+            transactionStatus: 'Pending',
+            estimatedProcessingTime: '1–3 Business Days',
+            message: 'Bank transfer initiated. Please complete the transfer from your bank.',
+        };
+
+        return sendSuccess(res, responsePayload, 'Bank transfer initiated');
     } catch (error) {
         logger.error('addWalletMoneyBankTransfer error:', error);
         return sendError(
@@ -702,63 +841,298 @@ export async function addWalletMoneyBankTransfer(req, res) {
     }
 }
 
-export async function confirmBankTransfer(req, res) {
+/**
+ * @swagger
+ * /wallet/fiat/card:
+ *   post:
+ *     summary: Add fiat money using a saved card
+ *     description: Initiates a deposit into the user's wallet using a saved card. A pending transaction is created until the card payment is confirmed externally.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - currencyId
+ *               - amount
+ *               - cardId
+ *             properties:
+ *               currencyId:
+ *                 type: string
+ *                 example: "usd_12345"
+ *                 description: The ID of the fiat currency (from SupportedCurrency).
+ *               amount:
+ *                 type: number
+ *                 example: 250
+ *                 description: Amount to deposit (must be greater than 0).
+ *               cardId:
+ *                 type: string
+ *                 example: "card_abc123"
+ *                 description: ID of the saved card.
+ *     responses:
+ *       200:
+ *         description: Card deposit initiated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Card deposit initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     transactionId:
+ *                       type: string
+ *                       example: "txn_7890"
+ *                     status:
+ *                       type: string
+ *                       example: "PENDING"
+ *                     amount:
+ *                       type: string
+ *                       example: "250"
+ *                     currency:
+ *                       type: string
+ *                       example: "USD"
+ *                     message:
+ *                       type: string
+ *                       example: Card payment initiated. Please wait for confirmation.
+ *       400:
+ *         description: Invalid input or unsupported currency/card
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Invalid input"
+ *                 message:
+ *                   type: string
+ *                   example: "currencyId, amount, and cardId are required"
+ *       401:
+ *         description: Unauthorized (missing or invalid JWT)
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function addFiatMoneyFromCard(req, res) {
     try {
-        const { transactionId } = req.body;
+        const userId = req.user?.userId;
+        const {
+            currencyId,
+            amount,
+            cardId,
+        } = req.body;
 
-        const tx = await prisma.transaction.findUnique({ where: { id: transactionId } });
-
-        if (!tx || tx.status !== 'PENDING' || tx.type !== 'BANK_TRANSFER') {
-            return sendError(res, 'Invalid transaction', 'Transaction not found or already processed', 400);
+        if (!currencyId || !amount || !cardId) {
+            return sendError(res, 'Invalid input', 'currencyId, amount, and cardId are required', 400);
         }
 
-        const currency = await prisma.supportedCurrency.findFirst({
-            where: { code: tx.currencySymbol },
+        if (!userId) {
+            return sendError(res, 'Unauthorized', 'Missing user ID', 401);
+        }
+
+        if (isNaN(amount) || Number(amount) <= 0) {
+            return sendError(res, 'Invalid amount', 'Invalid amount', 400);
+        }
+
+        const currency = await prisma.supportedCurrency.findUnique({
+            where: { id: currencyId },
         });
 
         if (!currency) {
-            return sendError(res, 'Currency error', 'Currency not found', 400);
+            return sendError(res, 'Unsupported currency', 'Currency not found', 400);
         }
 
-        const holding = await prisma.fiatHolding.findUnique({
-            where: {
-                walletId_currencyId: {
-                    walletId: tx.walletId,
-                    currencyId: currency.id,
-                },
+        const userCard = await getDecryptedCard(cardId, userId);
+        if (!userCard) {
+            return sendError(res, 'Card not found', 'Invalid Card', 400);
+        }
+
+        console.log(userCard);
+        if (userCard.seonSecurityScore < 80) {
+            return sendError(res, 'Card Seon verification Score low', 'Please verify your Card before proceeding', 400);
+        }
+
+        // Create a PENDING transaction record
+        const transaction = await createFiatTransaction({
+            userId,
+            type: 'DEPOSIT',
+            status: 'PENDING',
+            amount: new Prisma.Decimal(amount),
+            currencyId: currency.id,
+            paymentMethod: 'CARD',
+            metadata: {
+                cardId: userCard.id,
+                cardType: userCard.cardType,
+                cardHolderName: userCard.cardHolderName,
+                cardNumber: userCard.cardNumber,
             },
         });
 
-        if (holding) {
-            await prisma.fiatHolding.update({
-                where: {
-                    walletId_currencyId: {
-                        walletId: tx.walletId,
-                        currencyId: currency.id,
-                    },
-                },
-                data: {
-                    amount: {
-                        increment: tx.amount,
-                    },
-                },
-            });
-        } else {
-            await prisma.fiatHolding.create({
-                data: {
-                    walletId: tx.walletId,
-                    currencyId: currency.id,
-                    amount: tx.amount,
-                },
-            });
+        // In a real-world scenario, here we would integrate with a payment gateway or banking API
+        // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
+
+        return sendSuccess(res, {
+            transactionId: transaction.id,
+            status: transaction.status,
+            amount: transaction.amount.toString(),
+            currency: currency.code,
+            message: 'Bank transfer initiated. Please complete the transfer from your bank.',
+        }, 'Bank transfer initiated');
+    } catch (error) {
+        logger.error('addFiatMoneyFromCard error:', error);
+        return sendError(
+            res,
+            error.message || 'Internal Server Error',
+            'Failed to initiate card deposit',
+            500
+        );
+    }
+}
+
+/**
+ * @swagger
+ * /wallet/fiat-transfer/complete:
+ *   post:
+ *     summary: Confirm a bank transfer deposit
+ *     description: Confirms a pending bank transfer transaction and updates the user's fiat wallet balance.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - transactionId
+ *             properties:
+ *               transactionId:
+ *                 type: string
+ *                 example: "txn_123456"
+ *                 description: The ID of the pending fiat transaction.
+ *     responses:
+ *       200:
+ *         description: Bank transfer confirmed and wallet balance updated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Bank transfer confirmed and wallet updated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     transactionId:
+ *                       type: string
+ *                       example: "txn_123456"
+ *                     status:
+ *                       type: string
+ *                       example: "SUCCESS"
+ *                     amount:
+ *                       type: string
+ *                       example: "500.00"
+ *                     currencyId:
+ *                       type: string
+ *                       example: "usd_123"
+ *                     newBalance:
+ *                       type: string
+ *                       example: "1500.00"
+ *       400:
+ *         description: Invalid request (missing transactionId or wrong status)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Invalid transaction status"
+ *                 message:
+ *                   type: string
+ *                   example: "Transaction is already SUCCESS"
+ *       401:
+ *         description: Unauthorized (missing or invalid JWT)
+ *       404:
+ *         description: Transaction not found
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function confirmBankTransfer(req, res) {
+    try {
+        const { userId } = req.user;
+        const { transactionId } = req.body;
+
+        if (!transactionId) {
+            return sendError(res, 'Missing transactionId', 'transactionId is required', 400);
         }
 
-        await prisma.transaction.update({
+        const tx = await prisma.fiatTransaction.findUnique({
             where: { id: transactionId },
-            data: { status: 'COMPLETED' },
         });
 
-        return sendSuccess(res, null, 'Bank transfer confirmed and wallet updated');
+        if (!tx) {
+            return sendError(res, 'Transaction not found', 'Invalid transactionId', 404);
+        }
+
+        if (tx.status !== 'PENDING') {
+            return sendError(res, 'Invalid transaction status', `Transaction is already ${transaction.status}`, 400);
+        }
+
+        // Run in a transaction (atomic)
+        const [updatedTx, updatedHolding] = await prisma.$transaction([
+            prisma.fiatTransaction.update({
+                where: { id: transactionId },
+                data: { status: 'SUCCESS' },
+            }),
+            prisma.fiatHolding.upsert({
+                where: {
+                    userId_currencyId: {
+                        userId: tx.userId,
+                        currencyId: tx.currencyId,
+                    },
+                },
+                update: {
+                    amount: { increment: tx.amount },
+                },
+                create: {
+                    userId: tx.userId,
+                    currencyId: tx.currencyId,
+                    amount: tx.amount,
+                },
+            }),
+        ]);
+
+        return sendSuccess(res, {
+            transactionId: updatedTx.id,
+            status: updatedTx.status,
+            amount: updatedTx.amount.toString(),
+            currencyId: updatedTx.currencyId,
+            newBalance: updatedHolding.amount.toString(),
+        }, 'Bank transfer confirmed and wallet updated');
     } catch (error) {
         logger.error('confirmBankTransfer error:', error);
         return sendError(res, error.message || 'Internal Server Error', 'Failed to confirm transfer', 500);
@@ -865,14 +1239,19 @@ export async function getSupportedAssetsAndNetworks(req, res) {
             },
         });
 
-        const result = tokens.map(token => ({
+        // sort tokens by name (case-insensitive)
+        const sortedTokens = tokens.sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        );
+
+        const result = sortedTokens.map(token => ({
             id: token.id,
             code: token.code,
             name: token.name,
             symbol: token.symbol,
             logoUrl: token.logoUrl,
             networks: token.tokenNetworks
-                // .filter(tn => tn.network?.isActive)
+                .filter(tn => tn.network?.isActive)
                 .map(tn => ({
                     id: tn.network.id,
                     code: tn.network.code,
@@ -975,21 +1354,21 @@ export async function getReceivingAddress(req, res) {
             return sendError(res, "Validation Error", "tokenId and networkId are required", 400);
         }
 
-        let tokenNetworkId;
+        let tokenNetwork;
         try {
-            tokenNetworkId = await getTokenNetworkId(tokenId, networkId);
+            tokenNetwork = await getTokenNetwork(tokenId, networkId);
         } catch (err) {
-            logger.error("getTokenNetworkId failed:", err);
+            logger.error("getTokenNetwork failed:", err);
             return sendError(res, "Database Error", "Failed to fetch token-network mapping", 500);
         }
 
-        if (!tokenNetworkId) {
+        if (!tokenNetwork) {
             return sendError(res, "Not Found", "Token or network not supported", 404);
         }
 
         let wallet;
         try {
-            wallet = await createUserWallet(userId, tokenNetworkId);
+            wallet = await createUserWallet(userId, tokenNetwork.id);
         } catch (err) {
             logger.error("createUserWallet failed:", err);
             return sendError(res, "Internal Server Error", "Could not create wallet", 500);
@@ -1024,7 +1403,6 @@ export async function fireblockCryptoWebhook(req, res) {
 
         const { data } = event;
 
-
         // Only handle completed transaction status updates of type RECEIVE
         if (data.status !== "COMPLETED") {
             return sendSuccess(res, null, "Event ignored");
@@ -1033,6 +1411,17 @@ export async function fireblockCryptoWebhook(req, res) {
         // 🚨 Ignore internal transfers to Admin Vault
         if (data?.destination?.name === "Admin Vault") {
             return sendSuccess(res, null, "Admin Vault transfer ignored");
+        }
+
+        if (event.data.extraParameters) {
+            const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findFirst({
+                where: {
+                    id: event.data.extraParameters.customerRefId
+                }
+            });
+            if (withdrawalRequest) {
+                return withdrawalRequestHandler(res, withdrawalRequest, event);
+            }
         }
 
         const {
@@ -1097,8 +1486,6 @@ export async function fireblockCryptoWebhook(req, res) {
                 userVault: true,
             },
         });
-        console.log('sdfghjkjhgfd');
-
         if (!userWallet) {
             return sendError(
                 res,
@@ -1122,6 +1509,7 @@ export async function fireblockCryptoWebhook(req, res) {
             status: "COMPLETED",
             amount: new Decimal(netAmount),
             fireblocksTransactionId,
+            txHash: data.txHash || null,
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
@@ -1146,5 +1534,16 @@ export async function fireblockCryptoWebhook(req, res) {
         logger.error("fireblockCryptoWebhook error:", error);
         return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
 
+    }
+}
+
+export async function getcryptoAssets(req, res) {
+    try {
+        const assets = await getSupportedAssets();
+
+        return sendSuccess(res, assets, "Supported crypto assets fetched successfully");
+    } catch (error) {
+        logger.error("getcryptoAssets error:", error);
+        return sendError(res, "Internal Server Error", "Failed to fetch crypto assets", 500);
     }
 }

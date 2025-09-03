@@ -11,8 +11,8 @@ export async function createTransaction(data) {
         amount,
         fireblocksTransactionId = null,
         txHash = null,
-        sourceAddress,
-        destinationAddress,
+        sourceAddress = null,
+        destinationAddress = null,
         fee = null,
         metadata = {},
     } = data;
@@ -31,6 +31,40 @@ export async function createTransaction(data) {
                 txHash,
                 sourceAddress,
                 destinationAddress,
+                metadata,
+            },
+        });
+
+
+        return transaction;
+    } catch (error) {
+        console.error('Failed to create transaction:', error);
+        throw new Error('Transaction creation failed');
+    }
+}
+
+export async function createFiatTransaction(data) {
+    const {
+        userId,
+        type = 'DEPOSIT',
+        status = 'PENDING',
+        amount,
+        currencyId,
+        paymentMethod,
+        referenceId = null,
+        metadata = {},
+    } = data;
+
+    try {
+        const transaction = await prisma.fiatTransaction.create({
+            data: {
+                userId,
+                type,
+                status,
+                amount: new Decimal(amount),
+                currencyId,
+                paymentMethod,
+                referenceId,
                 metadata,
             },
         });

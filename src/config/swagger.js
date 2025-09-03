@@ -32,8 +32,8 @@ Useful links:
                 description: 'Local development server',
             },
             {
-                url: 'https://api.prospera.global/api/v1',
-                description: 'Production server',
+                url: 'https://devinvestor.prospera.global/api/v1',
+                description: 'Staging server',
             },
         ],
         tags: [
@@ -56,6 +56,26 @@ Useful links:
             {
                 name: 'payment-methods',
                 description: 'Endpoints related to payment methods operations.',
+            },
+            {
+                name: 'withdraw',
+                description: 'Endpoints related to withdraw operations.',
+            },
+            {
+                name: 'stake',
+                description: 'Endpoints related to stake operations.',
+            },
+            {
+                name: 'admin',
+                description: 'Endpoints related to admin operations.',
+            },
+            {
+                name: 'buyToken',
+                description: 'Endpoints related to buyToken operations.',
+            },
+            {
+                name: 'withdraw',
+                description: 'Endpoints related to withdraw operations.',
             },
         ],
         security: [

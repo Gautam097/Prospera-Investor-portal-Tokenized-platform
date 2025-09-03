@@ -120,6 +120,8 @@ export async function formatBankAccountForDisplay(account) {
         maskedAccountNumber: `****${account.encryptedAccountNumber.slice(-4)}`,
         // Show partial routing info (first 4 digits if needed)
         bankInfo: `${account.bankName} - ${account.bankCity || 'N/A'}`,
+        bankAddress: account.bankAddress || 'N/A',
+        branchName: account.branchName || 'N/A',
         isDefault: account.isDefault,
         isActive: account.isActive,
         seonSecurityScore: account.seonSecurityScore,

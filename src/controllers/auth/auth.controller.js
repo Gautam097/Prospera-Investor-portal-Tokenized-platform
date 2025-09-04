@@ -282,6 +282,90 @@ export async function registerInit(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/register/contact-info:
+ *   post:
+ *     summary: Register initial contact information
+ *     description: Stores initial user contact info (DOB, address, etc.) during registration and sends OTP to email/phone.
+ *     tags:
+ *       - auth
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - dob
+ *               - address
+ *               - country
+ *               - state
+ *               - zipCode
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: user@example.com
+ *               dob:
+ *                 type: string
+ *                 format: date
+ *                 example: 1995-08-15
+ *               address:
+ *                 type: string
+ *                 example: "123 Main St"
+ *               country:
+ *                 type: string
+ *                 example: "India"
+ *               state:
+ *                 type: string
+ *                 example: "Bihar"
+ *               zipCode:
+ *                 type: integer
+ *                 example: 800001
+ *     responses:
+ *       200:
+ *         description: OTP sent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: User has been added to the user table
+ *       400:
+ *         description: Bad Request (Missing/invalid fields)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Missing required fields
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Failed to initiate registration
+ */
+
 export async function registerInitContactinfo(req, res) {
   try {
     const { email, dob, address, country, state, zipCode } = req.body;

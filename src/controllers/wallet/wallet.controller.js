@@ -390,7 +390,7 @@ export async function getUserWalletDetails(req, res) {
  * /wallet/transactions:
  *   get:
  *     summary: Get recent wallet transactions
- *     description: Fetches recent wallet transactions for the authenticated user with support for pagination, filtering by type, status, and date range.
+ *     description: Fetches recent wallet transactions for the authenticated user. Supports pagination and filtering by type, status, date range, and transaction category (crypto or fiat).
  *     tags:
  *       - wallet
  *     security:
@@ -421,11 +421,21 @@ export async function getUserWalletDetails(req, res) {
  *           format: date-time
  *         description: Filter transactions created before this date
  *       - in: query
+ *         name: transactionType
+ *         schema:
+ *           type: string
+ *           enum: [crypto, fiat]
+ *           default: crypto
+ *         description: Transaction category (crypto or fiat)
+ *       - in: query
  *         name: type
  *         schema:
  *           type: string
  *           example: "DEPOSIT,WITHDRAWAL"
- *         description: Comma-separated list of transaction types (DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE)
+ *         description: |
+ *           Comma-separated list of transaction types.
+ *           - For crypto: DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE
+ *           - For fiat: DEPOSIT, WITHDRAWAL, PURCHASE, REFUND
  *       - in: query
  *         name: status
  *         schema:
@@ -451,114 +461,150 @@ export async function getUserWalletDetails(req, res) {
  *                   properties:
  *                     total:
  *                       type: integer
- *                       example: 8
+ *                       example: 2
  *                     page:
  *                       type: integer
  *                       example: 1
  *                     limit:
  *                       type: integer
  *                       example: 10
+ *                     transactionType:
+ *                       type: string
+ *                       example: "crypto"
  *                     transactions:
  *                       type: array
+ *                       description: Array of transactions (crypto or fiat depending on `transactionType`)
  *                       items:
- *                         type: object
- *                         properties:
- *                           id:
- *                             type: string
- *                             example: "cmerdr3ow0004bmd731lnczgc"
- *                           userId:
- *                             type: string
- *                             example: "cmer146vw0008bm0ain16nbef"
- *                           vaultId:
- *                             type: string
- *                             example: "cmer14diu000ibm0a5nu7zez0"
- *                           tokenNetworkId:
- *                             type: string
- *                             example: "cmeldksc2008d1fi4ychjyfc5"
- *                           type:
- *                             type: string
- *                             example: "DEPOSIT"
- *                           status:
- *                             type: string
- *                             example: "COMPLETED"
- *                           amount:
- *                             type: string
- *                             example: "0.0001"
- *                           fee:
- *                             type: string
- *                             nullable: true
- *                             example: null
- *                           fireblocksTransactionId:
- *                             type: string
- *                             example: "ecb114c9-0160-4a04-876d-e20e0723dbb7"
- *                           txHash:
- *                             type: string
- *                             nullable: true
- *                             example: null
- *                           sourceAddress:
- *                             type: string
- *                             example: "0x4B8310450F3Ea0c90bdB3e5050c03aD329256C42"
- *                           destinationAddress:
- *                             type: string
- *                             example: "0x40E6cc91C9d9cCBCeBBed7C45d8d2F8b8068E0B4"
- *                           createdAt:
- *                             type: string
- *                             format: date-time
- *                             example: "2025-08-25T17:17:29.072Z"
- *                           updatedAt:
- *                             type: string
- *                             format: date-time
- *                             example: "2025-08-25T17:17:29.072Z"
- *                           tokenNetwork:
- *                             type: object
+ *                         oneOf:
+ *                           - type: object
+ *                             description: Crypto transaction
  *                             properties:
  *                               id:
  *                                 type: string
- *                                 example: "cmeldksc2008d1fi4ychjyfc5"
- *                               tokenId:
- *                                 type: string
- *                                 example: "cmeqzdsop007mbmt2fqqqako9"
- *                               networkId:
- *                                 type: string
- *                                 example: "cmeldkslq008e1fi4yqxb8953"
- *                               fireblocksAssetId:
- *                                 type: string
- *                                 example: "ETH_TEST5"
- *                               isActive:
- *                                 type: boolean
- *                                 example: true
- *                           vault:
- *                             type: object
- *                             properties:
- *                               id:
- *                                 type: string
- *                                 example: "cmer14diu000ibm0a5nu7zez0"
+ *                                 example: "cmf3yzgz900027408sn0o3cy0"
  *                               userId:
  *                                 type: string
  *                                 example: "cmer146vw0008bm0ain16nbef"
- *                               fireblocksId:
+ *                               vaultId:
  *                                 type: string
- *                                 example: "7"
- *                               name:
+ *                                 example: "cmer14diu000ibm0a5nu7zez0"
+ *                               tokenNetworkId:
  *                                 type: string
- *                                 example: "PRSP-user-cmer146vw0008bm0ain16nbef-vault"
- *                               autoFuel:
- *                                 type: boolean
- *                                 example: true
- *                               hiddenOnUI:
- *                                 type: boolean
- *                                 example: false
+ *                                 example: "cmer4i4iv003jbm3ydr9kz84d"
+ *                               type:
+ *                                 type: string
+ *                                 example: "DEPOSIT"
  *                               status:
  *                                 type: string
- *                                 example: "ACTIVE"
+ *                                 example: "COMPLETED"
+ *                               amount:
+ *                                 type: string
+ *                                 example: "10"
+ *                               fee:
+ *                                 type: string
+ *                                 nullable: true
+ *                                 example: null
+ *                               fireblocksTransactionId:
+ *                                 type: string
+ *                                 example: "0dbce643-a6d0-4cb3-af42-2d93ea4d7d10"
+ *                               txHash:
+ *                                 type: string
+ *                                 example: "0x616fde6b7725201193853640d30ba977df3db1223cbf5fe56e551283f2f4281b"
+ *                               sourceAddress:
+ *                                 type: string
+ *                                 example: "0xF745b439965c66425958159e91E7e04224Fed29D"
+ *                               destinationAddress:
+ *                                 type: string
+ *                                 example: "0x40E6cc91C9d9cCBCeBBed7C45d8d2F8b8068E0B4"
  *                               createdAt:
  *                                 type: string
  *                                 format: date-time
- *                                 example: "2025-08-25T11:23:53.333Z"
+ *                                 example: "2025-09-03T12:45:05.589Z"
  *                               updatedAt:
  *                                 type: string
  *                                 format: date-time
- *                                 example: "2025-08-25T11:23:53.334Z"
+ *                                 example: "2025-09-03T12:45:05.589Z"
+ *                               tokenNetwork:
+ *                                 type: object
+ *                                 properties:
+ *                                   id:
+ *                                     type: string
+ *                                     example: "cmer4i4iv003jbm3ydr9kz84d"
+ *                                   fireblocksAssetId:
+ *                                     type: string
+ *                                     example: "USDC_AVAX_FUJI"
+ *                                   isActive:
+ *                                     type: boolean
+ *                                     example: true
+ *                               vault:
+ *                                 type: object
+ *                                 properties:
+ *                                   id:
+ *                                     type: string
+ *                                     example: "cmer14diu000ibm0a5nu7zez0"
+ *                                   name:
+ *                                     type: string
+ *                                     example: "PRSP-user-cmer146vw0008bm0ain16nbef-vault"
+ *                                   status:
+ *                                     type: string
+ *                                     example: "ACTIVE"
+ *                           - type: object
+ *                             description: Fiat transaction
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: "cmf4zks2c0002bmjk30rc4q70"
+ *                               userId:
+ *                                 type: string
+ *                                 example: "cmer146vw0008bm0ain16nbef"
+ *                               type:
+ *                                 type: string
+ *                                 example: "DEPOSIT"
+ *                               status:
+ *                                 type: string
+ *                                 example: "PENDING"
+ *                               amount:
+ *                                 type: string
+ *                                 example: "950"
+ *                               paymentMethod:
+ *                                 type: string
+ *                                 example: "BANK_TRANSFER"
+ *                               referenceId:
+ *                                 type: string
+ *                                 nullable: true
+ *                                 example: null
+ *                               createdAt:
+ *                                 type: string
+ *                                 format: date-time
+ *                                 example: "2025-09-04T05:49:25.909Z"
+ *                               updatedAt:
+ *                                 type: string
+ *                                 format: date-time
+ *                                 example: "2025-09-04T05:49:25.909Z"
+ *                               currency:
+ *                                 type: object
+ *                                 properties:
+ *                                   id:
+ *                                     type: string
+ *                                     example: "cmel62n1w000005jpibbohe56"
+ *                                   code:
+ *                                     type: string
+ *                                     example: "USD"
+ *                                   name:
+ *                                     type: string
+ *                                     example: "US Dollar"
+ *                                   symbol:
+ *                                     type: string
+ *                                     example: "$"
+ *                                   logoUrl:
+ *                                     type: string
+ *                                     nullable: true
+ *                                     example: null
+ *                                   isActive:
+ *                                     type: boolean
+ *                                     example: true
+ *       400:
+ *         description: Invalid transactionType or filters
  *       401:
  *         description: Unauthorized - missing or invalid token
  *       500:
@@ -580,65 +626,116 @@ export async function getUserRecentWalletTransactions(req, res) {
         const fromDate = req.query.fromDate ? new Date(req.query.fromDate) : undefined;
         const toDate = req.query.toDate ? new Date(req.query.toDate) : undefined;
 
-        // Type filter (default: all types)
-        const typeFilter = req.query.type
-            ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
-            : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE"];
+        // Transaction type: crypto | fiat
+        const transactionType = req.query.transactionType
+            ? req.query.transactionType.toLowerCase()
+            : "crypto"; // default crypto
 
-        // Status filter (optional, single value)
-        const statusFilter = req.query.status
-            ? req.query.status.toUpperCase()
-            : undefined;
+        // Common filters
+        const dateFilter = {};
+        if (fromDate) dateFilter.gte = fromDate;
+        if (toDate) dateFilter.lte = toDate;
 
-        // Build filters
-        const where = {
-            userId,
-            type: { in: typeFilter },
-        };
+        if (transactionType === "crypto") {
+            // Crypto-specific filters
+            const typeFilter = req.query.type
+                ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
+                : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE"];
 
-        if (statusFilter) {
-            where.status = statusFilter;
-        }
+            const statusFilter = req.query.status
+                ? req.query.status.toUpperCase()
+                : undefined;
 
-        if (fromDate || toDate) {
-            where.createdAt = {};
-            if (fromDate) where.createdAt.gte = fromDate;
-            if (toDate) where.createdAt.lte = toDate;
-        }
+            const where = {
+                userId,
+                type: { in: typeFilter },
+            };
+            if (statusFilter) where.status = statusFilter;
+            if (Object.keys(dateFilter).length) where.createdAt = dateFilter;
 
-        // Fetch transactions
-        const [transactions, total] = await Promise.all([
-            prisma.cryptoTransaction.findMany({
-                where,
-                include: {
-                    tokenNetwork: {
-                        include: {
-                            token: true,
-                            network: true,
+            const [transactions, total] = await Promise.all([
+                prisma.cryptoTransaction.findMany({
+                    where,
+                    include: {
+                        tokenNetwork: {
+                            include: {
+                                token: true,
+                                network: true,
+                            },
                         },
+                        vault: true,
                     },
-                    vault: true,
-                },
-                orderBy: { createdAt: "desc" },
-                skip,
-                take: limit,
-            }),
-            prisma.cryptoTransaction.count({ where }),
-        ]);
+                    orderBy: { createdAt: "desc" },
+                    skip,
+                    take: limit,
+                }),
+                prisma.cryptoTransaction.count({ where }),
+            ]);
 
-        const cleanTransactions = transactions.map((tx) => {
-            const { metadata, ...rest } = tx;
-            return rest;
-        });
+            const cleanTransactions = transactions.map((tx) => {
+                const { metadata, ...rest } = tx;
+                return rest;
+            });
 
-        return sendSuccess(res, {
-            total,
-            page,
-            limit,
-            transactions: cleanTransactions,
-        }, "Recent wallet transactions fetched");
+            return sendSuccess(res, {
+                total,
+                page,
+                limit,
+                transactionType: "crypto",
+                transactions: cleanTransactions,
+            }, "Recent crypto transactions fetched");
+        } 
+        
+        else if (transactionType === "fiat") {
+            // Fiat-specific filters
+            const typeFilter = req.query.type
+                ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
+                : ["DEPOSIT", "WITHDRAWAL", "PURCHASE", "REFUND"];
+
+            const statusFilter = req.query.status
+                ? req.query.status.toUpperCase()
+                : undefined;
+
+            const where = {
+                userId,
+                type: { in: typeFilter },
+            };
+            if (statusFilter) where.status = statusFilter;
+            if (Object.keys(dateFilter).length) where.createdAt = dateFilter;
+
+            const [transactions, total] = await Promise.all([
+                prisma.fiatTransaction.findMany({
+                    where,
+                    include: {
+                        currency: true,
+                    },
+                    orderBy: { createdAt: "desc" },
+                    skip,
+                    take: limit,
+                }),
+                prisma.fiatTransaction.count({ where }),
+            ]);
+
+            const cleanTransactions = transactions.map((tx) => {
+                const { metadata, ...rest } = tx;
+                return rest;
+            });
+
+            return sendSuccess(res, {
+                total,
+                page,
+                limit,
+                transactionType: "fiat",
+                transactions: cleanTransactions,
+            }, "Recent fiat transactions fetched");
+        } 
+        
+        else {
+            return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
+        }
+
     } catch (err) {
-        return sendError(res, err, 'Error fetching wallet transactions');
+        return sendError(res, err, "Error fetching wallet transactions");
     }
 }
 
@@ -1164,6 +1261,15 @@ export async function confirmBankTransfer(req, res) {
     } catch (error) {
         logger.error('confirmBankTransfer error:', error);
         return sendError(res, error.message || 'Internal Server Error', 'Failed to confirm transfer', 500);
+    }
+}
+
+export async function getUserRecentFiatTransactions(req, res) {
+    try {
+        
+    } catch (error) {
+        logger.error('getUserRecentFiatTransactions error:', error);
+        return sendError(res, error.message || 'Internal Server Error', 'Error fetching fiat transactions');
     }
 }
 

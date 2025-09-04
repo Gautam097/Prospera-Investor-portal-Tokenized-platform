@@ -155,18 +155,13 @@ const phone = pkg.default;
  */
 export async function registerInit(req, res) {
     try {
-        const { name, email, phoneNumber, password, dob, address, country, state, zipCode, userType, investorType } = req.body;
+        const { name, email, phoneNumber, password, userType, investorType } = req.body;
 
         if (
             !name ||
             !email ||
             !phoneNumber ||
             !password ||
-            !dob ||
-            !address ||
-            !country ||
-            !state ||
-            !zipCode ||
             !userType ||
             !investorType
         ) {
@@ -207,11 +202,6 @@ export async function registerInit(req, res) {
                 name,
                 phoneNumber,
                 password: hashedPassword,
-                dob: new Date(dob),
-                address,
-                country,
-                state,
-                zipCode: zipCode ? Number(zipCode) : null,
                 userType,
                 investorType,
                 securityQuestions: null,
@@ -223,11 +213,6 @@ export async function registerInit(req, res) {
                 name,
                 phoneNumber,
                 password: hashedPassword,
-                dob: new Date(dob),
-                address,
-                country,
-                state,
-                zipCode: zipCode ? Number(zipCode) : null,
                 userType,
                 investorType,
             },
@@ -235,6 +220,7 @@ export async function registerInit(req, res) {
 
         const resultEmail = await sendOTPByEmail(email, emailOtp, expiresAt, 'REGISTER');
         const resultSms = await sendOTPBySms(phoneNumber, phoneOtp, expiresAt, 'REGISTER');
+        console.log(resultSms);
 
         if (!resultEmail.success) {
             return sendError(res, 'Failed to send OTP on Email', 'Email Error', 500);
@@ -295,6 +281,45 @@ export async function registerInit(req, res) {
         return sendError(res, err.message, 'Failed to initiate registration', 500);
     }
 }
+
+export async function registerInitContactinfo(req, res) {
+  try {
+    const { email, dob, address, country, state, zipCode } = req.body;
+
+    // Validate required fields
+    if (!email) {
+      return sendError(res, "Email is required", "Bad Request", 400);
+    }
+    if (!dob || !address || !country || !state || !zipCode) {
+      return sendError(res, "Missing required fields", "Bad Request", 400);
+    }
+
+    // Validate DOB
+    const parsedDob = new Date(dob);
+    if (isNaN(parsedDob.getTime())) {
+      return sendError(res, "Invalid date of birth", "Bad Request", 400);
+    }
+
+    // Upsert record
+    const updated = await prisma.pendingUserRegistration.update({
+      where: { email },
+      data: {
+        dob: parsedDob,
+        address,
+        country,
+        state,
+        zipCode: zipCode ? Number(zipCode) : null,
+      },
+    });
+
+    return sendSuccess(res, null, "OTP sent to your email/phone");
+  } catch (err) {
+    logger.error("registerInitContactinfo error:", err);
+    return sendError(res, err.message, "Failed to initiate registration", 500);
+  }
+}
+
+
 
 /**
  * @swagger

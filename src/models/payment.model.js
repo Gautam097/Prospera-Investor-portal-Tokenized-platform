@@ -142,7 +142,7 @@ export async function checkDuplicateAccount(userId, accountNumber, hashedRouting
         .update(accountNumber + hashedRouting)
         .digest('hex');
 
-    const existing = await prisma.userBankAccount.findFirst({
+    const existingUserAccount = await prisma.userBankAccount.findFirst({
         where: {
             userId,
             // You'd need to add this field to schema
@@ -151,7 +151,14 @@ export async function checkDuplicateAccount(userId, accountNumber, hashedRouting
         }
     });
 
-    return !!existing;
+    const existingGlobalAccount = await prisma.userBankAccount.findFirst({
+        where: {
+            accountHash,
+        }
+    });
+
+    // Return true if duplicate exists (either user-specific or global)
+    return !!(existingUserAccount || existingGlobalAccount);
 }
 
 

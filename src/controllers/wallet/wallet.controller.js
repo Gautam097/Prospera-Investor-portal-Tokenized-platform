@@ -722,6 +722,27 @@ export async function getUserRecentWalletTransactions(req, res) {
  *                     beneficiaryAddress:
  *                       type: string
  *                       example: "New York, NY"
+ *                     isNostroAccount:
+ *                       type: boolean
+ *                       example: true
+ *                     nostroBankName:
+ *                       type: string
+ *                       example: "Citibank"
+ *                     nostroAccountNumber:
+ *                       type: string
+ *                       example: "****9876"
+ *                     nostroBankswiftCode:
+ *                       type: string
+ *                       example: "CITIUS33"
+ *                     nostroBankswiftFee:
+ *                       type: number
+ *                       example: 25.00
+ *                     nostroBankCountry:
+ *                       type: string
+ *                       example: "USA"
+ *                     nostroBankAddress:
+ *                       type: string
+ *                       example: "399 Park Avenue, New York, NY 10022"
  *                     transactionStatus:
  *                       type: string
  *                       example: "Pending"
@@ -824,6 +845,13 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             swiftCode: bankAccount.swiftCode || 'N/A',
             beneficiaryName: bankAccount.accountHolderName,
             beneficiaryAddress: bankAccount.branchName || 'N/A',
+            isNostroAccount: bankAccount.isNostroAccount,
+            nostroBankName: bankAccount.nostroBankName,
+            nostroAccountNumber: bankAccount.nostroAccountNumber,
+            nostroBankswiftCode: bankAccount.nostroBankswiftCode,
+            nostroBankswiftFee: bankAccount.nostroBankswiftFee,
+            nostroBankCountry: bankAccount.nostroBankCountry,
+            nostroBankAddress: bankAccount.nostroBankAddress,
             transactionStatus: 'Pending',
             estimatedProcessingTime: '1–3 Business Days',
             message: 'Bank transfer initiated. Please complete the transfer from your bank.',

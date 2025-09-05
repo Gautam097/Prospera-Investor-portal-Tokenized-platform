@@ -9,22 +9,98 @@ import { uploadFile, getObjectCdnUrl } from "../../services/aws/s3.js";
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // // GET current settings
 
-// GET BY ID
-export const getByIdHistory = async (req, res) => {
-  try {
-    const { userId } = req.user; // from auth middleware
-    if (!userId) return sendError(res, 'Unauthorized', 'Unauthorized', 401);
-
-    let history = await prisma.cryptoTransaction.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return sendSuccess(res, history, 'History settings fetched');
-  } catch (err) {
-    return sendError(res, err.message, 'Error History Data', 500);
-  }
-};
+/**
+ * @swagger
+ * /history/list:
+ *   post:
+ *     summary: Get paginated transaction history
+ *     description: Fetches paginated crypto transaction history for the authenticated user. Supports filtering, searching, and sorting.
+ *     tags:
+ *       - history
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - limit
+ *               - pageNo
+ *             properties:
+ *               limit:
+ *                 type: integer
+ *                 example: 10
+ *               pageNo:
+ *                 type: integer
+ *                 example: 1
+ *               orderBy:
+ *                 type: string
+ *                 description: Field to sort by
+ *                 example: "createdAt"
+ *               order:
+ *                 type: integer
+ *                 enum: [1, -1]
+ *                 description: 1 for ascending, -1 for descending
+ *                 example: -1
+ *               fieldName:
+ *                 type: string
+ *                 description: Field to filter by
+ *                 example: "currency"
+ *               fieldValue:
+ *                 type: string
+ *                 description: Value for filtering
+ *                 example: "BTC"
+ *               search:
+ *                 type: string
+ *                 description: Search term (applied on txHash, sourceAddress, destinationAddress)
+ *                 example: "0xabc123"
+ *     responses:
+ *       200:
+ *         description: Records fetched successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: "Records fetched successfully"
+ *               data:
+ *                 count: 25
+ *                 data:
+ *                   - id: "txn_123456789"
+ *                     userId: "cmer146vw0008bm0ain16nbef"
+ *                     txHash: "0xabc123def456"
+ *                     sourceAddress: "0x1111111111111111"
+ *                     destinationAddress: "0x2222222222222222"
+ *                     amount: 500.25
+ *                     currency: "ETH"
+ *                     status: "completed"
+ *                     createdAt: "2025-09-04T10:20:30.000Z"
+ *       401:
+ *         description: Unauthorized – user not authenticated
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               error: "Unauthorized"
+ *               message: "Unauthorized"
+ *       404:
+ *         description: Required fields missing (limit, pageNo)
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               error: "Required Fields"
+ *               message: "limit and pageNo are required"
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               error: "Error fetching history records"
+ *               message: "Unexpected error occurred"
+ */
 
 export async function getHistorylimit(req, res) {
   try {
@@ -44,7 +120,11 @@ export async function getHistorylimit(req, res) {
     let pageSize = parseInt(data.limit) || 10;
     let pageNo = parseInt(data.pageNo) || 1;
     let sortByField = data.orderBy || "createdAt";
-    let sortOrder = data.order === -1 ? "desc" : "asc";
+    let sortOrder = !data.order 
+      ? "desc" 
+      : data.order === -1 
+        ? "desc" 
+        : "asc";
 
     // Where clause (like $match)
     let whereClause = { userId };
@@ -94,6 +174,69 @@ export async function getHistorylimit(req, res) {
 }
 
 
+/**
+ * @swagger
+ * /history/detail/{historyId}:
+ *   get:
+ *     summary: Get a specific user history record
+ *     description: Fetch detailed information about a specific transaction history by its ID for the authenticated user.
+ *     tags:
+ *       - history
+ *     security:
+ *       - bearerAuth: []   # Requires JWT authentication
+ *     parameters:
+ *       - in: path
+ *         name: historyId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Unique ID of the history record
+ *     responses:
+ *       200:
+ *         description: History fetched successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: "History fetched"
+ *               data:
+ *                 id: "txn_12345"
+ *                 userId: "user_001"
+ *                 txHash: "0xabc123..."
+ *                 sourceAddress: "0x1111..."
+ *                 destinationAddress: "0x2222..."
+ *                 amount: 100
+ *                 status: "completed"
+ *                 createdAt: "2025-09-04T08:45:00.000Z"
+ *       400:
+ *         description: Bad Request – Missing required historyId
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "History ID is required"
+ *       401:
+ *         description: Unauthorized – user not authenticated
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Unauthorized"
+ *       404:
+ *         description: History record not found
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Transection not found"
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Error fetching Transection details"
+ */
 
 export async function getUserHistoryDetail(req, res) {
     try {
@@ -108,7 +251,7 @@ export async function getUserHistoryDetail(req, res) {
             return sendError(res, null, 'History ID is required', 400);
         }
 
-        // Fetch stake
+        // Fetch Transection history
         const history = await prisma.cryptoTransaction.findFirst({
             where: {
                 id: historyId,
@@ -117,32 +260,58 @@ export async function getUserHistoryDetail(req, res) {
         });
 
         if (!history) {
-            return sendError(res, null, 'Stake not found', 404);
+            return sendError(res, null, 'Transection history not found', 404);
         }
             
         return sendSuccess(res, history, 'History fetched');
 
     } catch (error) {
-        logger.error('getUserStakeDetails error:', error);
-        return sendError(res, error, 'Error fetching stake details');
+        logger.error('getUser  Details error:', error);
+        return sendError(res, error, 'Error fetching Transection details');
     }
 }
 
-export const getUsersLogs = async (req, res) => {
-  try {
-    const { userId } = req.user; // from auth middleware
-    if (!userId) return sendError(res, 'Unauthorized', 'Unauthorized', 401);
-
-    let history = await prisma.UserSession.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return sendSuccess(res, history, 'Log Device fetched');
-  } catch (err) {
-    return sendError(res, err.message, 'Error Logs Data', 500);
-  }
-};
+/**
+ * @swagger
+ * /history/download:
+ *   get:
+ *     summary: Export user's transaction history as CSV
+ *     description: Fetches all crypto transactions for the authenticated user, converts them into CSV, uploads to S3 (or CDN), and returns the downloadable file URL.
+ *     tags:
+ *       - history
+ *     security:
+ *       - bearerAuth: []   # Requires JWT authentication
+ *     responses:
+ *       200:
+ *         description: Transaction data exported successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: "Transection data CSV uploaded successfully"
+ *               data: "https://cdn.example.com/transection_data/Transection_user123.csv"
+ *       401:
+ *         description: Unauthorized – user not authenticated
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Unauthorized"
+ *       404:
+ *         description: No transaction records found for this user
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Not Found"
+ *       500:
+ *         description: Internal server error while exporting data
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Export Transection data Error"
+ */
 
 
 export async function exportTransactionData(req, res) {
@@ -153,7 +322,7 @@ export async function exportTransactionData(req, res) {
             return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
         }
 
-        // Fetch ACTIVE stakes for the user
+        // Fetch  Transection for the user
         const transection = await prisma.cryptoTransaction.findMany({
             where: { 
               userId, 
@@ -164,7 +333,7 @@ export async function exportTransactionData(req, res) {
             return sendError(res, new Error("No Transection found for this user"), "Not Found", 404);
         }
 
-        // Convert the stake data to CSV format
+        // Convert the Transection data to CSV format
         const csvData = transection.map((transection) => ({
             UserId: transection.userId,
             VaultId: transection.vaultId,
@@ -219,6 +388,150 @@ export async function exportTransactionData(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /history/browser:
+ *   get:
+ *     summary: Get user's device sessions and transactions
+ *     description: Fetches paginated session history (browser & devices) for the authenticated user along with unique transaction types (Deposit, Withdrawal, Transfer) during each session.
+ *     tags:
+ *       - history
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *         description: Page number for pagination
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 5
+ *         description: Number of records per page
+ *     responses:
+ *       200:
+ *         description: Browser, Devices & Transactions fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Browser, Devices & Transactions fetched
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     sessions:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: "sess_123456789"
+ *                           userId:
+ *                             type: string
+ *                             example: "cmer146vw0008bm0ain16nbef"
+ *                           ipAddress:
+ *                             type: string
+ *                             example: "192.168.1.10"
+ *                           userAgent:
+ *                             type: string
+ *                             example: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: "2025-09-04T10:20:30.000Z"
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                             example: "2025-09-04T11:00:00.000Z"
+ *                           transactions:
+ *                             type: array
+ *                             items:
+ *                               type: object
+ *                               properties:
+ *                                 id:
+ *                                   type: string
+ *                                   example: "txn_987654321"
+ *                                 type:
+ *                                   type: string
+ *                                   enum: [DEPOSIT, WITHDRAWAL, TRANSFER]
+ *                                   example: "TRANSFER"
+ *                                 amount:
+ *                                   type: number
+ *                                   example: 250.75
+ *                                 createdAt:
+ *                                   type: string
+ *                                   format: date-time
+ *                                   example: "2025-09-04T10:25:30.000Z"
+ *                                 metadata:
+ *                                   type: object
+ *                                   example:
+ *                                     webhookEvent:
+ *                                       data:
+ *                                         source:
+ *                                           type: "VAULT_ACCOUNT"
+ *                                         destination:
+ *                                           type: "EXTERNAL_WALLET"
+ *                                 direction:
+ *                                   type: string
+ *                                   example: "Prospera → External"
+ *       401:
+ *         description: Unauthorized – user not authenticated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *       404:
+ *         description: No session history found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: No session history found
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     sessions:
+ *                       type: array
+ *                       example: []
+ *       500:
+ *         description: Internal server error – Error Fetching Browser, Devices & Transactions Data
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Error Fetching Browser, Devices & Transactions Data
+ */
+
+
 
 export const getDevice = async (req, res) => {
   try {
@@ -235,7 +548,7 @@ export const getDevice = async (req, res) => {
     // Fetch User Session history
     const history = await prisma.UserSession.findMany({
       where: { userId },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: "asc" },
       skip,
       take: limit,
     });
@@ -324,7 +637,3 @@ export const getDevice = async (req, res) => {
     );
   }
 };
-
-
-
-// const seenTypes = [];

@@ -77,6 +77,14 @@ Useful links:
                 name: 'withdraw',
                 description: 'Endpoints related to withdraw operations.',
             },
+            {
+                name: 'notification',
+                description: 'Endpoints related to withdraw operations.',
+            },
+            {
+                name: 'history',
+                description: 'Endpoints related to withdraw operations.',
+            },
         ],
         security: [
             {

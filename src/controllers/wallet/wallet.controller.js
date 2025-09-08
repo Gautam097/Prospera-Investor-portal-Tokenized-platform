@@ -16,89 +16,7 @@ export const seedWalletForUser = async (req, res) => {
     try {
         const { userId } = req.query;
 
-        // Check if wallet exists
-        let wallet = await prisma.wallet.findUnique({
-            where: { userId },
-        });
-
-        if (!wallet) {
-            wallet = await prisma.wallet.create({
-                data: {
-                    userId,
-                },
-            });
-            console.log('Created new wallet for user:', userId);
-        } else {
-            console.log('Wallet already exists for user:', userId);
-        }
-
-        // Supported tokens to seed
-        const supportedTokenCodes = ['PROSPERA', 'USDT'];
-        const tokens = await prisma.supportedToken.findMany({
-            where: {
-                code: {
-                    in: supportedTokenCodes,
-                },
-            },
-        });
-
-        // Create crypto holdings only if missing
-        for (const token of tokens) {
-            const existing = await prisma.cryptoHolding.findUnique({
-                where: {
-                    walletId_tokenId: {
-                        walletId: wallet.id,
-                        tokenId: token.id,
-                    },
-                },
-            });
-
-            if (!existing) {
-                await prisma.cryptoHolding.create({
-                    data: {
-                        walletId: wallet.id,
-                        tokenId: token.id,
-                        amount: new Decimal('1000'),
-                    },
-                });
-                console.log(`Seeded crypto ${token.code} for wallet ${wallet.id}`);
-            }
-        }
-
-        // Supported fiat currencies to seed
-        const supportedCurrencyCodes = ['USD', 'INR'];
-        const currencies = await prisma.supportedCurrency.findMany({
-            where: {
-                code: {
-                    in: supportedCurrencyCodes,
-                },
-            },
-        });
-
-        // Create fiat holdings only if missing
-        for (const currency of currencies) {
-            const existing = await prisma.fiatHolding.findUnique({
-                where: {
-                    walletId_currencyId: {
-                        walletId: wallet.id,
-                        currencyId: currency.id,
-                    },
-                },
-            });
-
-            if (!existing) {
-                await prisma.fiatHolding.create({
-                    data: {
-                        walletId: wallet.id,
-                        currencyId: currency.id,
-                        amount: new Decimal('5000'),
-                    },
-                });
-                console.log(`Seeded fiat ${currency.code} for wallet ${wallet.id}`);
-            }
-        }
-
-        // 4. Seed TokenHoldings if not already present
+        // Seed TokenHoldings if not already present
         const tokenHoldings = await prisma.tokenHoldings.findUnique({
             where: { userId },
         });
@@ -107,17 +25,24 @@ export const seedWalletForUser = async (req, res) => {
             await prisma.tokenHoldings.create({
                 data: {
                     userId,
-                    liquidTokens: new Decimal('1000'), // or 0 if you want to seed empty
+                    liquidTokens: new Decimal('1000'),
                     stakedTokens: new Decimal('0'),
                 },
             });
             console.log(`Seeded TokenHoldings for user ${userId}`);
         } else {
-            console.log(`TokenHoldings already exists for user ${userId}`);
+            await prisma.tokenHoldings.update({
+                where: { userId },
+                data: {
+                    liquidTokens: new Decimal('1000'),
+                    stakedTokens: new Decimal('0'),
+                },
+            });
+            console.log(`Updated TokenHoldings for user ${userId}`);
         }
 
 
-        return res.status(200).json({ message: 'Wallet seeded', walletId: wallet.id });
+        return res.status(200).json({ message: 'Wallet seeded' });
     } catch (error) {
         console.error('Error seeding wallet for user:', error);
         return res.status(500).json({ error: 'Failed to seed wallet for user' });
@@ -1371,7 +1296,7 @@ export async function confirmBankTransfer(req, res) {
         const [updatedTx, updatedHolding] = await prisma.$transaction([
             prisma.fiatTransaction.update({
                 where: { id: transactionId },
-                data: { status: 'SUCCESS' },
+                data: { status: 'COMPLETED' },
             }),
             prisma.fiatHolding.upsert({
                 where: {

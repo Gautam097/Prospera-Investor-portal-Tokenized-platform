@@ -50,6 +50,7 @@ enum OtpPurpose {
   EMAIL_UPDATE
   PHONE_UPDATE
   CRYPTO_WITHDRAWAL
+  FIAT_WITHDRAWAL
 }
 
 enum RegistrationStep {
@@ -263,8 +264,8 @@ model User {
   sessions               UserSession[]
   onboardingQuestionnaire OnboardingQuestionnaire?
   tokenHoldings          TokenHoldings?
-  fiatHoldings           FiatHolding[]      // FiatHolding relation
   vault                  UserVault?
+  fiatVault              UserFiatVault?
   // transactions           Transaction[]
   cryptoTransactions     CryptoTransaction[]
   fiatTransactions       FiatTransaction[]
@@ -498,6 +499,7 @@ model UserBankAccount {
   // Nostro account details
   isNostroAccount        Boolean           @default(false)
   nostroBankName         String?
+  nostroBankAccountNumber  String?
   nostroAccountNumber    String?           // For international transfers
   nostroBankswiftCode    String?
   nostroBankswiftFee     String?
@@ -613,8 +615,8 @@ model TokenNetwork {
   fireblocksAssetId String         // e.g. "USDC_ETH", "BTC"
   isActive        Boolean          @default(true)
 
-  token           SupportedToken   @relation(fields: [tokenId], references: [id])
-  network         SupportedNetwork @relation(fields: [networkId], references: [id])
+  token           SupportedToken   @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  network         SupportedNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
   wallets         Wallet[]
   cryptoTransactions   CryptoTransaction[]
   tokenPurchases       TokenPurchase[]
@@ -648,7 +650,7 @@ model SupportedCurrency {
 model TokenPrice {
   id              String            @id @default(cuid())
 
-  token           SupportedToken    @relation(fields: [tokenId], references: [id])
+  token           SupportedToken    @relation(fields: [tokenId], references: [id], onDelete: Cascade)
   tokenId         String
 
   quoteCurrency   SupportedCurrency @relation("TokenPriceCurrency", fields: [quoteCurrencyId], references: [id])
@@ -665,7 +667,7 @@ model TokenPrice {
 model CurrencyPrice {
   id                    String            @id @default(cuid())
 
-  currency              SupportedCurrency @relation("PricedCurrency", fields: [currencyId], references: [id])
+  currency              SupportedCurrency @relation("PricedCurrency", fields: [currencyId], references: [id], onDelete: Cascade)
   currencyId            String
 
   referenceCurrency     SupportedCurrency @relation("ReferenceCurrency", fields: [referenceCurrencyId], references: [id])
@@ -739,18 +741,36 @@ model CryptoHolding {
   @@map("crypto_holdings")
 }
 
+model UserFiatVault {
+  id        String        @id @default(cuid())
+  userId    String        @unique
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  holdings  FiatHolding[] // Fiat holdings grouped under this vault
+
+  fiatTransactions     FiatTransaction[]
+
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@map("user_fiat_vaults")
+}
+
 model FiatHolding {
   id         String            @id @default(cuid())
-  userId     String            @map("user_id")
+  vaultId    String            @map("vault_id")
   currencyId String            @map("currency_id")
   amount     Decimal           @default(0) @db.Decimal(18, 2)
   updatedAt  DateTime          @default(now()) @updatedAt
 
+  banktransferHoldings    Decimal           @default(0) @db.Decimal(18, 2)
+  cardHoldings            Decimal           @default(0) @db.Decimal(18, 2)
+  applePayHoldings        Decimal           @default(0) @db.Decimal(18, 2)
+
   // Relations
-  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vault      UserFiatVault     @relation(fields: [vaultId], references: [id], onDelete: Cascade)
   currency   SupportedCurrency @relation(fields: [currencyId], references: [id])
 
-  @@unique([userId, currencyId], name: "userId_currencyId")
+  @@unique([vaultId, currencyId], name: "vaultId_currencyId")
   @@map("fiat_holdings")
 }
 
@@ -776,10 +796,10 @@ model DepositAddress {
 model CryptoTransaction {
   id                  String              @id @default(cuid())
   userId              String
-  user                User         @relation(fields: [userId], references: [id])
+  user                User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   vaultId             String 
-  vault               UserVault    @relation(fields: [vaultId], references: [id])
+  vault               UserVault    @relation(fields: [vaultId], references: [id], onDelete: Cascade)
 
   tokenNetworkId      String         @map("token_network_id")
   tokenNetwork        TokenNetwork   @relation(fields: [tokenNetworkId], references: [id])
@@ -807,7 +827,7 @@ model CryptoTransaction {
 model CryptoWithdrawalRequest {
   id                  String                    @id @default(cuid())
   userId              String
-  user                User                      @relation(fields: [userId], references: [id])
+  user                User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   amount              Decimal                   @db.Decimal(36,18)
   tokenNetworkId      String?                   @map("token_network_id")
@@ -846,6 +866,7 @@ enum FiatPaymentMethod {
   BANK_TRANSFER
   UPI
   WALLET
+  APPLE_PAY
 }
 
 enum TokenPurchaseStatus {
@@ -856,7 +877,10 @@ enum TokenPurchaseStatus {
 model FiatTransaction {
   id                String      @id @default(cuid())
   userId            String
-  user              User        @relation(fields: [userId], references: [id])
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  vaultId           String 
+  userFiatVault     UserFiatVault    @relation(fields: [vaultId], references: [id], onDelete: Cascade)
 
   type              FiatTransactionType   // DEPOSIT, WITHDRAWAL, PURCHASE, REFUND
   status            FiatTransactionStatus // PENDING, SUCCESS, FAILED, CANCELLED
@@ -881,7 +905,7 @@ model FiatTransaction {
 model TokenPurchase {
   id                String      @id @default(cuid())
   userId            String
-  user              User        @relation(fields: [userId], references: [id])
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   tokenNetworkId    String
   tokenNetwork      TokenNetwork @relation(fields: [tokenNetworkId], references: [id])
@@ -1009,5 +1033,5 @@ model NotificationSetting {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

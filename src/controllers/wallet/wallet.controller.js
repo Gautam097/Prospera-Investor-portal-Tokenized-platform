@@ -1,6 +1,7 @@
 import prisma from '../../lib/prisma.js';
 import logger from '../../utils/winston.logger.js';
 import qrcode from 'qrcode';
+import { Parser } from "json2csv";
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { formatStatus, formatTransactionType } from '../../utils/index.js';
@@ -618,8 +619,28 @@ export async function getUserRecentWalletTransactions(req, res) {
         const skip = (page - 1) * limit;
 
         // Date filters
-        const fromDate = req.query.fromDate ? new Date(req.query.fromDate) : undefined;
-        const toDate = req.query.toDate ? new Date(req.query.toDate) : undefined;
+        let fromDate;
+        let toDate;
+
+        if (req.query.fromDate) {
+            const parsed = new Date(req.query.fromDate);
+            if (isNaN(parsed.getTime())) {
+                return sendError(res, "Invalid fromDate", "fromDate must be a valid date", 400);
+            }
+            fromDate = parsed;
+        }
+
+        if (req.query.toDate) {
+            const parsed = new Date(req.query.toDate);
+            if (isNaN(parsed.getTime())) {
+                return sendError(res, "Invalid toDate", "toDate must be a valid date", 400);
+            }
+            toDate = parsed;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            return sendError(res, "Invalid date range", "fromDate cannot be later than toDate", 400);
+        }
 
         // Transaction type: crypto | fiat
         const transactionType = req.query.transactionType
@@ -679,8 +700,8 @@ export async function getUserRecentWalletTransactions(req, res) {
                 transactionType: "crypto",
                 transactions: cleanTransactions,
             }, "Recent crypto transactions fetched");
-        } 
-        
+        }
+
         else if (transactionType === "fiat") {
             // Fiat-specific filters
             const typeFilter = req.query.type
@@ -723,14 +744,471 @@ export async function getUserRecentWalletTransactions(req, res) {
                 transactionType: "fiat",
                 transactions: cleanTransactions,
             }, "Recent fiat transactions fetched");
-        } 
-        
+        }
+
         else {
             return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
         }
 
     } catch (err) {
         return sendError(res, err, "Error fetching wallet transactions");
+    }
+}
+
+/**
+ * @swagger
+ * /wallet/transactions/download:
+ *   get:
+ *     summary: Download user wallet transactions as CSV
+ *     description: >
+ *       Downloads the authenticated user's wallet transactions (crypto or fiat) in CSV format.  
+ *       Supports filtering by date range, transaction type, and status.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: transactionType
+ *         schema:
+ *           type: string
+ *           enum: [crypto, fiat]
+ *           default: crypto
+ *         description: Type of transaction history to export.
+ *       - in: query
+ *         name: fromDate
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2025-09-01"
+ *         description: Filter transactions created on or after this date (ISO format).
+ *       - in: query
+ *         name: toDate
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2025-09-08"
+ *         description: Filter transactions created on or before this date (ISO format).
+ *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *           example: "DEPOSIT,WITHDRAWAL"
+ *         description: >
+ *           Comma-separated list of transaction types to include.  
+ *           - For crypto: `DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE`  
+ *           - For fiat: `DEPOSIT, WITHDRAWAL, PURCHASE, REFUND`
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           example: "PENDING"
+ *         description: Filter transactions by status (e.g., PENDING, COMPLETED, FAILED).
+ *     responses:
+ *       200:
+ *         description: CSV file with user transactions
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       400:
+ *         description: Invalid input or unsupported transactionType
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Invalid transactionType"
+ *                 message:
+ *                   type: string
+ *                   example: "Must be 'crypto' or 'fiat'"
+ *       401:
+ *         description: Unauthorized (missing or invalid JWT)
+ *       404:
+ *         description: No transactions found for given filters
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "No transactions found"
+ *                 message:
+ *                   type: string
+ *                   example: "No transactions found for given filters"
+ *       500:
+ *         description: Internal Server Error
+ */
+export async function downloadUserWalletTransactionsCsv(req, res) {
+    try {
+        const { userId } = req.user; // from auth middleware
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+
+        // Date filters
+        let fromDate;
+        let toDate;
+
+        if (req.query.fromDate) {
+            const parsed = new Date(req.query.fromDate);
+            if (isNaN(parsed.getTime())) {
+                return sendError(res, "Invalid fromDate", "fromDate must be a valid date", 400);
+            }
+            fromDate = parsed;
+        }
+
+        if (req.query.toDate) {
+            const parsed = new Date(req.query.toDate);
+            if (isNaN(parsed.getTime())) {
+                return sendError(res, "Invalid toDate", "toDate must be a valid date", 400);
+            }
+            toDate = parsed;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            return sendError(res, "Invalid date range", "fromDate cannot be later than toDate", 400);
+        }
+
+        // Transaction type: crypto | fiat
+        const transactionType = req.query.transactionType
+            ? req.query.transactionType.toLowerCase()
+            : "crypto"; // default crypto
+
+        // Common filters
+        const dateFilter = {};
+        if (fromDate) dateFilter.gte = fromDate;
+        if (toDate) dateFilter.lte = toDate;
+
+        let transactions = [];
+
+        if (transactionType === "crypto") {
+            const typeFilter = req.query.type
+                ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
+                : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE"];
+
+            const statusFilter = req.query.status
+                ? req.query.status.toUpperCase()
+                : undefined;
+
+            const where = {
+                userId,
+                type: { in: typeFilter },
+            };
+            if (statusFilter) where.status = statusFilter;
+            if (Object.keys(dateFilter).length) where.createdAt = dateFilter;
+
+            transactions = await prisma.cryptoTransaction.findMany({
+                where,
+                include: {
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
+                    vault: true,
+                },
+                orderBy: { createdAt: "desc" },
+            });
+
+            transactions = transactions.map((tx) => ({
+                id: tx.id,
+                type: tx.type,
+                status: tx.status,
+                amount: tx.amount,
+                token: tx.tokenNetwork?.token?.code || "",
+                network: tx.tokenNetwork?.network?.code || "",
+                vaultId: tx.vault?.id || "",
+                createdAt: tx.createdAt,
+                updatedAt: tx.updatedAt,
+            }));
+        }
+
+        else if (transactionType === "fiat") {
+            const typeFilter = req.query.type
+                ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
+                : ["DEPOSIT", "WITHDRAWAL", "PURCHASE", "REFUND"];
+
+            const statusFilter = req.query.status
+                ? req.query.status.toUpperCase()
+                : undefined;
+
+            const where = {
+                userId,
+                type: { in: typeFilter },
+            };
+            if (statusFilter) where.status = statusFilter;
+            if (Object.keys(dateFilter).length) where.createdAt = dateFilter;
+
+            transactions = await prisma.fiatTransaction.findMany({
+                where,
+                include: {
+                    currency: true,
+                },
+                orderBy: { createdAt: "desc" },
+            });
+
+            transactions = transactions.map((tx) => ({
+                id: tx.id,
+                type: tx.type,
+                status: tx.status,
+                amount: tx.amount,
+                currency: tx.currency?.code || "",
+                createdAt: tx.createdAt,
+                updatedAt: tx.updatedAt,
+            }));
+        }
+
+        else {
+            return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
+        }
+
+        if (!transactions.length) {
+            return sendError(res, "No transactions found", "No transactions found for given filters", 404);
+        }
+
+        // Convert to CSV
+        const parser = new Parser();
+        const csv = parser.parse(transactions);
+
+        // Send CSV as file download
+        res.header("Content-Type", "text/csv");
+        res.attachment(`${transactionType}-transactions-${Date.now()}.csv`);
+        return res.send(csv);
+
+    } catch (error) {
+        logger.error("downloadUserWalletTransactionsCsv error:", error);
+        return sendError(res, error, "Error fetching wallet details");
+    }
+}
+
+/**
+ * @swagger
+ * /wallet/crypto/transactions/{transactionId}:
+ *   get:
+ *     summary: Get crypto transaction details by ID
+ *     description: Fetches details of a specific crypto transaction belonging to the authenticated user.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: transactionId
+ *         required: true
+ *         description: The ID of the crypto transaction
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Successfully fetched crypto transaction details
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Fiat transaction fetched"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "txn_12345"
+ *                     type:
+ *                       type: string
+ *                       example: "DEPOSIT"
+ *                     status:
+ *                       type: string
+ *                       example: "COMPLETED"
+ *                     amount:
+ *                       type: number
+ *                       format: float
+ *                       example: 0.5
+ *                     tokenNetwork:
+ *                       type: object
+ *                       properties:
+ *                         token:
+ *                           type: object
+ *                           properties:
+ *                             code:
+ *                               type: string
+ *                               example: "BTC"
+ *                         network:
+ *                           type: object
+ *                           properties:
+ *                             code:
+ *                               type: string
+ *                               example: "BTC_MAINNET"
+ *                     vault:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "vault_001"
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2025-08-27T12:34:56.789Z"
+ *                     updatedAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2025-08-27T12:34:56.789Z"
+ *       400:
+ *         description: Transaction ID missing
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Transaction not found
+ *       500:
+ *         description: Error fetching wallet details
+ */
+export async function getCryptoTransactionDetailsById(req, res) {
+    try {
+        const { transactionId } = req.params;
+        const { userId } = req.user; // from auth middleware
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+        if (!transactionId) {
+            return sendError(res, "Transaction ID required", "transactionId is required", 400);
+        }
+        const transaction = await prisma.cryptoTransaction.findFirst({
+            where: { id: transactionId, userId },
+            include: {
+                tokenNetwork: {
+                    include: {
+                        token: true,
+                        network: true,
+                    },
+                },
+                vault: true,
+            },
+        });
+
+        if (!transaction) {
+            return sendError(res, "Transaction not found", "Transaction not found", 404);
+        }
+
+        return sendSuccess(res, transaction, "Fiat transaction fetched");
+    } catch (error) {
+        logger.error("getTranscationDetailsById error:", error);
+        return sendError(res, error, "Error fetching wallet details");
+    }
+}
+
+/**
+ * @swagger
+ * /wallet/fiat/transactions/{transactionId}:
+ *   get:
+ *     summary: Get fiat transaction details by ID
+ *     description: Fetches details of a specific fiat transaction belonging to the authenticated user.
+ *     tags:
+ *       - wallet
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: transactionId
+ *         required: true
+ *         description: The ID of the fiat transaction
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Successfully fetched fiat transaction details
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Fiat transaction fetched"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "fiat_txn_12345"
+ *                     type:
+ *                       type: string
+ *                       example: "DEPOSIT"
+ *                     status:
+ *                       type: string
+ *                       example: "COMPLETED"
+ *                     amount:
+ *                       type: number
+ *                       format: float
+ *                       example: 1000.50
+ *                     currency:
+ *                       type: object
+ *                       properties:
+ *                         code:
+ *                           type: string
+ *                           example: "USD"
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2025-08-27T12:34:56.789Z"
+ *                     updatedAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: "2025-08-27T12:34:56.789Z"
+ *       400:
+ *         description: Transaction ID missing
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Transaction not found
+ *       500:
+ *         description: Error fetching wallet details
+ */
+export async function getFiatTransactionDetailsById(req, res) {
+    try {
+        const { transactionId } = req.params;
+        const { userId } = req.user; // from auth middleware
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+        if (!transactionId) {
+            return sendError(res, "Transaction ID required", "transactionId is required", 400);
+        }
+        const transaction = await prisma.fiatTransaction.findFirst({
+            where: { id: transactionId, userId },
+            include: {
+                currency: true,
+            },
+        });
+
+        if (!transaction) {
+            return sendError(res, "Transaction not found", "Transaction not found", 404);
+        }
+
+        return sendSuccess(res, transaction, "Fiat transaction fetched");
+    } catch (error) {
+        logger.error("getTranscationDetailsById error:", error);
+        return sendError(res, error, "Error fetching wallet details");
     }
 }
 

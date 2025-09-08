@@ -131,9 +131,18 @@ export async function initiateProsperaTransfer(req, res) {
             return sendError(res, "All fields are required", "Bad Request", 400);
         }
 
+        // Validate amount
+        const amount = Number(transferAmount);
+        if (isNaN(amount) || amount <= 0) {
+            return sendError(res, "Invalid transfer amount", "Bad Request", 400);
+        }
+        if (amount < 0.01) { // example: min transfer amount
+            return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
+        }
+
         const tokenNetworkId = await getPusdTokenNetworkId();
 
-        const amountDecimal = new Prisma.Decimal(transferAmount);
+        const amountDecimal = new Prisma.Decimal(amount);
 
         // fetch sender user for email/phone
         const user = await prisma.user.findUnique({
@@ -143,6 +152,19 @@ export async function initiateProsperaTransfer(req, res) {
 
         if (!user) {
             return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const senderHoldings = await prisma.tokenHoldings.findUnique({
+            where: { userId },
+            select: { liquidTokens: true },
+        });
+
+        if (!senderHoldings) {
+            return sendError(res, "Sender token account not found", "Bad Request", 400);
+        }
+
+        if (senderHoldings.liquidTokens.lt(amountDecimal)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
         }
 
         const result = await prisma.$transaction(async (tx) => {
@@ -215,7 +237,7 @@ export async function initiateProsperaTransfer(req, res) {
         return sendSuccess(res, result, "Transfer Request Created. Awaiting Verification.");
     } catch (error) {
         logger.error("Error in initiateWithdrawal:", error);
-        return sendError(res, "Internal Server Error", "Server Error", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 

@@ -2119,7 +2119,7 @@ export async function getReceivingAddress(req, res) {
         }, "User wallet created successfully");
     } catch (error) {
         logger.error("Unhandled error in createUserWalletAccount:", error);
-        return sendError(res, "Internal Server Error", "Unexpected error occurred", 500);
+        return sendError(res, error.message || "Internal Server Error", "Unexpected error occurred", 500);
     }
 }
 
@@ -2262,7 +2262,7 @@ export async function fireblockCryptoWebhook(req, res) {
 
     } catch (error) {
         logger.error("fireblockCryptoWebhook error:", error);
-        return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
+        return sendError(res, error.message || "Internal Server Error", "Failed to process webhook", 500);
 
     }
 }
@@ -2274,6 +2274,6 @@ export async function getcryptoAssets(req, res) {
         return sendSuccess(res, assets, "Supported crypto assets fetched successfully");
     } catch (error) {
         logger.error("getcryptoAssets error:", error);
-        return sendError(res, "Internal Server Error", "Failed to fetch crypto assets", 500);
+        return sendError(res, error.message || "Internal Server Error", "Failed to fetch crypto assets", 500);
     }
 }

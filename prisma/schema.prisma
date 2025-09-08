@@ -375,7 +375,7 @@ model PendingUserRegistration {
   name               String
   phoneNumber        String
   password           String
-  dob                DateTime
+  dob                DateTime?
   address            String?
   country            String?
   state              String?

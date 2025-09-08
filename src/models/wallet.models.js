@@ -141,3 +141,42 @@ export async function getUserWallet(userId, tokenNetworkId) {
         throw new Error('Failed to fetch user wallet');
     }
 }   
+
+export async function getExchangeRate(currencyId, referenceCurrencyId) {
+    try {
+        let defaultCurrency;
+        if(!referenceCurrencyId) {
+            defaultCurrency = await prisma.supportedCurrency.findFirst({
+                where: { code: 'USD', isActive: true },
+            });
+
+            if (!defaultCurrency) {
+                throw new Error('Default currency USD not found.');
+            }
+            referenceCurrencyId = defaultCurrency.id;
+        }
+        if (currencyId === referenceCurrencyId) {
+            console.log('No conversion needed');
+            return 1; // No conversion needed
+        }
+
+        const exchangeRate = await prisma.currencyPrice.findFirst({
+            where: {
+                currencyId,
+                referenceCurrencyId,
+            },
+            orderBy: {
+                timestamp: 'desc',
+            },
+        });
+
+        if (!exchangeRate) {
+            throw new Error(`Exchange rate for ${currencyCode} to ${preferredCurrencyCode} not found`);
+        }
+
+        return exchangeRate.price;
+    } catch (error) {
+        console.error('Error fetching exchange rate:', error);
+        throw new Error('Failed to fetch exchange rate');
+    }    
+}

@@ -8,7 +8,7 @@ import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
-import { getProsperaTokenprice, getTokenNetwork } from '../../models/wallet.models.js';
+import { getExchangeRate, getProsperaTokenprice, getTokenNetwork } from '../../models/wallet.models.js';
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 
@@ -90,6 +90,9 @@ export const seedWalletForUser = async (req, res) => {
  *                         userId:
  *                           type: string
  *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         totalInPreferredCurrency:
+ *                           type: string
+ *                           example: "1000"
  *                         createdAt:
  *                           type: string
  *                           format: date-time
@@ -327,21 +330,75 @@ export async function getUserWalletDetails(req, res) {
             return acc;
         }, {});
 
+        // ================================
+        // Sort Wallets by Amount, then Token Name
+        // ================================
         let mergedWallets = Object.values(wallets).map((entry) => ({
             token: entry.token,
-            amount: entry.totalAmount.toString(),
+            amount: entry.totalAmount.toNumber(),
             networks: entry.networks.sort((a, b) => a.name.localeCompare(b.name)),
         }));
 
-        mergedWallets = mergedWallets.sort((a, b) =>
-            a.token.name.localeCompare(b.token.name)
-        );
+        mergedWallets = mergedWallets.sort((a, b) => {
+            if (b.amount !== a.amount) {
+                return b.amount - a.amount;
+            }
+            return a.token.name.localeCompare(b.token.name);
+        }).map((entry) => ({
+            ...entry,
+            amount: entry.amount.toString(),
+        }));
+
+        // ================================
+        // Sort Fiat Vault Holdings by Amount, then Currency Name
+        // ================================
+        const sortedFiatHoldings = {
+            ...user.fiatVault,
+            holdings: (user.fiatVault?.holdings || [])
+                .sort((a, b) => {
+                    if (Number(b.amount) !== Number(a.amount)) {
+                        return Number(b.amount) - Number(a.amount);
+                    }
+                    return a.currency.name.localeCompare(b.currency.name);
+                }),
+        };
+
+        // ================================
+        // Calculate Total Fiat Holdings in Preferred Currency
+        // ================================
+        let totalFiatValue = 0;
+
+        for (const holding of sortedFiatHoldings.holdings) {
+            const amount = Number(holding.amount) || 0;
+            const currencyCode = holding.currency.code;
+
+            if (currencyCode === preferredCurrencyCode) {
+                totalFiatValue += amount;
+            } else {
+                try {
+                    const rate = await getExchangeRate(holding.currency.id, user?.preferredCurrency?.id);
+                    if (!rate || isNaN(rate)) {
+                        console.warn(
+                            `Missing or invalid rate for ${currencyCode} -> ${preferredCurrencyCode}, skipping.`
+                        );
+                        continue; // skip this holding
+                    }
+                    totalFiatValue += amount * rate;
+                } catch (err) {
+                    console.error(
+                        `Error converting ${currencyCode} to ${preferredCurrencyCode}:`,
+                        err.message
+                    );
+                    // Decide whether to skip, or fallback to raw amount
+                    continue;
+                }
+            }
+        }
 
         const sortedFiatVault = {
             ...user.fiatVault,
-            holdings: (user.fiatVault?.holdings || []).sort((a, b) =>
-                a.currency.name.localeCompare(b.currency.name)
-            ),
+            totalInPreferredCurrency: totalFiatValue.toFixed(2),
+            holdings: sortedFiatHoldings,
         };
 
         // ================================
@@ -374,7 +431,6 @@ export async function getUserWalletDetails(req, res) {
                 pricePerToken: prosperaPrice.toFixed(2),
             },
         });
-
     } catch (error) {
         logger.error("getUserWalletDetails error:", error);
         return sendError(res, error, "Error fetching wallet details");

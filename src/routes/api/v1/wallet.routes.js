@@ -19,6 +19,9 @@ router.route('/supported-assets').get(userAuth, WalletController.getSupportedAss
 router.route('/getcryptoAssets').get(WalletController.getcryptoAssets);
 router.route('/').get(userAuth, WalletController.getUserWalletDetails);
 router.route('/transactions').get(userAuth, WalletController.getUserRecentWalletTransactions);
+router.route('/transactions/download').get(userAuth, WalletController.downloadUserWalletTransactionsCsv);
+router.route('/crypto/transactions/:transactionId').get(userAuth, WalletController.getCryptoTransactionDetailsById);
+router.route('/fiat/transactions/:transactionId').get(userAuth, WalletController.getFiatTransactionDetailsById);
 
 // POST ROUTES
 

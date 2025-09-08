@@ -41,6 +41,33 @@ export async function getTokenNetwork(tokenId, networkId) {
     }
 }
 
+export async function getProsperaTokenprice(preferredCurrencyCode = 'USD') {
+    try {
+        const tokenPrice = await prisma.tokenPrice.findFirst({
+            where: {
+                token: { code: "PUSD" },
+                quoteCurrency: { code: preferredCurrencyCode },
+            },
+            orderBy: {
+                timestamp: 'desc',
+            },
+            include: {
+                token: true,
+                quoteCurrency: true,
+            },
+        });
+
+        if (!tokenPrice) {
+            throw new Error(`Token price for ${tokenCode} not found`);
+        }
+
+        return tokenPrice;
+    } catch (error) {
+        console.error('Error fetching Prospera token price:', error);
+        throw new Error('Failed to fetch Prospera token price');
+    }
+}
+
 export async function getPusdTokenNetworkId() {
     try {
         // fetch token

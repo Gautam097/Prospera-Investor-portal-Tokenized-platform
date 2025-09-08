@@ -25,5 +25,39 @@ export async function backfillProsperaIds() {
     }
 }
 
+export async function createUserFiatVaultsForAllUsers() {
+    try {
+        // 1. Fetch all users
+        const users = await prisma.user.findMany({
+            select: { id: true },
+        });
+
+        // 2. Iterate over users
+        for (const user of users) {
+            // Check if vault already exists for this user
+            const existingVault = await prisma.userFiatVault.findUnique({
+                where: { userId: user.id },
+            });
+
+            // If not, create a new vault
+            if (!existingVault) {
+                await prisma.userFiatVault.create({
+                    data: { userId: user.id },
+                });
+                console.log(`Vault created for user ${user.id}`);
+            } else {
+                console.log(`Vault already exists for user ${user.id}`);
+            }
+        }
+        
+        console.log(`Vault created for user`);
+        return { success: true, message: "User fiat vaults ensured for all users" };
+    } catch (error) {
+        console.error("Error creating user fiat vaults:", error);
+        throw new Error("Failed to create user fiat vaults for all users");
+    }
+}
+
 // Run directly if executing as a script
-backfillProsperaIds();
+createUserFiatVaultsForAllUsers();
+// backfillProsperaIds();

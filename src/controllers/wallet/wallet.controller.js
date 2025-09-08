@@ -421,7 +421,7 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         return sendSuccess(res, {
             preferredCurrency: preferredCurrencyCode,
-            fiatVault: sortedFiatVault,
+            fiatVault: sortedFiatHoldings,
             wallets: mergedWallets,
             tokenHoldings: {
                 liquid: liquidTokens,

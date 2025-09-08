@@ -130,7 +130,7 @@ export const seedWalletForUser = async (req, res) => {
  * /wallet:
  *   get:
  *     summary: Get user wallet details
- *     description: Fetches the authenticated user's wallet details, token holdings, and balances across networks.
+ *     description: Fetches the authenticated user's wallet details, fiat vault holdings, crypto wallets, and token holdings.
  *     tags:
  *       - wallet
  *     security:
@@ -155,6 +155,75 @@ export const seedWalletForUser = async (req, res) => {
  *                     preferredCurrency:
  *                       type: string
  *                       example: "USD"
+ *                     fiatVault:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfalbx07000jbmdfn052zy7y"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-08T03:57:14.839Z"
+ *                         updatedAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-08T03:57:14.839Z"
+ *                         holdings:
+ *                           type: array
+ *                           items:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                                 example: "cmfaljjkr0004bmgjm2q7aetg"
+ *                               vaultId:
+ *                                 type: string
+ *                                 example: "cmfalbx07000jbmdfn052zy7y"
+ *                               currencyId:
+ *                                 type: string
+ *                                 example: "cmel62n1w000005jpibbohe56"
+ *                               amount:
+ *                                 type: string
+ *                                 example: "1900"
+ *                               updatedAt:
+ *                                 type: string
+ *                                 format: date-time
+ *                                 example: "2025-09-08T04:04:15.812Z"
+ *                               banktransferHoldings:
+ *                                 type: string
+ *                                 example: "950"
+ *                               cardHoldings:
+ *                                 type: string
+ *                                 example: "950"
+ *                               applePayHoldings:
+ *                                 type: string
+ *                                 example: "0"
+ *                               currency:
+ *                                 type: object
+ *                                 properties:
+ *                                   id:
+ *                                     type: string
+ *                                     example: "cmel62n1w000005jpibbohe56"
+ *                                   code:
+ *                                     type: string
+ *                                     example: "USD"
+ *                                   name:
+ *                                     type: string
+ *                                     example: "US Dollar"
+ *                                   symbol:
+ *                                     type: string
+ *                                     example: "$"
+ *                                   logoUrl:
+ *                                     type: string
+ *                                     nullable: true
+ *                                     example: null
+ *                                   isActive:
+ *                                     type: boolean
+ *                                     example: true
  *                     wallets:
  *                       type: array
  *                       items:
@@ -171,10 +240,10 @@ export const seedWalletForUser = async (req, res) => {
  *                                 example: "USDT"
  *                               name:
  *                                 type: string
- *                                 example: "Tether USD"
+ *                                 example: "Base Sepolia"
  *                               symbol:
  *                                 type: string
- *                                 example: "₮"
+ *                                 example: "ETH_TEST5"
  *                               logoUrl:
  *                                 type: string
  *                                 example: "https://example.com/usdt.png"
@@ -335,13 +404,19 @@ export async function getUserWalletDetails(req, res) {
         let mergedWallets = Object.values(wallets).map((entry) => ({
             token: entry.token,
             amount: entry.totalAmount.toString(),
-            networks: entry.networks,
+            networks: entry.networks.sort((a, b) => a.name.localeCompare(b.name)),
         }));
 
-        // ✅ Sort wallets by token name
         mergedWallets = mergedWallets.sort((a, b) =>
             a.token.name.localeCompare(b.token.name)
         );
+
+        const sortedFiatVault = {
+            ...user.fiatVault,
+            holdings: (user.fiatVault?.holdings || []).sort((a, b) =>
+                a.currency.name.localeCompare(b.currency.name)
+            ),
+        };
 
         // ================================
         // Token Holdings (Staked + Liquid)
@@ -363,7 +438,7 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         return sendSuccess(res, {
             preferredCurrency: preferredCurrencyCode,
-            fiatVault:user.fiatVault,
+            fiatVault: sortedFiatVault,
             wallets: mergedWallets,
             tokenHoldings: {
                 liquid: liquidTokens,

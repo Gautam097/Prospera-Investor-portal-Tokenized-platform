@@ -222,6 +222,7 @@ export async function addBankAccount(data) {
                 isVerified: false, // Starts as unverified
                 isNostroAccount: data.isNostroAccount || false,
                 nostroBankName: data.nostroBankName || null,
+                nostroBankAccountNumber: data.nostroBankAccountNumber || null,
                 nostroAccountNumber: data.nostroAccountNumber || null,
                 nostroBankswiftCode: data.nostroBankswiftCode || null,
                 nostroBankswiftFee: data.nostroBankswiftFee || null,

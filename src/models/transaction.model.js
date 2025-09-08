@@ -46,6 +46,7 @@ export async function createTransaction(data) {
 export async function createFiatTransaction(data) {
     const {
         userId,
+        vaultId,
         type = 'DEPOSIT',
         status = 'PENDING',
         amount,
@@ -59,6 +60,7 @@ export async function createFiatTransaction(data) {
         const transaction = await prisma.fiatTransaction.create({
             data: {
                 userId,
+                vaultId,
                 type,
                 status,
                 amount: new Decimal(amount),

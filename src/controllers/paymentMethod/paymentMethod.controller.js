@@ -492,10 +492,14 @@ export async function deleteUserCard(req, res) {
  *                 type: string
  *                 example: "Nostro Chase Bank"
  *                 description: Nostro bank name (if `isNostroAccount` is true)
- *               nostroAccountNumber:
+ *               nostroBankAccountNumber:
  *                 type: string
  *                 example: "123456789018"
  *                 description: Nostro bank account number (for international transfers)
+ *               nostroAccountNumber:
+ *                 type: string
+ *                 example: "123456789018"
+ *                 description: Nostro account number (for international transfers)
  *               nostroBankswiftCode:
  *                 type: string
  *                 example: "CHASUK33"

@@ -7,7 +7,7 @@ import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
-import { getTokenNetwork } from '../../models/wallet.models.js';
+import { getProsperaTokenprice, getTokenNetwork } from '../../models/wallet.models.js';
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 
@@ -270,15 +270,19 @@ export async function getUserWalletDetails(req, res) {
         const { userId } = req.user;
         if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
-        // Fetch user with vault, wallet, tokenHoldings
+        // Fetch user with vaults and holdings
         const user = await prisma.user.findUnique({
             where: { id: userId },
             include: {
                 preferredCurrency: true,
                 tokenHoldings: true,
-                fiatHoldings: {
+                fiatVault: {
                     include: {
-                        currency: true,
+                        holdings: {
+                            include: {
+                                currency: true,
+                            },
+                        },
                     },
                 },
                 vault: {
@@ -303,7 +307,7 @@ export async function getUserWalletDetails(req, res) {
         const preferredCurrencyCode = user.preferredCurrency?.code || "USD";
 
         // ================================
-        // Group Wallets by Token
+        // Group Crypto Wallets by Token
         // ================================
         const wallets = (user.vault?.wallets || []).reduce((acc, wallet) => {
             const tokenCode = wallet.tokenNetwork.token.code;
@@ -349,16 +353,7 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         // Get PROSPERA Token Price
         // ================================
-        const prosperaPriceEntry = await prisma.tokenPrice.findFirst({
-            where: {
-                token: { code: "PROSPERA" },
-                quoteCurrency: { code: preferredCurrencyCode },
-            },
-            include: {
-                token: true,
-                quoteCurrency: true,
-            },
-        });
+        const prosperaPriceEntry = await getProsperaTokenprice();
 
         const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
         const tokenHoldingsValue = totalTokens * prosperaPrice;
@@ -368,13 +363,13 @@ export async function getUserWalletDetails(req, res) {
         // ================================
         return sendSuccess(res, {
             preferredCurrency: preferredCurrencyCode,
-            fiatHoldings: user.fiatHoldings || [],
+            fiatVault:user.fiatVault,
             wallets: mergedWallets,
             tokenHoldings: {
                 liquid: liquidTokens,
                 staked: stakedTokens,
                 total: tokenHoldingsValue.toFixed(2),
-                token: "PROSPERA",
+                token: prosperaPriceEntry.token.code,
                 pricePerToken: prosperaPrice.toFixed(2),
             },
         });
@@ -825,6 +820,9 @@ export async function getUserRecentWalletTransactions(req, res) {
  *                     nostroBankName:
  *                       type: string
  *                       example: "Citibank"
+ *                     nostroBankAccountNumber:
+ *                       type: string
+ *                       example: "****9876"
  *                     nostroAccountNumber:
  *                       type: string
  *                       example: "****9876"
@@ -908,9 +906,21 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             return sendError(res, 'Bank account not verified', 'Please verify your bank account before proceeding', 400);
         }
 
+        // Ensure the user has a Fiat Vault
+        let fiatVault = await prisma.userFiatVault.findUnique({
+            where: { userId },
+        });
+
+        if (!fiatVault) {
+            fiatVault = await prisma.userFiatVault.create({
+                data: { userId },
+            });
+        }
+
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
             userId,
+            vaultId: fiatVault.id,
             type: 'DEPOSIT',
             status: 'PENDING',
             amount: new Prisma.Decimal(amount),
@@ -944,6 +954,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             beneficiaryAddress: bankAccount.branchName || 'N/A',
             isNostroAccount: bankAccount.isNostroAccount,
             nostroBankName: bankAccount.nostroBankName,
+            nostroBankAccountNumber: bankAccount.nostroBankAccountNumber,
             nostroAccountNumber: bankAccount.nostroAccountNumber,
             nostroBankswiftCode: bankAccount.nostroBankswiftCode,
             nostroBankswiftFee: bankAccount.nostroBankswiftFee,
@@ -956,7 +967,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
 
         return sendSuccess(res, responsePayload, 'Bank transfer initiated');
     } catch (error) {
-        logger.error('addWalletMoneyBankTransfer error:', error);
+        logger.error('addFiatMoneyFromBankTransfer error:', error);
         return sendError(
             res,
             error.message || 'Internal Server Error',
@@ -1086,14 +1097,24 @@ export async function addFiatMoneyFromCard(req, res) {
             return sendError(res, 'Card not found', 'Invalid Card', 400);
         }
 
-        console.log(userCard);
         if (userCard.seonSecurityScore < 80) {
             return sendError(res, 'Card Seon verification Score low', 'Please verify your Card before proceeding', 400);
+        }
+
+        let fiatVault = await prisma.userFiatVault.findUnique({
+            where: { userId },
+        });
+
+        if (!fiatVault) {
+            fiatVault = await prisma.userFiatVault.create({
+                data: { userId },
+            });
         }
 
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
             userId,
+            vaultId: fiatVault.id,
             type: 'DEPOSIT',
             status: 'PENDING',
             amount: new Prisma.Decimal(amount),
@@ -1110,13 +1131,23 @@ export async function addFiatMoneyFromCard(req, res) {
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
         // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
 
-        return sendSuccess(res, {
-            transactionId: transaction.id,
-            status: transaction.status,
-            amount: transaction.amount.toString(),
-            currency: currency.code,
-            message: 'Bank transfer initiated. Please complete the transfer from your bank.',
-        }, 'Bank transfer initiated');
+        return sendSuccess(
+            res,
+            {
+                transactionId: transaction.id,
+                status: transaction.status,
+                amount: transaction.amount.toString(),
+                currency: currency.code,
+                method: 'Card',
+                cardType: userCard.cardType,
+                cardHolderName: userCard.cardHolderName,
+                last4Digits: userCard.cardNumber?.slice(-4),
+                transactionStatus: 'Pending',
+                estimatedProcessingTime: 'Instant to 1 Business Day',
+                message: 'Card deposit initiated. Please wait for processing.',
+            },
+            'Card deposit initiated'
+        );
     } catch (error) {
         logger.error('addFiatMoneyFromCard error:', error);
         return sendError(
@@ -1224,7 +1255,41 @@ export async function confirmBankTransfer(req, res) {
         }
 
         if (tx.status !== 'PENDING') {
-            return sendError(res, 'Invalid transaction status', `Transaction is already ${transaction.status}`, 400);
+            return sendError(
+                res,
+                'Invalid transaction status',
+                `Transaction is already ${tx.status}`,
+                400
+            );
+        }
+
+        // Ensure the user's Fiat Vault exists
+        let fiatVault = await prisma.userFiatVault.findUnique({
+            where: { userId: tx.userId },
+        });
+
+        if (!fiatVault) {
+            fiatVault = await prisma.userFiatVault.create({
+                data: { userId: tx.userId },
+            });
+        }
+
+        // Decide which holding field to increment
+        let holdingUpdate = { amount: { increment: tx.amount } };
+
+        switch (tx.paymentMethod) {
+            case 'BANK_TRANSFER':
+                holdingUpdate.banktransferHoldings = { increment: tx.amount };
+                break;
+            case 'CARD':
+                holdingUpdate.cardHoldings = { increment: tx.amount };
+                break;
+            case 'APPLE_PAY':
+                holdingUpdate.applePayHoldings = { increment: tx.amount };
+                break;
+            default:
+                // fallback only increments main amount
+                break;
         }
 
         // Run in a transaction (atomic)
@@ -1235,41 +1300,38 @@ export async function confirmBankTransfer(req, res) {
             }),
             prisma.fiatHolding.upsert({
                 where: {
-                    userId_currencyId: {
-                        userId: tx.userId,
+                    vaultId_currencyId: {
+                        vaultId: fiatVault.id,
                         currencyId: tx.currencyId,
                     },
                 },
-                update: {
-                    amount: { increment: tx.amount },
-                },
+                update: holdingUpdate,
                 create: {
-                    userId: tx.userId,
+                    vaultId: fiatVault.id,
                     currencyId: tx.currencyId,
                     amount: tx.amount,
+                    banktransferHoldings: tx.paymentMethod === 'BANK_TRANSFER' ? tx.amount : 0,
+                    cardHoldings: tx.paymentMethod === 'CARD' ? tx.amount : 0,
+                    applePayHoldings: tx.paymentMethod === 'APPLE_PAY' ? tx.amount : 0,
                 },
             }),
         ]);
 
-        return sendSuccess(res, {
-            transactionId: updatedTx.id,
-            status: updatedTx.status,
-            amount: updatedTx.amount.toString(),
-            currencyId: updatedTx.currencyId,
-            newBalance: updatedHolding.amount.toString(),
-        }, 'Bank transfer confirmed and wallet updated');
+        return sendSuccess(
+            res,
+            {
+                transactionId: updatedTx.id,
+                status: updatedTx.status,
+                amount: updatedTx.amount.toString(),
+                currencyId: updatedTx.currencyId,
+                newBalance: updatedHolding.amount.toString(),
+                method: tx.paymentMethod,
+            },
+            'Fiat transaction confirmed and vault updated'
+        );
     } catch (error) {
         logger.error('confirmBankTransfer error:', error);
         return sendError(res, error.message || 'Internal Server Error', 'Failed to confirm transfer', 500);
-    }
-}
-
-export async function getUserRecentFiatTransactions(req, res) {
-    try {
-        
-    } catch (error) {
-        logger.error('getUserRecentFiatTransactions error:', error);
-        return sendError(res, error.message || 'Internal Server Error', 'Error fetching fiat transactions');
     }
 }
 

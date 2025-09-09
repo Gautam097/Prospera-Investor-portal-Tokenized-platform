@@ -1,5 +1,6 @@
 import { encryptSensitiveFields, formatBankAccountForDisplay, hashRoutingNumber, validateBankAccountData } from '../utils/bank.utils.js';
 import {
+    decryptCardNumber,
     encryptCardNumber,
     maskCardNumber,
     sanitizeCard,
@@ -57,6 +58,18 @@ export async function saveCard(data) {
             throw new Error('Card holder name is too short');
         }
 
+        // ---- Duplicate check using decryption ----
+        const existingCards = await prisma.userCard.findMany({
+            where: { userId: data.userId, isActive: true },
+        });
+
+        for (const card of existingCards) {
+            const decrypted = await getDecryptedCard(card.id);
+            if (decrypted.cardNumber === cardNumberStr) {
+                throw new Error('This card is already saved for the user');
+            }
+        }
+
         // ---- Encryption and saving ----
         const encryptedCardNumber = await encryptCardNumber(cardNumberStr);
         const lastFourDigits = cardNumberStr.slice(-4);
@@ -82,6 +95,7 @@ export async function saveCard(data) {
                 cardType: data.cardType,
                 nickname: data.nickname?.trim() || null,
                 isDefault: data.isDefault || false,
+                seonSecurityScore: data.seonSecurityScore || null,
                 isVerified: false, // Always starts as unverified
             },
         });
@@ -104,7 +118,7 @@ export async function getDecryptedCard(cardId, userId) {
     if (!card) return null;
 
     // Decrypt card number only when needed for payment
-    const decryptedCardNumber = CardEncryptionService.decryptCardNumber(card.cardNumber);
+    const decryptedCardNumber = await decryptCardNumber(card.cardNumber);
 
     return {
         id: card.id,
@@ -113,6 +127,8 @@ export async function getDecryptedCard(cardId, userId) {
         expiryMonth: card.expiryMonth,
         expiryYear: card.expiryYear,
         cardType: card.cardType,
+        seonSecurityScore: card.seonSecurityScore,
+        isVerified: card.isVerified,
     };
 }
 
@@ -126,7 +142,7 @@ export async function checkDuplicateAccount(userId, accountNumber, hashedRouting
         .update(accountNumber + hashedRouting)
         .digest('hex');
 
-    const existing = await prisma.userBankAccount.findFirst({
+    const existingUserAccount = await prisma.userBankAccount.findFirst({
         where: {
             userId,
             // You'd need to add this field to schema
@@ -135,7 +151,14 @@ export async function checkDuplicateAccount(userId, accountNumber, hashedRouting
         }
     });
 
-    return !!existing;
+    const existingGlobalAccount = await prisma.userBankAccount.findFirst({
+        where: {
+            accountHash,
+        }
+    });
+
+    // Return true if duplicate exists (either user-specific or global)
+    return !!(existingUserAccount || existingGlobalAccount);
 }
 
 
@@ -195,7 +218,16 @@ export async function addBankAccount(data) {
                 nickname: data.nickname,
                 isDefault: data.isDefault || false,
                 keyVersion: encryptedData.keyVersion,
+                seonSecurityScore: data.seonSecurityScore || null,
                 isVerified: false, // Starts as unverified
+                isNostroAccount: data.isNostroAccount || false,
+                nostroBankName: data.nostroBankName || null,
+                nostroBankAccountNumber: data.nostroBankAccountNumber || null,
+                nostroAccountNumber: data.nostroAccountNumber || null,
+                nostroBankswiftCode: data.nostroBankswiftCode || null,
+                nostroBankswiftFee: data.nostroBankswiftFee || null,
+                nostroBankCountry: data.nostroBankCountry || null,
+                nostroBankAddress: data.nostroBankAddress || null,
             }
         });
 

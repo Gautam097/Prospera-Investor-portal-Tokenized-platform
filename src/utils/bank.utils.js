@@ -59,9 +59,10 @@ export async function decryptField(encryptedData) {
         const iv = Buffer.from(ivHex, 'hex');
 
         // Use appropriate key based on version (for key rotation)
-        const key = this.getKeyByVersion(parseInt(keyVersion));
+        const key = await getKeyByVersion(parseInt(keyVersion));
 
-        const decipher = crypto.createDecipher(ALGORITHM, key);
+        const decipher = crypto.createDecipher('aes-256-cbc', key);
+        decipher.setAutoPadding(true);
         let decrypted = decipher.update(encrypted, 'hex', 'utf8');
         decrypted += decipher.final('utf8');
 
@@ -84,12 +85,12 @@ export async function maskAccountNumber(accountNumber) {
 export async function getKeyByVersion(version) {
     // In production, store multiple keys for rotation
     const keys = {
-        1: PAYMENT_ENCRYPTION_KEY,
-        2: process.env.PAYMENT_ENCRYPTION_KEY_V2 || PAYMENT_ENCRYPTION_KEY,
-        3: process.env.PAYMENT_ENCRYPTION_KEY_V3 || PAYMENT_ENCRYPTION_KEY,
+        1: process.env.PAYMENT_ENCRYPTION_KEY,
+        2: process.env.PAYMENT_ENCRYPTION_KEY_V2 || process.env.PAYMENT_ENCRYPTION_KEY,
+        3: process.env.PAYMENT_ENCRYPTION_KEY_V3 || process.env.PAYMENT_ENCRYPTION_KEY,
     };
 
-    return keys[version] || PAYMENT_ENCRYPTION_KEY;
+    return keys[version] || process.env.PAYMENT_ENCRYPTION_KEY;
 }
 
 export async function encryptSensitiveFields(data) {
@@ -110,6 +111,25 @@ export async function encryptSensitiveFields(data) {
 }
 
 export async function formatBankAccountForDisplay(account) {
+    let decryptedAccountNumber = null;
+    try {
+        console.log(account.encryptedAccountNumber);
+        
+        decryptedAccountNumber = await decryptField(account.encryptedAccountNumber);
+    } catch (e) {
+        decryptedAccountNumber = null; // or log error
+    }
+
+    console.log('Decrypted Account Number:', decryptedAccountNumber);
+    
+
+    // Masked version (****1234)
+    const maskedAccountNumber = decryptedAccountNumber
+        ? `****${decryptedAccountNumber.slice(-4)}`
+        : null;
+
+        console.log(account);
+
     return {
         id: account.id,
         nickname: account.nickname,
@@ -117,12 +137,23 @@ export async function formatBankAccountForDisplay(account) {
         accountType: account.accountType,
         accountHolderName: account.accountHolderName,
         // Show only last 4 digits of account number
-        maskedAccountNumber: `****${account.encryptedAccountNumber.slice(-4)}`,
+        maskedAccountNumber,
         // Show partial routing info (first 4 digits if needed)
         bankInfo: `${account.bankName} - ${account.bankCity || 'N/A'}`,
+        bankAddress: account.bankAddress,
+        branchName: account.branchName,
         isDefault: account.isDefault,
         isActive: account.isActive,
+        seonSecurityScore: account.seonSecurityScore,
         isVerified: account.isVerified,
+        isNostroAccount: account.isNostroAccount || false,
+        nostroBankName: account.nostroBankName || null,
+        nostroBankAccountNumber: account.nostroBankAccountNumber || null,
+        nostroAccountNumber: account.nostroAccountNumber || null,
+        nostroBankswiftCode: account.nostroBankswiftCode || null,
+        nostroBankswiftFee: account.nostroBankswiftFee || null,
+        nostroBankCountry: account.nostroBankCountry || null,
+        nostroBankAddress: account.nostroBankAddress || null,
         verifiedAt: account.verifiedAt,
         createdAt: account.createdAt
     };

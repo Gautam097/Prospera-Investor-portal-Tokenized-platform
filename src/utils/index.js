@@ -35,8 +35,28 @@ export function formatStatus(status) {
     }
 }
 
-export function generateProsperaId() {
-    return `PROSPERA-${randomUUID()}`.toUpperCase();
+export async function generateProsperaId(name) {
+    // sanitize name: lowercase, remove spaces
+    let baseId = name.replace(/\s+/g, "").toLowerCase();
+    let prosperaId = `${baseId}@pusd.global`;
+
+    let counter = 1;
+
+    // keep checking until we find a unique prosperaId
+    while (true) {
+        const existing = await prisma.user.findUnique({
+            where: { prosperaId },
+        });
+
+        if (!existing) {
+            return prosperaId; // unique, return it
+        }
+
+        // regenerate with number suffix
+        prosperaId = `${baseId}${counter}@pusd`;
+        counter++;
+    }
+    return prosperaId;
 }
 
 export function generateTxHash() {

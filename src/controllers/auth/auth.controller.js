@@ -174,12 +174,12 @@ export async function registerInit(req, res) {
 
         const existingUser = await prisma.user.findUnique({ where: { email } });
         if (existingUser) {
-            return sendError(res, 'Email already registered', 'Conflict', 409);
+            return sendError(res, 'User already exists', 'Conflict', 409);
         }
 
         const existingPhoneNumberUser = await prisma.user.findFirst({ where: { phoneNumber } });
         if (existingPhoneNumberUser) {
-            return sendError(res, 'Phone number already registered', 'Conflict', 409);
+            return sendError(res, 'User already exists', 'Conflict', 409);
         }
 
         if (!validatePassword(password)) {
@@ -1752,7 +1752,7 @@ export async function loginInit(req, res) {
         });
 
         if (!user || !user.isActive) {
-            return sendError(res, 'Invalid email or account disabled', 'Unauthorized', 401);
+            return sendError(res, 'Invalid Credentials', 'Incorrect email or password', 401);
         }
 
         const isPasswordValid = await compareHashedToken(password, user.password);

@@ -171,14 +171,20 @@ export async function getUserAvailableTokens(req, res) {
     const { userId } = req.user;
     if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
-    // Fetch user with fiat + crypto
+    // ================================
+    // Fetch user with vaults and holdings
+    // ================================
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: {
         preferredCurrency: true,
         tokenHoldings: true,
-        fiatHoldings: {
-          include: { currency: true },
+        fiatVault: {
+          include: {
+            holdings: {
+              include: { currency: true },
+            },
+          },
         },
         vault: {
           include: {
@@ -234,9 +240,9 @@ export async function getUserAvailableTokens(req, res) {
     }));
 
     // ================================
-    // Fiat Holdings (from user)
+    // Fiat Holdings (from fiatVault)
     // ================================
-    const formattedFiatHoldings = user.fiatHoldings.map((fh) => ({
+    const formattedFiatHoldings = (user.fiatVault?.holdings || []).map((fh) => ({
       currency: fh.currency.code,
       amount: fh.amount.toFixed(2),
     }));
@@ -270,8 +276,8 @@ export async function getUserAvailableTokens(req, res) {
     // ================================
     return sendSuccess(res, {
       preferredCurrency: preferredCurrencyCode,
-      wallets: mergedWallets,             // Crypto
-      fiatHoldings: formattedFiatHoldings, // Fiat (direct)
+      wallets: mergedWallets,              // Crypto
+      fiatHoldings: formattedFiatHoldings, // Fiat (from fiatVault)
       tokenHoldings: {
         liquid: liquidTokens,
         staked: stakedTokens,

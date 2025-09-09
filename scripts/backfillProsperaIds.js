@@ -3,21 +3,19 @@ import { generateProsperaId } from "../src/utils/index.js";
 
 export async function backfillProsperaIds() {
     try {
-        const usersWithoutProsperaId = await prisma.user.findMany({
-            where: { prosperaId: null },
-        });
+        const allUsers = await prisma.user.findMany();
 
-        console.log(`Found ${usersWithoutProsperaId.length} users without Prospera ID.`);
+        console.log(`Found ${allUsers.length} users.`);
 
-        for (const user of usersWithoutProsperaId) {
+        for (const user of allUsers) {
             await prisma.user.update({
                 where: { id: user.id },
-                data: { prosperaId: generateProsperaId() },
+                data: { prosperaId: await generateProsperaId(user.name) },
             });
             console.log(`Updated user ${user.email} with new Prospera ID.`);
         }
 
-        console.log("Backfill complete!");
+        console.log("Backfill complete for all users!");
     } catch (error) {
         console.error("Failed to backfill Prospera IDs:", error.message);
     } finally {
@@ -59,5 +57,5 @@ export async function createUserFiatVaultsForAllUsers() {
 }
 
 // Run directly if executing as a script
-createUserFiatVaultsForAllUsers();
+// createUserFiatVaultsForAllUsers();
 // backfillProsperaIds();

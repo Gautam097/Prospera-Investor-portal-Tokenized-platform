@@ -1285,7 +1285,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 userType: pending.userType,
                 investorType: pending.investorType,
                 preferredCurrencyId: defaultCurrency.id,
-                prosperaId: generateProsperaId(),
+                prosperaId: generateProsperaId(pending.name),
                 profile: {
                     create: {
                         dob: pending.dob,

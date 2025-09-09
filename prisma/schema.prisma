@@ -822,7 +822,7 @@ enum FiatTransactionType {
 
 enum FiatTransactionStatus {
   PENDING
-  SUCCESS
+  COMPLETED
   FAILED
   CANCELLED
 }

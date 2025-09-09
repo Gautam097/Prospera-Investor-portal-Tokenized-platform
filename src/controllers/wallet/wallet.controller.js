@@ -698,10 +698,18 @@ export async function getUserRecentWalletTransactions(req, res) {
             return sendError(res, "Invalid date range", "fromDate cannot be later than toDate", 400);
         }
 
+        if (fromDate) fromDate.setHours(0, 0, 0, 0);
+        if (toDate) toDate.setHours(23, 59, 59, 999);
+
         // Transaction type: crypto | fiat
         const transactionType = req.query.transactionType
             ? req.query.transactionType.toLowerCase()
             : "crypto"; // default crypto
+
+        const allowedTypes = ["crypto", "fiat"];
+        if (!allowedTypes.includes(transactionType)) {
+            return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
+        }
 
         // Common filters
         const dateFilter = {};

@@ -3,12 +3,11 @@ import logger from '../../utils/winston.logger.js';
 import qrcode from 'qrcode';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { Decimal } from '@prisma/client/runtime/library';
-import { formatStatus, formatTransactionType } from '../../utils/index.js';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
 import { createTransaction } from '../../models/transaction.model.js';
-import { Prisma } from '@prisma/client';
 import { getTokenNetwork } from '../../models/wallet.models.js';
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
+import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -1049,7 +1048,7 @@ export async function fireblockCryptoWebhook(req, res) {
         if (data?.destination?.name === "Admin Vault") {
             return sendSuccess(res, null, "Admin Vault transfer ignored");
         }
-        
+
         if (event.data.extraParameters) {
             const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findFirst({
                 where: {
@@ -1173,6 +1172,146 @@ export async function fireblockCryptoWebhook(req, res) {
 
     }
 }
+
+export async function fireblockCryptoWebhookV2(req, res) {
+    try {
+        const event = req.body;
+
+        if (!event || !event.data) {
+            return sendError(res, "Bad Request", "Invalid payload", 400);
+        }
+
+        const { data } = event;
+
+        if (data.status !== "COMPLETED") {
+            return sendSuccess(res, null, "Event ignored");
+        }
+
+        if (data?.destination?.name === "Admin Vault") {
+            return sendSuccess(res, null, "Admin Vault transfer ignored");
+        }
+
+        //  Handle extraParameters first (withdrawal or token purchase)
+        if (data.extraParameters?.customerRefId) {
+            const refId = data.extraParameters.customerRefId;
+
+            // Check if it’s a withdrawal
+            const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findUnique({
+                where: { id: refId },
+            });
+            if (withdrawalRequest) {
+                return withdrawalRequestHandler(res, withdrawalRequest, event);
+            }
+
+            // Step 3: Match destinationAddress + assetId to find TokenPurchase or Wallet
+            // First, check if this is a TokenPurchase deposit
+            const tokenPurchase = await prisma.tokenPurchase.findFirst({
+                where: {
+                    depositAddress: destinationAddress,
+                    tokenNetworkId: tokenNetwork.id,
+                    status: "PENDING",
+                },
+                include: {
+                    user: { include: { vault: true } },
+                    tokenNetwork: true,
+                },
+            });
+
+            if (tokenPurchase) {
+                return tokenPurchaseHandler(res, tokenPurchase, event);
+            }
+        }
+
+        //  Generic deposit fallback
+        return await handleGenericDeposit(data, event, res);
+
+    } catch (error) {
+        logger.error("fireblockCryptoWebhook error:", error);
+        return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
+    }
+}
+
+async function handleGenericDeposit(data, event, res) {
+    const { assetId, destinationAddress, amountInfo, id: fireblocksTransactionId, sourceAddress } = data;
+
+    if (!assetId || !destinationAddress || !amountInfo?.amount) {
+        return sendError(res, "Bad Data", "Missing assetId, address, or amount", 400);
+    }
+
+    const amount = parseFloat(amountInfo.amount);
+    if (isNaN(amount)) {
+        return sendError(res, "Invalid Amount", "Amount could not be parsed", 400);
+    }
+
+    // Check for duplicate transaction
+    const existingTx = await prisma.cryptoTransaction.findFirst({
+        where: {
+            metadata: {
+                path: ['fireblocksTransactionId'],
+                equals: fireblocksTransactionId
+            }
+        }
+    });
+
+    if (existingTx) {
+        return sendSuccess(res, null, "Transaction already processed");
+    }
+
+    // Find token network
+    const tokenNetwork = await prisma.tokenNetwork.findFirst({
+        where: { fireblocksAssetId: assetId },
+    });
+    if (!tokenNetwork) {
+        return sendError(res, "Unsupported Asset", `No mapping found for assetId ${assetId}`, 400);
+    }
+
+    // Find user wallet by destination address
+    const userWallet = await prisma.wallet.findFirst({
+        where: {
+            address: destinationAddress,
+            tokenNetworkId: tokenNetwork.id,
+        },
+        include: {
+            userVault: true,
+        },
+    });
+    if (!userWallet) {
+        return sendError(res, "Wallet Not Found", `No user wallet found for address ${destinationAddress}`, 404);
+    }
+
+    const netAmount = parseFloat(data.amountInfo?.netAmount || amountInfo.amount);
+    if (isNaN(netAmount)) {
+        return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
+    }
+
+    const userTx = await createTransaction({
+        userId: userWallet.userVault.userId,
+        vaultId: userWallet.userVault.id,
+        tokenNetworkId: tokenNetwork.id,
+        type: "DEPOSIT",
+        status: "COMPLETED",
+        amount: new Decimal(netAmount),
+        fireblocksTransactionId,
+        txHash: data.txHash || null,
+        sourceAddress,
+        destinationAddress,
+        metadata: { webhookEvent: event },
+    });
+
+    await prisma.wallet.update({
+        where: { id: userWallet.id },
+        data: {
+            amount: {
+                increment: new Decimal(netAmount),
+            },
+        },
+    });
+
+    const fbTx = await moveAssetsToAdminVault(userTx.id);
+
+    return sendSuccess(res, { userTx, fbTx }, "Deposit recorded and moved to Admin Vault");
+}
+
 
 export async function getcryptoAssets(req, res) {
     try {

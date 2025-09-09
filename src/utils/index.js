@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import crypto from 'crypto';
 
 export function formatTransactionType(type) {
     switch (type) {
@@ -57,3 +58,8 @@ export async function generateProsperaId(name) {
     }
     return prosperaId;
 }
+
+export function generateTxHash() {
+    return '0x' + crypto.randomBytes(32).toString('hex');
+}
+

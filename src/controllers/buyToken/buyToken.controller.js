@@ -6,6 +6,16 @@ import ObjectsToCsv from "objects-to-csv";
 import fs from "fs";
 import path from "path";
 import { uploadFile, generatePresignedUrl, getObjectCdnUrl } from "../../services/aws/s3.js";
+import PDFDocument from "pdfkit";
+import axios from "axios";
+import { fireblocks } from '../../services/fireblock/index.js'; // your Fireblocks SDK wrapper
+import {
+    getDefaultPerferedCurrency,
+    getTokenNetwork,
+    getPusdTokenNetworkId,
+    getUserWallet
+} from '../../models/wallet.models.js';
+import { generateTxHash } from '../../utils/index.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 
@@ -80,78 +90,78 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  */
 
 export async function exportBuyTokenTransaction(req, res) {
-    try {
-        const { userId } = req.user;
-        if (!userId) {
-            return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
-        }
-
-        // Fetch token purchases for the user
-        const purchases = await prisma.tokenPurchase.findMany({
-            where: { userId },
-            orderBy: { createdAt: "desc" },
-            include: {
-                tokenNetwork: true,
-                fiatTransaction: true,
-                cryptoTransaction: true,
-            },
-        });
-
-        if (!purchases.length) {
-            return sendError(res, new Error("No token purchases found for this user"), "Not Found", 404);
-        }
-
-        // Convert the data to CSV format
-        const csvData = purchases.map((purchase) => ({
-            PurchaseId: purchase.id,
-            UserId: purchase.userId,
-            TokenNetwork: purchase.tokenNetwork?.name || "", // assuming TokenNetwork has `name`
-            AmountToken: purchase.amountToken.toString(),
-            TokenPrice: purchase.tokenPrice.toString(),
-            TotalCost: purchase.totalCost.toString(),
-            FiatTransactionId: purchase.fiatTransactionId || "",
-            FiatPaymentMethod: purchase.fiatTransaction?.paymentMethod || "",
-            CryptoTransactionId: purchase.cryptoTransactionId || "",
-            CryptoTxHash: purchase.cryptoTransaction?.txHash || "",
-            Status: purchase.status,
-            CreatedAt: purchase.createdAt,
-        }));
-
-        const csv = new ObjectsToCsv(csvData);
-
-        // Ensure folder exists
-        if (!fs.existsSync(publicDirectoryPath)) {
-            fs.mkdirSync(publicDirectoryPath, { recursive: true });
-        }
-
-        const fileName = `token_purchases_${userId}.csv`;
-        const filePath = path.join(publicDirectoryPath, fileName);
-
-        // Remove if exists
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
-
-        await csv.toDisk(filePath);
-
-        // Upload CSV to S3
-        const s3Key = await uploadFile(filePath, fileName, "token_purchase_data");
-
-        // Get permanent CDN URL (if using CloudFront/CDN)
-        // const cdnUrl = await getObjectCdnUrl(s3Key);
-
-        // OR if you want temporary signed URL (expires in 1hr by default):
-        const cdnUrl = await generatePresignedUrl(s3Key);
-
-        // Delete local file after upload
-        fs.unlinkSync(filePath);
-
-        return sendSuccess(res, cdnUrl, "Token purchase data CSV uploaded successfully", 200);
-    } catch (error) {
-        console.error("Error exporting token purchase data:", error);
-        logger.error("Export Token purchase data error:", error);
-        return sendError(res, error, "Export Token purchase data Error");
+  try {
+    const { userId } = req.user;
+    if (!userId) {
+      return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
     }
+
+    // Fetch token purchases for the user
+    const purchases = await prisma.tokenPurchase.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      include: {
+        tokenNetwork: true,
+        fiatTransaction: true,
+        cryptoTransaction: true,
+      },
+    });
+
+    if (!purchases.length) {
+      return sendError(res, new Error("No token purchases found for this user"), "Not Found", 404);
+    }
+
+    // Convert the data to CSV format
+    const csvData = purchases.map((purchase) => ({
+      PurchaseId: purchase.id,
+      UserId: purchase.userId,
+      TokenNetwork: purchase.tokenNetwork?.name || "", // assuming TokenNetwork has `name`
+      AmountToken: purchase.amountToken.toString(),
+      TokenPrice: purchase.tokenPrice.toString(),
+      TotalCost: purchase.totalCost.toString(),
+      FiatTransactionId: purchase.fiatTransactionId || "",
+      FiatPaymentMethod: purchase.fiatTransaction?.paymentMethod || "",
+      CryptoTransactionId: purchase.cryptoTransactionId || "",
+      CryptoTxHash: purchase.cryptoTransaction?.txHash || "",
+      Status: purchase.status,
+      CreatedAt: purchase.createdAt,
+    }));
+
+    const csv = new ObjectsToCsv(csvData);
+
+    // Ensure folder exists
+    if (!fs.existsSync(publicDirectoryPath)) {
+      fs.mkdirSync(publicDirectoryPath, { recursive: true });
+    }
+
+    const fileName = `token_purchases_${userId}.csv`;
+    const filePath = path.join(publicDirectoryPath, fileName);
+
+    // Remove if exists
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+
+    await csv.toDisk(filePath);
+
+    // Upload CSV to S3
+    const s3Key = await uploadFile(filePath, fileName, "token_purchase_data");
+
+    // Get permanent CDN URL (if using CloudFront/CDN)
+    // const cdnUrl = await getObjectCdnUrl(s3Key);
+
+    // OR if you want temporary signed URL (expires in 1hr by default):
+    const cdnUrl = await generatePresignedUrl(s3Key);
+
+    // Delete local file after upload
+    fs.unlinkSync(filePath);
+
+    return sendSuccess(res, cdnUrl, "Token purchase data CSV uploaded successfully", 200);
+  } catch (error) {
+    console.error("Error exporting token purchase data:", error);
+    logger.error("Export Token purchase data error:", error);
+    return sendError(res, error, "Export Token purchase data Error");
+  }
 }
 
 export async function getUserAvailableTokens(req, res) {
@@ -165,7 +175,7 @@ export async function getUserAvailableTokens(req, res) {
       include: {
         preferredCurrency: true,
         tokenHoldings: true,
-        fiatHoldings: {  
+        fiatHoldings: {
           include: { currency: true },
         },
         vault: {
@@ -274,3 +284,407 @@ export async function getUserAvailableTokens(req, res) {
     return sendError(res, error, "Error fetching wallet details");
   }
 }
+
+export async function listTokenPurchases(req, res) {
+  try {
+    let data = req.body;
+    const { userId } = req.user; // from auth middleware
+
+    if (!userId) {
+      return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+    }
+
+    // Require limit and pageNo
+    if (!data.limit || !data.pageNo) {
+      return sendError(res, 'Required Fields', "limit and pageNo are required", 404);
+    }
+
+    // Pagination
+    let pageSize = parseInt(data.limit) || 10;
+    let pageNo = parseInt(data.pageNo) || 1;
+    let sortByField = data.orderBy || "createdAt";
+    let sortOrder = data.order === -1 ? "desc" : "asc";
+
+    // Where clause
+    let whereClause = { userId };
+
+    // Filtering by a specific fieldName & fieldValue
+    if (data.fieldName && data.fieldValue) {
+      whereClause[data.fieldName] = {
+        contains: data.fieldValue,
+        mode: 'insensitive'
+      };
+    }
+
+    // Searching multiple fields
+    if (data.search) {
+      const searchValue = data.search.trim();
+      whereClause.OR = [
+        { status: { contains: searchValue, mode: 'insensitive' } },
+        { tokenNetwork: { token: { name: { contains: searchValue, mode: 'insensitive' } } } },
+      ];
+    }
+
+    // Exact status filter
+    if (data.status) {
+      whereClause.status = data.status;
+    }
+
+    // Get total count
+    let count = await prisma.tokenPurchase.count({
+      where: whereClause
+    });
+
+    // Fetch paginated data
+    let aggregateList = await prisma.tokenPurchase.findMany({
+      where: whereClause,
+      orderBy: { [sortByField]: sortOrder },
+      skip: (pageNo - 1) * pageSize,
+      take: pageSize,
+      include: {
+        tokenNetwork: {
+          include: { token: true } // Get token details like symbol, name
+        },
+        fiatTransaction: true,
+        cryptoTransaction: true
+      }
+    });
+
+    if (!aggregateList.length) {
+      return sendSuccess(res, { data: [], count: 0 }, "No purchase records found");
+    }
+
+    return sendSuccess(res, { data: aggregateList, count }, "Purchase records fetched successfully");
+
+  } catch (error) {
+    logger.error('listTokenPurchases error:', error);
+    return sendError(res, error, 'Error fetching purchase records');
+  }
+}
+
+export async function downloadPurchaseReceipt(req, res) {
+  try {
+    const { userId } = req.user;
+    const { purchaseId } = req.params;
+
+    if (!userId) {
+      return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
+    }
+
+    // Fetch purchase
+    const purchase = await prisma.tokenPurchase.findUnique({
+      where: { id: purchaseId },
+      include: {
+        tokenNetwork: {
+          include: { token: true }
+        },
+        fiatTransaction: true,
+        cryptoTransaction: true,
+      },
+    });
+
+    if (!purchase || purchase.userId !== userId) {
+      return sendError(res, new Error("Purchase not found"), "Not Found", 404);
+    }
+
+    // Ensure folder exists
+    if (!fs.existsSync(publicDirectoryPath)) {
+      fs.mkdirSync(publicDirectoryPath, { recursive: true });
+    }
+
+    const fileName = `receipt_${purchaseId}.pdf`;
+    const filePath = path.join(publicDirectoryPath, fileName);
+
+    // Create PDF
+    const doc = new PDFDocument();
+    doc.pipe(fs.createWriteStream(filePath));
+
+    doc.fontSize(18).text("Transaction Receipt", { align: "center" });
+    doc.moveDown();
+
+    doc.fontSize(12).text(`Receipt ID: ${purchase.id}`);
+    doc.text(`User ID: ${purchase.userId}`);
+    doc.text(`Token: ${purchase.tokenNetwork?.token?.name || ""}`);
+    doc.text(`Network: ${purchase.tokenNetwork?.name || ""}`);
+    doc.text(`Amount Purchased: ${purchase.amountToken.toString()}`);
+    doc.text(`Price Per Token: ${purchase.tokenPrice.toString()}`);
+    doc.text(`Total Cost: ${purchase.totalCost.toString()}`);
+    doc.text(`Status: ${purchase.status}`);
+    doc.text(`Date: ${purchase.createdAt.toLocaleString()}`);
+    doc.moveDown();
+
+    if (purchase.fiatTransaction) {
+      doc.text(`Fiat Transaction ID: ${purchase.fiatTransactionId}`);
+      doc.text(`Payment Method: ${purchase.fiatTransaction?.paymentMethod}`);
+    }
+
+    if (purchase.cryptoTransaction) {
+      doc.text(`Crypto Transaction ID: ${purchase.cryptoTransactionId}`);
+      doc.text(`Tx Hash: ${purchase.cryptoTransaction?.txHash}`);
+    }
+
+    doc.end();
+
+    // Wait for PDF creation
+    await new Promise(resolve => doc.on("finish", resolve));
+
+    // Upload to S3
+    const s3Key = await uploadFile(filePath, fileName, "token_purchase_receipts");
+    const cdnUrl = await generatePresignedUrl(s3Key);
+
+    // Delete local file
+    fs.unlinkSync(filePath);
+
+    return sendSuccess(res, cdnUrl, "Receipt generated successfully");
+
+  } catch (error) {
+    console.error("Error generating receipt:", error);
+    logger.error("Download Purchase Receipt Error:", error);
+    return sendError(res, error, "Error generating receipt");
+  }
+}
+
+export async function convertTokenToUSD(req, res) {
+  try {
+    const { token, amount } = req.query;
+
+    if (!token || !amount) {
+      return sendError(res, null, "Token and amount are required", 400);
+    }
+
+    const symbol = token.toLowerCase();
+    const { data } = await axios.get(process.env.COINGECKO_URL, {
+      params: {
+        ids: symbol,
+        vs_currencies: "usd",
+      },
+    });
+
+    const priceUsd = data[symbol]?.usd;
+    if (priceUsd == null) {
+      return sendError(res, null, `Price not found for ${symbol}`, 404);
+    }
+
+    const usdValue = parseFloat(amount) * priceUsd;
+    const pusdValue = usdValue; // 1 USD = 1 PUSD
+
+    return sendSuccess(res, {
+      token: token.toUpperCase(),
+      amount,
+      usdValue: usdValue.toFixed(2),
+      pusdValue: pusdValue.toFixed(2),
+    }, "Conversion successful");
+  } catch (error) {
+    console.error("Conversion error:", error.message);
+    return sendError(res, error, "Failed to convert token");
+  }
+}
+
+export async function buyToken(req, res) {
+    try {
+        const { userId } = req.user;
+        let { paymentMethod, amount, currencyCode, tokenId, networkId, txHash, referenceId, metadata } = req.body;
+
+        // Basic validation
+        if (!userId || !paymentMethod || !amount) {
+            return sendError(res, null, "Missing required fields", 400);
+        }
+
+        // 1️⃣ Get supported currency
+        let supportedCurrency;
+        if (currencyCode) {
+            supportedCurrency = await prisma.supportedCurrency.findUnique({
+                where: { code: currencyCode.toUpperCase() }
+            });
+            if (!supportedCurrency) {
+                return sendError(res, null, "Unsupported currency", 400);
+            }
+        } else {
+            supportedCurrency = await getDefaultPerferedCurrency();
+        }
+
+        // 2️⃣ Get token network
+        let tokenNetwork;
+        if (tokenId && networkId) {
+            tokenNetwork = await getTokenNetwork(tokenId, networkId);
+        } else {
+            const pusdNetworkId = await getPusdTokenNetworkId();
+            tokenNetwork = await prisma.tokenNetwork.findUnique({
+                where: { id: pusdNetworkId }
+            });
+            if (!tokenNetwork) {
+                return sendError(res, null, "PUSD TokenNetwork not found", 500);
+            }
+        }
+
+        // 3️⃣ Get or generate txHash if not provided
+        if (!txHash) {
+            txHash = generateTxHash(); // Implement this to generate a unique hash
+        }
+
+        // 4️⃣ Generate referenceId if not provided (optional, but recommended)
+        if (!referenceId) {
+            referenceId = 'REF' + Date.now(); // or use uuid() library
+        }
+
+        const vault = await prisma.userVault.findUnique({
+            where: { userId }
+        });
+
+        if (!vault) {
+            return sendError(res, null, "User vault not found", 404);
+        }
+
+        // Example: check user wallet if needed
+        // const wallet = await getUserWallet(userId, tokenNetwork.id);
+        // if (!wallet) return sendError(res, null, "Wallet not found", 404);
+
+        const tokenPrice = new Decimal(1); // Example fixed price
+        const amountToken = new Decimal(amount).div(tokenPrice);
+        const totalCost = new Decimal(amount);
+
+        let fiatTransaction = null;
+        let cryptoTransaction = null;
+
+        if (paymentMethod === "FIAT") {
+            fiatTransaction = await prisma.fiatTransaction.create({
+                data: {
+                    userId,
+                    type: "PURCHASE",
+                    status: "COMPLETED",
+                    amount: totalCost,
+                    currencyId: supportedCurrency.id,
+                    paymentMethod: "BANK_TRANSFER",
+                    referenceId,
+                    metadata,
+                }
+            });
+        } else if (paymentMethod === "CRYPTO") {
+            cryptoTransaction = await prisma.cryptoTransaction.create({
+                data: {
+                    userId,
+                    vaultId: vault.id,
+                    tokenNetworkId: tokenNetwork.id,
+                    type: "PURCHASE",
+                    status: "COMPLETED",
+                    amount: totalCost,
+                    txHash,
+                    metadata,
+                }
+            });
+        } else {
+            return sendError(res, null, "Invalid payment method", 400);
+        }
+
+        const tokenPurchase = await prisma.tokenPurchase.create({
+            data: {
+                userId,
+                tokenNetworkId: tokenNetwork.id,
+                amountToken,
+                tokenPrice,
+                totalCost,
+                fiatTransactionId: fiatTransaction?.id,
+                cryptoTransactionId: cryptoTransaction?.id,
+                status: "COMPLETED",
+            }
+        });
+
+        // Update user's token holdings
+        await prisma.tokenHoldings.upsert({
+            where: { userId },
+            create: {
+                userId,
+                liquidTokens: amountToken,
+            },
+            update: {
+                liquidTokens: { increment: amountToken },
+            }
+        });
+
+        return sendSuccess(res, {
+            tokenPurchase,
+            issuedToken: tokenNetwork.tokenId, // assuming tokenNetwork has tokenId
+            amountToken: amountToken.toFixed(2),
+            paymentMethod,
+            totalCost: totalCost.toFixed(2),
+            referenceId,
+            txHash
+        }, "Token purchase successful");
+
+    } catch (error) {
+        console.error("BuyToken error:", error);
+        return sendError(res, error, "Failed to complete token purchase");
+    }
+}
+
+
+export async function initiateBuyToken(req, res) {
+  try {
+    const { userId } = req.user;
+    const { tokenId, networkId, amountToken } = req.body;
+
+    if (!tokenId || !networkId || !amountToken) {
+      return sendError(res, "Missing fields", "Bad Request", 400);
+    }
+
+    if (isNaN(amountToken) || parseFloat(amountToken) <= 0) {
+      return sendError(res, "Invalid amount", "Bad Request", 400);
+    }
+
+    // 1. Validate tokenNetwork
+    const tokenNetwork = await prisma.tokenNetwork.findUnique({
+      where: { tokenId_networkId :{tokenId: tokenId, networkId: networkId} },
+      include: { token: true, network: true },
+    });
+    console.log("tokenNetwork =====>>>>>", tokenNetwork)
+    
+    if (!tokenNetwork) {
+      throw new Error(`TokenNetwork not found for id: ${tokenId}`);
+    }
+
+    // 2. Get user vault
+    const userVault = await prisma.userVault.findUnique({
+      where: { userId },
+    });
+    if (!userVault) {
+      throw new Error("User vault not found for this user");
+    }
+
+    console.log("user vault 712 ====>>", userVault);
+    // 3. Create Fireblocks deposit address (unique for this purchase)
+    const fbDeposit = await fireblocks.generateNewAddress(
+      userVault.fireblocksId,
+      tokenNetwork.fireblocksAssetId,
+      `Deposit address for token purchase`,
+      `buy-${userId}-${Date.now()}`
+    );
+
+    console.log("Generated address:", fbDeposit);
+
+    if (!fbDeposit?.address) {
+      return sendError(res, "Failed to create deposit address", "Fireblocks Error", 500);
+    }
+
+    // 4. Create pending purchase record
+    const purchase = await prisma.tokenPurchase.create({
+      data: {
+        userId,
+        tokenNetworkId : tokenNetwork.id,
+        amountToken: new Decimal(amountToken),
+        status: "PENDING",
+        depositAddress: fbDeposit.address,
+      },
+    });
+
+    return sendSuccess(res, {
+      purchaseId: purchase.id,
+      depositAddress: fbDeposit.address,
+      assetId: tokenNetwork.fireblocksAssetId,
+      amountToken,
+    }, "Buy token request created. Please transfer funds to the deposit address.");
+  } catch (error) {
+    console.error("initiateBuyToken error:", error);
+    return sendError(res, "Server Error", "Failed to initiate buy token", 500);
+  }
+}
+

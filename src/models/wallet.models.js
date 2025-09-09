@@ -1,4 +1,5 @@
 import prisma from '../lib/prisma.js';
+import logger from '../utils/winston.logger.js';
 
 export async function getDefaultPerferedCurrency() {
     try {

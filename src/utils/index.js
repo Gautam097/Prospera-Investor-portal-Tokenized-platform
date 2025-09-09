@@ -38,7 +38,7 @@ export function formatStatus(status) {
 export async function generateProsperaId(name) {
     // sanitize name: lowercase, remove spaces
     let baseId = name.replace(/\s+/g, "").toLowerCase();
-    let prosperaId = `${baseId}@pusd`;
+    let prosperaId = `${baseId}@pusd.global`;
 
     let counter = 1;
 

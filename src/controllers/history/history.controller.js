@@ -153,6 +153,15 @@ export async function getHistorylimit(req, res) {
     // AggregateList equivalent (findMany + orderBy + skip + take)
     let aggregateList = await prisma.cryptoTransaction.findMany({
       where: whereClause,
+      include: {
+          tokenNetwork: {
+              include: {
+                  token: true,
+                  network: true,
+              },
+          },
+          vault: true,
+      },
       orderBy: { [sortByField]: sortOrder },
       skip: (pageNo - 1) * pageSize,
       take: pageSize,

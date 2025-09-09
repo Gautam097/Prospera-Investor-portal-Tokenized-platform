@@ -79,6 +79,11 @@ export async function createUserVault(userId) {
                     createdAt: new Date(),
                 },
             });
+
+            await prisma.userFiatVault.create({
+                data: { userId },
+            });
+
             return userVault;
         } catch (dbErr) {
             console.error("Prisma error while saving vault:", dbErr.message);

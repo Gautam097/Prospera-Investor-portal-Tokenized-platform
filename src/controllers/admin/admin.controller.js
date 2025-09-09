@@ -368,6 +368,8 @@ export const getCityById = async (req, res) => {
     }
 };
 
+
+
 export const updateCity = async (req, res) => {
     try {
         const { id } = req.params;  // city id from URL

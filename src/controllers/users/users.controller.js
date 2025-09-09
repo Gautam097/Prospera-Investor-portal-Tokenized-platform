@@ -430,7 +430,8 @@ export async function getUser(req, res) {
  */
 export async function updateUserPersonalInfo(req, res) {
     try {
-        const { userId } = req.user;
+        // const { userId } = req.user;
+        const userId = "cmer14isd00019w70tbu8jiif";
         const { name, dob, address, country, state, zipCode } = req.body;
 
         if (!name && !dob && !address && !country && !state && !zipCode) {
@@ -1535,21 +1536,33 @@ export async function confirmNewPhoneNumber(req, res) {
 
         const oldPhoneNumber = user.phoneNumber;
 
-        const [resultOld, resultNew] = await Promise.all([
-            oldPhoneNumber
-                ? sendMessage({
-                    to: oldPhoneNumber,
-                    messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
-                })
-                : { success: true },
-            sendMessage({
-                to: newPhoneNumber,
-                messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
-            }),
-        ]);
+        //  Fetch notification settings for user
+        const notificationSetting = await prisma.notificationSetting.findUnique({
+            where: { userId },
+            select: { phone: true },
+        });
 
-        if (!resultOld.success || !resultNew.success) {
-            return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
+        if (!notificationSetting) {
+        return sendError(res, "Not Found", "User notification not found", 404);
+        }
+
+        if (notificationSetting?.phone === "on") {
+            const [resultOld, resultNew] = await Promise.all([
+                oldPhoneNumber
+                    ? sendMessage({
+                        to: oldPhoneNumber,
+                        messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
+                    })
+                    : { success: true },
+                sendMessage({
+                    to: newPhoneNumber,
+                    messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
+                }),
+            ]);
+
+            if (!resultOld.success || !resultNew.success) {
+                return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
+            }
         }
 
         await prisma.user.update({

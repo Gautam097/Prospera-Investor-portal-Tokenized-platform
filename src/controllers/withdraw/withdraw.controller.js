@@ -131,9 +131,18 @@ export async function initiateProsperaTransfer(req, res) {
             return sendError(res, "All fields are required", "Bad Request", 400);
         }
 
+        // Validate amount
+        const amount = Number(transferAmount);
+        if (isNaN(amount) || amount <= 0) {
+            return sendError(res, "Invalid transfer amount", "Bad Request", 400);
+        }
+        if (amount < 0.01) { // example: min transfer amount
+            return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
+        }
+
         const tokenNetworkId = await getPusdTokenNetworkId();
 
-        const amountDecimal = new Prisma.Decimal(transferAmount);
+        const amountDecimal = new Prisma.Decimal(amount);
 
         // fetch sender user for email/phone
         const user = await prisma.user.findUnique({
@@ -143,6 +152,19 @@ export async function initiateProsperaTransfer(req, res) {
 
         if (!user) {
             return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const senderHoldings = await prisma.tokenHoldings.findUnique({
+            where: { userId },
+            select: { liquidTokens: true },
+        });
+
+        if (!senderHoldings) {
+            return sendError(res, "Sender token account not found", "Bad Request", 400);
+        }
+
+        if (senderHoldings.liquidTokens.lt(amountDecimal)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
         }
 
         const result = await prisma.$transaction(async (tx) => {
@@ -215,7 +237,7 @@ export async function initiateProsperaTransfer(req, res) {
         return sendSuccess(res, result, "Transfer Request Created. Awaiting Verification.");
     } catch (error) {
         logger.error("Error in initiateWithdrawal:", error);
-        return sendError(res, "Internal Server Error", "Server Error", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -224,7 +246,8 @@ export async function initiateProsperaTransfer(req, res) {
  * /withdraw/verify-email:
  *   post:
  *     summary: Verify withdrawal email OTP
- *     description: Verifies the OTP sent to the user's registered email for a crypto withdrawal request.
+ *     description: Verifies the OTP sent to the user's registered email for a crypto withdrawal request. Marks `emailVerified` as true once verified.  
+ *                  If MFA is also verified, withdrawal can proceed; otherwise, MFA verification is still required.
  *     tags:
  *       - withdraw
  *     security:
@@ -245,7 +268,7 @@ export async function initiateProsperaTransfer(req, res) {
  *                 example: "cuid12345"
  *               otp:
  *                 type: string
- *                 description: One-time password sent to email
+ *                 description: One-time password sent to the user's email
  *                 example: "123456"
  *     responses:
  *       200:
@@ -260,15 +283,18 @@ export async function initiateProsperaTransfer(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: Email OTP verified successfully
+ *                   example: Email verified successfully. MFA is still pending.
  *                 data:
  *                   type: object
  *                   properties:
  *                     withdrawalRequestId:
  *                       type: string
  *                       example: "cuid12345"
+ *                     mfaVerified:
+ *                       type: boolean
+ *                       example: false
  *       400:
- *         description: Bad Request (missing fields, invalid OTP, already verified)
+ *         description: Bad Request (missing fields, invalid OTP, or already verified)
  *         content:
  *           application/json:
  *             schema:
@@ -284,7 +310,7 @@ export async function initiateProsperaTransfer(req, res) {
  *                   type: string
  *                   example: The provided OTP is incorrect
  *       401:
- *         description: Unauthorized (missing/expired OTP, unauthorized user)
+ *         description: Unauthorized (OTP not found or expired, unauthorized user)
  *         content:
  *           application/json:
  *             schema:
@@ -300,7 +326,7 @@ export async function initiateProsperaTransfer(req, res) {
  *                   type: string
  *                   example: OTP expired
  *       404:
- *         description: Withdrawal request not found
+ *         description: Withdrawal request not found or does not belong to user
  *         content:
  *           application/json:
  *             schema:
@@ -317,6 +343,20 @@ export async function initiateProsperaTransfer(req, res) {
  *                   example: Withdrawal request not found
  *       500:
  *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
  */
 export async function verifyWithdrawalEmailOtp(req, res) {
     try {
@@ -371,7 +411,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         }
 
         // Mark emailVerified = true
-        await prisma.cryptoWithdrawalRequest.update({
+        const updatedWithdrawal = await prisma.cryptoWithdrawalRequest.update({
             where: { id: withdrawalRequestId },
             data: { emailVerified: true },
         });
@@ -379,8 +419,12 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         // Consume OTP (delete after success)
         await prisma.userOtp.delete({ where: { id: record.id } });
 
+        // Response depends on mfa verification status
+        const message = updatedWithdrawal.mfaVerified
+            ? "Email verified successfully. MFA already verified."
+            : "Email verified successfully. MFA is still pending.";
 
-        return sendSuccess(res, { withdrawalRequestId }, "Email OTP verified successfully");
+        return sendSuccess(res, { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified }, message);
     } catch (error) {
         console.error(error);
         return sendError(res, "Server Error", "Something went wrong", 500);
@@ -549,9 +593,11 @@ export async function resendWithdrawalEmailOtp(req, res) {
  *             properties:
  *               withdrawalRequestId:
  *                 type: string
+ *                 description: The ID of the withdrawal request
  *                 example: "wd_1234567890abcdef"
  *               mfaCode:
  *                 type: string
+ *                 description: The 6-digit MFA code generated by the authenticator app
  *                 example: "123456"
  *     responses:
  *       200:
@@ -566,23 +612,96 @@ export async function resendWithdrawalEmailOtp(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: MFA verified successfully
+ *                   example: MFA verified successfully. Email OTP is still pending.
  *                 data:
  *                   type: object
  *                   properties:
  *                     withdrawalRequestId:
  *                       type: string
  *                       example: "wd_1234567890abcdef"
+ *                     emailVerified:
+ *                       type: boolean
+ *                       example: false
  *       400:
- *         description: Missing fields / MFA not enabled / Already verified
+ *         description: Missing fields, MFA not enabled, or already verified
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: MFA Not Enabled
+ *                 message:
+ *                   type: string
+ *                   example: MFA not set up for this user
  *       401:
- *         description: Unauthorized / Invalid MFA code
+ *         description: Unauthorized or Invalid MFA code
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid Code
+ *                 message:
+ *                   type: string
+ *                   example: MFA code is incorrect
  *       403:
  *         description: Email OTP not verified yet
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Forbidden
+ *                 message:
+ *                   type: string
+ *                   example: Email OTP not verified yet
  *       404:
- *         description: Withdrawal request not found
+ *         description: Withdrawal request not found or does not belong to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request not found
  *       500:
  *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
  */
 export async function verifyWithdrawalMfa(req, res) {
     try {
@@ -602,10 +721,6 @@ export async function verifyWithdrawalMfa(req, res) {
 
         if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
             return sendError(res, "Not Found", "Withdrawal request not found", 404);
-        }
-
-        if (!withdrawalRequest.emailVerified) {
-            return sendError(res, "Forbidden", "Email OTP must be verified first", 403);
         }
 
         if (withdrawalRequest.mfaVerified) {
@@ -635,7 +750,7 @@ export async function verifyWithdrawalMfa(req, res) {
         }
 
         // Mark MFA as verified
-        await prisma.cryptoWithdrawalRequest.update({
+        const updatedWithdrawal = await prisma.cryptoWithdrawalRequest.update({
             where: { id: withdrawalRequestId },
             data: {
                 mfaVerified: true,
@@ -643,7 +758,12 @@ export async function verifyWithdrawalMfa(req, res) {
             },
         });
 
-        return sendSuccess(res, { withdrawalRequestId }, "MFA verified successfully");
+        // Response depends on email verification status
+        const message = updatedWithdrawal.emailVerified
+            ? "MFA verified successfully. Email OTP already verified."
+            : "MFA verified successfully. Email OTP is still pending.";
+
+        return sendSuccess(res, { withdrawalRequestId, emailVerified: updatedWithdrawal.emailVerified }, message);
     } catch (error) {
         console.error(error);
         return sendError(res, "Server Error", "Something went wrong", 500);

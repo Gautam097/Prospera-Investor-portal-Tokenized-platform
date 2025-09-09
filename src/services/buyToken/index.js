@@ -3,6 +3,7 @@ import { sendError, sendSuccess } from "../../utils/sendResponse.js";
 import { Decimal } from '@prisma/client/runtime/library';
 import { createTransaction } from "../../models/transaction.model.js";
 import logger from '../../utils/winston.logger.js';
+import axios from 'axios';
 
 export async function tokenPurchaseHandler(res, tokenPurchase, event) {
     try {
@@ -79,5 +80,29 @@ export async function tokenPurchaseHandler(res, tokenPurchase, event) {
     } catch (error) {
         logger.error("tokenPurchaseHandler error:", error);
         return sendError(res, "Internal Server Error", "Failed to process token purchase", 500);
+    }
+}
+
+export async function convertToUsd(tokenSymbol, amount) {
+    try {
+        const symbol = tokenSymbol.toLowerCase();
+        const { data } = await axios.get(process.env.COINGECKO_URL, {
+            params: {
+                ids: symbol,
+                vs_currencies: "usd",
+            },
+        });
+
+        const priceUsd = data[symbol]?.usd;
+        if (priceUsd == null) {
+            throw new Error(`Price not found for ${symbol}`);
+        }
+
+        const usdValue = parseFloat(amount) * priceUsd;
+        return usdValue;
+
+    } catch (error) {
+        console.error("Conversion error:", error.message);
+        throw new Error("Failed to convert token to USD");
     }
 }

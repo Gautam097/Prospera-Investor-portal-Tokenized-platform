@@ -18,6 +18,7 @@ import {
 import { generateTxHash } from '../../utils/index.js';
 import { v4 as uuidv4 } from 'uuid'; // For generating referenceId if needed
 import { convertToUsd } from '../../services/buyToken/index.js';
+import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 
@@ -468,6 +469,8 @@ export async function convertTokenToUSD(req, res) {
       },
     });
 
+    console.log("coingecko resp =====>>>>", data);
+
     const priceUsd = data[symbol]?.usd;
     if (priceUsd == null) {
       return sendError(res, null, `Price not found for ${symbol}`, 404);
@@ -578,12 +581,48 @@ export async function buyTokenFiat(req, res) {
       return sendError(res, null, "Unsupported currency", 400);
     }
 
-    const vault = await prisma.userVault.findUnique({
-      where: { userId }
+    const vault = await prisma.userFiatVault.findUnique({
+      where: { userId },
+      include: {
+        holdings: {
+          where: { currencyId: supportedCurrency.id }
+        }
+      }
     });
     if (!vault) {
-      return sendError(res, null, "User vault not found", 404);
+      return sendError(res, null, "User fiat vault not found", 404);
     }
+
+    const fiatHolding = vault.holdings[0];
+    if (!fiatHolding || new Decimal(fiatHolding.amount).lt(amount)) {
+      return sendError(res, null, "Insufficient balance", 400);
+    }
+
+    const usdCurrency = await prisma.supportedCurrency.findUnique({
+      where: { code: "USD" }
+    });
+    if (!usdCurrency) {
+      return sendError(res, null, "USD currency not found", 500);
+    }
+
+    const currencyPrice = await prisma.currencyPrice.findFirst({
+      where: {
+        currencyId: supportedCurrency.id,
+        referenceCurrencyId: usdCurrency.id
+      },
+      orderBy: { timestamp: 'desc' }
+    });
+
+    console.log("our currency Price =====>>>", currencyPrice);
+    if (!currencyPrice) {
+      return sendError(res, null, "Currency price not available", 500);
+    }
+
+    const price = new Decimal(currencyPrice.price);
+    const usdValue = new Decimal(amount).times(price);
+    console.log("our Usd value for the price are ====>>>", usdValue);
+    const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
+    const amountToken = usdValue.div(tokenPrice);
 
     const pusdNetworkId = await getPusdTokenNetworkId();
     const pusdTokenNetwork = await prisma.tokenNetwork.findUnique({
@@ -597,56 +636,66 @@ export async function buyTokenFiat(req, res) {
       referenceId = 'REF' + uuidv4();
     }
 
-    //  Convert fiat to USD equivalent
-    const usdValue = await convertToUsd(currencyCode, amount);
-
-    console.log("usd Value of INR =====>>>", usdValue);
-    const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
-    const amountToken = new Decimal(usdValue).div(tokenPrice);
-    const totalCost = new Decimal(amount);
-
-    const fiatTransaction = await prisma.fiatTransaction.create({
-      data: {
+    // Execute within a transaction
+    const result = await prisma.$transaction(async (tx) => {
+      // Create fiat transaction using transaction-aware function
+      const fiatTransaction = await createFiatTransaction({
         userId,
+        vaultId: vault.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: totalCost,
+        amount,
         currencyId: supportedCurrency.id,
         paymentMethod: "BANK_TRANSFER",
         referenceId,
-        metadata,
-      }
-    });
+        metadata
+      });
 
-    const tokenPurchase = await prisma.tokenPurchase.create({
-      data: {
-        userId,
-        tokenNetworkId: pusdTokenNetwork.id,
-        amountToken,
-        tokenPrice,
-        totalCost,
-        fiatTransactionId: fiatTransaction.id,
-        status: "COMPLETED",
-      }
-    });
+      // Decrement user's fiat balance
+      await tx.fiatHolding.update({
+        where: { id: fiatHolding.id },
+        data: {
+          amount: { decrement: new Decimal(amount) }
+        }
+      });
 
-    await prisma.tokenHoldings.upsert({
-      where: { userId },
-      create: {
-        userId,
-        liquidTokens: amountToken,
-      },
-      update: {
-        liquidTokens: { increment: amountToken },
-      }
+      // Create token purchase record
+      const tokenPurchase = await tx.tokenPurchase.create({
+        data: {
+          userId,
+          tokenNetworkId: pusdTokenNetwork.id,
+          amountToken,
+          tokenPrice,
+          totalCost: new Decimal(amount),
+          fiatTransactionId: fiatTransaction.id,
+          status: "COMPLETED"
+        }
+      });
+
+      // Update or create token holdings
+      await tx.tokenHoldings.upsert({
+        where: { userId },
+        create: {
+          userId,
+          liquidTokens: amountToken
+        },
+        update: {
+          liquidTokens: { increment: amountToken }
+        }
+      });
+
+      return { fiatTransaction, tokenPurchase };
+    }, {
+      maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
+      timeout: 20000,   // transaction must finish within 20s (default 5000ms)
     });
 
     return sendSuccess(res, {
-      tokenPurchase,
+      tokenPurchase: result.tokenPurchase,
       issuedToken: pusdTokenNetwork.tokenId,
       amountToken: amountToken.toFixed(2),
       paymentMethod,
-      totalCost: totalCost.toFixed(2),
+      totalCost: new Decimal(amount).toFixed(2),
       referenceId
     }, "Token purchase successful");
 
@@ -657,111 +706,237 @@ export async function buyTokenFiat(req, res) {
 }
 
 export async function buyTokenCrypto(req, res) {
+
+  const { userId } = req.user;
+  let { paymentMethod, amount, tokenId, networkId, txHash, metadata } = req.body;
+
+  if (!userId || !paymentMethod || !amount || !tokenId || !networkId) {
+    return sendError(res, null, "Missing required fields", 400);
+  }
+
+  if (paymentMethod !== "CRYPTO") {
+    return sendError(res, null, "Invalid payment method", 400);
+  }
+
   try {
-    const { userId } = req.user;
-    let { paymentMethod, amount, tokenId, networkId, txHash, metadata } = req.body;
+    await prisma.$transaction(async (tx) => {
+      // Get user vault
+      const vault = await tx.userVault.findUnique({
+        where: { userId }
+      });
+      if (!vault) {
+        throw new Error("User vault not found");
+      }
 
-    if (!userId || !paymentMethod || !amount || !tokenId || !networkId) {
-      return sendError(res, null, "Missing required fields", 400);
-    }
+      // Get token network details
+      const tokenNetwork = await tx.tokenNetwork.findUnique({
+        where: { tokenId_networkId: { tokenId: tokenId, networkId: networkId } },
+        include: { token: true, network: true },
+      });
+      if (!tokenNetwork) {
+        throw new Error("Token network not found");
+      }
 
-    if (paymentMethod !== "CRYPTO") {
-      return sendError(res, null, "Invalid payment method", 400);
-    }
+      // Get user's wallet
+      const wallet = await tx.wallet.findUnique({
+        where: {
+          userVaultId_tokenNetworkId: {
+            userVaultId: vault.id,
+            tokenNetworkId: tokenNetwork.id,
+          },
+        }
+      });
+      if (!wallet) {
+        throw new Error("Wallet not found");
+      }
 
-    const vault = await prisma.userVault.findUnique({
-      where: { userId }
-    });
-    if (!vault) {
-      return sendError(res, null, "User vault not found", 404);
-    }
+      if (new Decimal(wallet.amount).lt(new Decimal(amount))) {
+        throw new Error("Insufficient balance");
+      }
 
-     // 1. Validate tokenNetwork
-    const tokenNetwork = await prisma.tokenNetwork.findUnique({
-      where: { tokenId_networkId: { tokenId: tokenId, networkId: networkId } },
-      include: { token: true, network: true },
-    });
-    console.log("tokenNetwork =====>>>>>", tokenNetwork)
+      // Get PUSD token network
+      const pusdNetworkId = await getPusdTokenNetworkId();
+      const pusdTokenNetwork = await tx.tokenNetwork.findUnique({
+        where: { id: pusdNetworkId }
+      });
+      if (!pusdTokenNetwork) {
+        throw new Error("PUSD token network not found");
+      }
 
-    if (!tokenNetwork) {
-      throw new Error(`TokenNetwork not found for id: ${tokenId}`);
-    }
+      if (!txHash) {
+        txHash = generateTxHash();
+      }
 
-    const pusdNetworkId = await getPusdTokenNetworkId();
-    const pusdTokenNetwork = await prisma.tokenNetwork.findUnique({
-      where: { id: pusdNetworkId }
-    });
-    if (!pusdTokenNetwork) {
-      return sendError(res, null, "PUSD token network not found", 500);
-    }
+      // Get USD token ID from pusdTokenNetwork
+      const usdTokenId = pusdTokenNetwork.tokenId;
 
-    if (!txHash) {
-      txHash = generateTxHash();
-    }
+      console.log("usdTokenId ==== in crypto ===>>>", usdTokenId);
 
-    // Convert crypto to USD equivalent
-    const network = await prisma.supportedNetwork.findUnique({
-      where: { id: networkId }
-    });
-    if (!network) {
-      return sendError(res, null, "Network not found", 404);
-    }
+      // Find token price entry using USD as quoteCurrency
+      const tokenPriceEntry = await tx.tokenPrice.findUnique({
+        where: {
+          tokenId_quoteCurrencyId: {
+            tokenId: tokenId,
+            quoteCurrencyId: usdTokenId,
+          }
+        }
+      });
+      if (!tokenPriceEntry) {
+        throw new Error("Token price not found");
+      }
 
-    const usdValue = await convertToUsd(network.code, amount);
+      // Convert crypto to USD equivalent
+      const usdValue = new Decimal(amount).times(new Decimal(tokenPriceEntry.price));
 
-    console.log("Usd Value of Crypto =======>>>>", usdValue);
-    const tokenPrice = new Decimal(1);
-    const amountToken = new Decimal(usdValue).div(tokenPrice);
-    const totalCost = new Decimal(amount);
+      const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
+      const amountToken = usdValue.div(tokenPrice);
+      const totalCost = new Decimal(amount);
 
-    const cryptoTransaction = await prisma.cryptoTransaction.create({
-      data: {
+      // Deduct amount from user's wallet
+      const newWalletAmount = new Decimal(wallet.amount).minus(totalCost);
+      await tx.wallet.update({
+        where: { id: wallet.id },
+        data: { amount: newWalletAmount.toFixed(8) }
+      });
+
+      // Create crypto transaction using the helper
+      const cryptoTransaction = await createTransaction({
         userId,
         vaultId: vault.id,
         tokenNetworkId: tokenNetwork.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: totalCost,
+        amount: totalCost.toFixed(8),
         txHash,
-        metadata,
-      }
+        metadata
+      });
+
+      // Create token purchase entry
+      const tokenPurchase = await tx.tokenPurchase.create({
+        data: {
+          userId,
+          tokenNetworkId: pusdTokenNetwork.id,
+          amountToken: amountToken.toFixed(8),
+          tokenPrice: tokenPrice.toFixed(8),
+          totalCost: totalCost.toFixed(8),
+          cryptoTransactionId: cryptoTransaction.id,
+          status: "COMPLETED",
+        }
+      });
+
+      // Update or insert into token holdings
+      await tx.tokenHoldings.upsert({
+        where: { userId },
+        create: {
+          userId,
+          liquidTokens: amountToken.toFixed(8),
+        },
+        update: {
+          liquidTokens: { increment: amountToken.toFixed(8) },
+        }
+      });
+
+      return sendSuccess(res, {
+        tokenPurchase,
+        issuedToken: pusdTokenNetwork.tokenId,
+        amountToken: amountToken.toFixed(8),
+        paymentMethod,
+        totalCost: totalCost.toFixed(8),
+        txHash
+      }, "Token purchase successful");
     });
-
-    const tokenPurchase = await prisma.tokenPurchase.create({
-      data: {
-        userId,
-        tokenNetworkId: pusdTokenNetwork.id,
-        amountToken,
-        tokenPrice,
-        totalCost,
-        cryptoTransactionId: cryptoTransaction.id,
-        status: "COMPLETED",
-      }
-    });
-
-    await prisma.tokenHoldings.upsert({
-      where: { userId },
-      create: {
-        userId,
-        liquidTokens: amountToken,
-      },
-      update: {
-        liquidTokens: { increment: amountToken },
-      }
-    });
-
-    return sendSuccess(res, {
-      tokenPurchase,
-      issuedToken: pusdTokenNetwork.tokenId,
-      amountToken: amountToken.toFixed(2),
-      paymentMethod,
-      totalCost: totalCost.toFixed(2),
-      txHash
-    }, "Token purchase successful");
-
   } catch (error) {
     console.error("BuyTokenCrypto error:", error);
     return sendError(res, error, "Failed to complete crypto token purchase");
   }
 }
+
+export async function convertTokenToUSDV2(req, res) {
+  try {
+    const { type, assetCode, amount } = req.query;
+
+    if (!type || !assetCode || !amount) {
+      return sendError(res, null, "Type, assetCode and amount are required", 400);
+    }
+
+    const amt = new Decimal(amount);
+    let usdValue;
+
+    if (type === "CRYPTO") {
+      // Convert using TokenPrice
+      const token = await prisma.supportedToken.findUnique({
+        where: { code: assetCode.toUpperCase() },
+      });
+      if (!token) {
+        return sendError(res, null, "Token not found", 404);
+      }
+
+      const usdToken = await prisma.supportedToken.findUnique({
+        where: { code: "USDC" },
+      });
+      if (!usdToken) {
+        return sendError(res, null, "USD token not found", 500);
+      }
+
+      const priceEntry = await prisma.tokenPrice.findFirst({
+        where: {
+          tokenId: token.id,
+          quoteCurrencyId: usdToken.id,
+        },
+        orderBy: { timestamp: "desc" }
+      });
+
+      if (!priceEntry) {
+        return sendError(res, null, "Price for token not found", 404);
+      }
+
+      usdValue = amt.mul(priceEntry.price);
+
+    } else if (type === "FIAT") {
+      // Convert using CurrencyPrice
+      const currency = await prisma.supportedCurrency.findUnique({
+        where: { code: assetCode.toUpperCase() },
+      });
+      if (!currency) {
+        return sendError(res, null, "Currency not found", 404);
+      }
+
+      const usdCurrency = await prisma.supportedCurrency.findUnique({
+        where: { code: "USD" },
+      });
+      if (!usdCurrency) {
+        return sendError(res, null, "USD currency not found", 500);
+      }
+
+      const priceEntry = await prisma.currencyPrice.findFirst({
+        where: {
+          currencyId: currency.id,
+          referenceCurrencyId: usdCurrency.id,
+        },
+        orderBy: { timestamp: "desc" }
+      });
+
+      if (!priceEntry) {
+        return sendError(res, null, "Price for currency not found", 404);
+      }
+
+      usdValue = amt.mul(priceEntry.price);
+
+    } else {
+      return sendError(res, null, "Invalid type, must be 'CRYPTO' or 'FIAT'", 400);
+    }
+
+    return sendSuccess(res, {
+      type,
+      assetCode: assetCode.toUpperCase(),
+      amount: amt.toFixed(8),
+      usdValue: usdValue.toFixed(8),
+    }, "Conversion successful");
+
+  } catch (error) {
+    console.error("Conversion error:", error);
+    return sendError(res, error, "Failed to convert asset to USD");
+  }
+}
+
 

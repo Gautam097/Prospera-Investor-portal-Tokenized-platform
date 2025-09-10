@@ -817,6 +817,7 @@ model CryptoTransaction {
   destinationAddress  String?
   metadata            Json?
   tokenPurchases      TokenPurchase[]  //back-relation
+  withdrawalRequest   CryptoWithdrawalRequest? @relation("TransactionWithdrawal")
 
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -835,6 +836,9 @@ model CryptoWithdrawalRequest {
   destination         String                    // destination prosperaId
   status              WithdrawalStatus          @default(PENDING_VERIFICATION)
   requestType         WithdrawalRequestType     @default(WITHDRAW)
+
+  transactionId       String?                   @unique
+  transaction         CryptoTransaction?        @relation("TransactionWithdrawal", fields: [transactionId], references: [id])
 
   emailVerified       Boolean                   @default(false)
   mfaVerified         Boolean                   @default(false)

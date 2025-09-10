@@ -1,5 +1,5 @@
 import { sendEmail } from '../services/email/index.js';
-import { createCryptoWithdrawalOtpTemplate, createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createNewEmailOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
+import { createCryptoWithdrawalOtpTemplate, createFiatWithdrawalOtpTemplate, createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createNewEmailOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
 import { sendMessage } from '../services/twilio/twilio.js';
 import prisma from '../lib/prisma.js';
 
@@ -55,6 +55,9 @@ export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER'
                 break;
             case 'CRYPTO_WITHDRAWAL':
                 template = await createCryptoWithdrawalOtpTemplate(otp, expiresAt);
+                break;
+            case 'FIAT_WITHDRAWAL':
+                template = await createFiatWithdrawalOtpTemplate(otp, expiresAt);
                 break;
             case 'REGISTER':
             default:

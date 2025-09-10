@@ -4,10 +4,11 @@ import speakeasy from 'speakeasy';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { Prisma } from '@prisma/client';
-import { createTransaction } from '../../models/transaction.model.js';
+import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
+import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 
 /**
  * @swagger
@@ -1407,7 +1408,7 @@ export async function initiateCryptoWithdrawal(req, res) {
         return sendSuccess(res, withdrawal, "Withdrawal request initiated");
     } catch (error) {
         logger.error("Error in initiateCryptoWithdrawal:", error);
-        return sendError(res, "Internal Server Error", "Server Error", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -1756,7 +1757,7 @@ export async function getAllWithdrawRequests(req, res) {
         }, "Withdrawal requests fetched successfully");
     } catch (error) {
         logger.error("Error in getAllWithdrawRequests:", error);
-        return sendError(res, "Internal Server Error", "Server Error", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -1930,7 +1931,7 @@ export async function getUserWithdrawRequests(req, res) {
         }, "User withdrawal requests fetched successfully");
     } catch (error) {
         logger.error("Error in getUserWithdrawRequests:", error);
-        return sendError(res, "Internal Server Error", "Server Error", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 

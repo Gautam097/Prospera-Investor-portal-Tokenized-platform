@@ -10,8 +10,7 @@ router.route('/receipt/:purchaseId').get(userAuth, buyTokenController.downloadPu
 router.route('/convert-token-usd').get(userAuth, buyTokenController.convertTokenToUSD);
 
 router.route("/initiate").post(userAuth, buyTokenController.initiateBuyToken);
-router.route("/confirm-purchase").post(userAuth, buyTokenController.buyToken);
-
-
+router.route("/confirm-purchase/crypto").post(userAuth, buyTokenController.buyTokenCrypto);
+router.route("/confirm-purchase/fiat").post(userAuth, buyTokenController.buyTokenFiat);
 
 export default router;

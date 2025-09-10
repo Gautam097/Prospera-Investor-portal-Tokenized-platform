@@ -7,7 +7,7 @@ router.route('/transaction/download').get(userAuth, buyTokenController.exportBuy
 router.route('/wallet').get(userAuth, buyTokenController.getUserAvailableTokens);
 router.route('/transactions').post(userAuth, buyTokenController.listTokenPurchases);
 router.route('/receipt/:purchaseId').get(userAuth, buyTokenController.downloadPurchaseReceipt);
-router.route('/convert-token-usd').get(userAuth, buyTokenController.convertTokenToUSD);
+router.route('/convert-token-usd').get( buyTokenController.convertTokenToUSDV2);
 
 router.route("/initiate").post(userAuth, buyTokenController.initiateBuyToken);
 router.route("/confirm-purchase/crypto").post(userAuth, buyTokenController.buyTokenCrypto);

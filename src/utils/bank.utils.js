@@ -112,23 +112,18 @@ export async function encryptSensitiveFields(data) {
 
 export async function formatBankAccountForDisplay(account) {
     let decryptedAccountNumber = null;
+    let decryptedSwiftCode = null;
     try {
-        console.log(account.encryptedAccountNumber);
-        
         decryptedAccountNumber = await decryptField(account.encryptedAccountNumber);
+        decryptedSwiftCode = await decryptField(account.encryptedSwiftCode);
     } catch (e) {
         decryptedAccountNumber = null; // or log error
     }
-
-    console.log('Decrypted Account Number:', decryptedAccountNumber);
-    
 
     // Masked version (****1234)
     const maskedAccountNumber = decryptedAccountNumber
         ? `****${decryptedAccountNumber.slice(-4)}`
         : null;
-
-        console.log(account);
 
     return {
         id: account.id,
@@ -138,6 +133,7 @@ export async function formatBankAccountForDisplay(account) {
         accountHolderName: account.accountHolderName,
         // Show only last 4 digits of account number
         maskedAccountNumber,
+        swiftCode: decryptedSwiftCode,
         // Show partial routing info (first 4 digits if needed)
         bankInfo: `${account.bankName} - ${account.bankCity || 'N/A'}`,
         bankAddress: account.bankAddress,

@@ -82,7 +82,7 @@
         "supertest": "^6.3.3"
     },
     "prisma": {
-        "seed": "node prisma/seed.js"
+        "seed": "node prisma/seedTokenPrice.js"
     },
     "jest": {
         "preset": "jest-esm-transformer"

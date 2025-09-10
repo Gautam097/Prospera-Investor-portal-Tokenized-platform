@@ -705,8 +705,157 @@ export async function buyTokenFiat(req, res) {
   }
 }
 
-export async function buyTokenCrypto(req, res) {
+// export async function buyTokenCrypto(req, res) {
 
+//   const { userId } = req.user;
+//   let { paymentMethod, amount, tokenId, networkId, txHash, metadata } = req.body;
+
+//   if (!userId || !paymentMethod || !amount || !tokenId || !networkId) {
+//     return sendError(res, null, "Missing required fields", 400);
+//   }
+
+//   if (paymentMethod !== "CRYPTO") {
+//     return sendError(res, null, "Invalid payment method", 400);
+//   }
+
+//   try {
+//     await prisma.$transaction(async (tx) => {
+//       // Get user vault
+//       const vault = await tx.userVault.findUnique({
+//         where: { userId }
+//       });
+//       if (!vault) {
+//         throw new Error("User vault not found");
+//       }
+
+//       // Get token network details
+//       const tokenNetwork = await tx.tokenNetwork.findUnique({
+//         where: { tokenId_networkId: { tokenId: tokenId, networkId: networkId } },
+//         include: { token: true, network: true },
+//       });
+//       if (!tokenNetwork) {
+//         throw new Error("Token network not found");
+//       }
+
+//       // Get user's wallet
+//       const wallet = await tx.wallet.findUnique({
+//         where: {
+//           userVaultId_tokenNetworkId: {
+//             userVaultId: vault.id,
+//             tokenNetworkId: tokenNetwork.id,
+//           },
+//         }
+//       });
+//       if (!wallet) {
+//         throw new Error("Wallet not found");
+//       }
+
+//       if (new Decimal(wallet.amount).lt(new Decimal(amount))) {
+//         throw new Error("Insufficient balance");
+//       }
+
+//       // Get PUSD token network
+//       const pusdNetworkId = await getPusdTokenNetworkId();
+//       const pusdTokenNetwork = await tx.tokenNetwork.findUnique({
+//         where: { id: pusdNetworkId }
+//       });
+//       if (!pusdTokenNetwork) {
+//         throw new Error("PUSD token network not found");
+//       }
+
+//       if (!txHash) {
+//         txHash = generateTxHash();
+//       }
+
+//       // Get USD token ID from pusdTokenNetwork
+//       const usdTokenId = pusdTokenNetwork.tokenId;
+
+//       console.log("usdTokenId ==== in crypto ===>>>", usdTokenId);
+
+//       // Find token price entry using USD as quoteCurrency
+//       const tokenPriceEntry = await tx.tokenPrice.findUnique({
+//         where: {
+//           tokenId_quoteCurrencyId: {
+//             tokenId: tokenId,
+//             quoteCurrencyId: usdTokenId,
+//           }
+//         }
+//       });
+//       if (!tokenPriceEntry) {
+//         throw new Error("Token price not found");
+//       }
+
+//       // Convert crypto to USD equivalent
+//       const usdValue = new Decimal(amount).times(new Decimal(tokenPriceEntry.price));
+
+//       const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
+//       const amountToken = usdValue.div(tokenPrice);
+//       const totalCost = new Decimal(amount);
+
+//       // Deduct amount from user's wallet
+//       const newWalletAmount = new Decimal(wallet.amount).minus(totalCost);
+//       await tx.wallet.update({
+//         where: { id: wallet.id },
+//         data: { amount: newWalletAmount.toFixed(8) }
+//       });
+
+//       // Create crypto transaction using the helper
+//       const cryptoTransaction = await createTransaction({
+//         userId,
+//         vaultId: vault.id,
+//         tokenNetworkId: tokenNetwork.id,
+//         type: "PURCHASE",
+//         status: "COMPLETED",
+//         amount: totalCost.toFixed(8),
+//         txHash,
+//         metadata
+//       });
+
+//       // Create token purchase entry
+//       const tokenPurchase = await tx.tokenPurchase.create({
+//         data: {
+//           userId,
+//           tokenNetworkId: pusdTokenNetwork.id,
+//           amountToken: amountToken.toFixed(8),
+//           tokenPrice: tokenPrice.toFixed(8),
+//           totalCost: totalCost.toFixed(8),
+//           cryptoTransactionId: cryptoTransaction.id,
+//           status: "COMPLETED",
+//         }
+//       });
+
+//       // Update or insert into token holdings
+//       await tx.tokenHoldings.upsert({
+//         where: { userId },
+//         create: {
+//           userId,
+//           liquidTokens: amountToken.toFixed(8),
+//         },
+//         update: {
+//           liquidTokens: { increment: amountToken.toFixed(8) },
+//         }
+//       });
+
+//       return sendSuccess(res, {
+//         tokenPurchase,
+//         issuedToken: pusdTokenNetwork.tokenId,
+//         amountToken: amountToken.toFixed(8),
+//         paymentMethod,
+//         totalCost: totalCost.toFixed(8),
+//         txHash
+//       }, "Token purchase successful");
+//     }, {
+//       maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
+//       timeout: 20000,   // transaction must finish within 20s (default 5000ms)
+//     },
+//     );
+//   } catch (error) {
+//     console.error("BuyTokenCrypto error:", error);
+//     return sendError(res, error, "Failed to complete crypto token purchase");
+//   }
+// }
+
+export async function buyTokenCrypto(req, res) {
   const { userId } = req.user;
   let { paymentMethod, amount, tokenId, networkId, txHash, metadata } = req.body;
 
@@ -720,24 +869,17 @@ export async function buyTokenCrypto(req, res) {
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Get user vault
       const vault = await tx.userVault.findUnique({
         where: { userId }
       });
-      if (!vault) {
-        throw new Error("User vault not found");
-      }
+      if (!vault) throw new Error("User vault not found");
 
-      // Get token network details
       const tokenNetwork = await tx.tokenNetwork.findUnique({
-        where: { tokenId_networkId: { tokenId: tokenId, networkId: networkId } },
+        where: { tokenId_networkId: { tokenId, networkId } },
         include: { token: true, network: true },
       });
-      if (!tokenNetwork) {
-        throw new Error("Token network not found");
-      }
+      if (!tokenNetwork) throw new Error("Token network not found");
 
-      // Get user's wallet
       const wallet = await tx.wallet.findUnique({
         where: {
           userVaultId_tokenNetworkId: {
@@ -746,37 +888,37 @@ export async function buyTokenCrypto(req, res) {
           },
         }
       });
-      if (!wallet) {
-        throw new Error("Wallet not found");
-      }
+      if (!wallet) throw new Error("Wallet not found");
 
       if (new Decimal(wallet.amount).lt(new Decimal(amount))) {
         throw new Error("Insufficient balance");
       }
 
-      // Get PUSD token network
       const pusdNetworkId = await getPusdTokenNetworkId();
       const pusdTokenNetwork = await tx.tokenNetwork.findUnique({
         where: { id: pusdNetworkId }
       });
-      if (!pusdTokenNetwork) {
-        throw new Error("PUSD token network not found");
-      }
+      if (!pusdTokenNetwork) throw new Error("PUSD token network not found");
 
       if (!txHash) {
         txHash = generateTxHash();
       }
 
-      // Get USD token ID from pusdTokenNetwork
-      const usdTokenId = pusdTokenNetwork.tokenId;
-
+      // Get USD token ID by finding the USDC token in SupportedToken
+      const usdToken = await prisma.supportedCurrency.findUnique({
+        where: { code: 'USD' }
+      });
+      if (!usdToken) {
+        throw new Error("USDC token not found");
+      }
+      const usdTokenId = usdToken.id;
       console.log("usdTokenId ==== in crypto ===>>>", usdTokenId);
 
-      // Find token price entry using USD as quoteCurrency
+      // Find the price of the token compared to USDC
       const tokenPriceEntry = await tx.tokenPrice.findUnique({
         where: {
           tokenId_quoteCurrencyId: {
-            tokenId: tokenId,
+            tokenId,
             quoteCurrencyId: usdTokenId,
           }
         }
@@ -785,21 +927,17 @@ export async function buyTokenCrypto(req, res) {
         throw new Error("Token price not found");
       }
 
-      // Convert crypto to USD equivalent
       const usdValue = new Decimal(amount).times(new Decimal(tokenPriceEntry.price));
-
       const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
       const amountToken = usdValue.div(tokenPrice);
       const totalCost = new Decimal(amount);
 
-      // Deduct amount from user's wallet
       const newWalletAmount = new Decimal(wallet.amount).minus(totalCost);
       await tx.wallet.update({
         where: { id: wallet.id },
         data: { amount: newWalletAmount.toFixed(8) }
       });
 
-      // Create crypto transaction using the helper
       const cryptoTransaction = await createTransaction({
         userId,
         vaultId: vault.id,
@@ -811,7 +949,6 @@ export async function buyTokenCrypto(req, res) {
         metadata
       });
 
-      // Create token purchase entry
       const tokenPurchase = await tx.tokenPurchase.create({
         data: {
           userId,
@@ -824,7 +961,6 @@ export async function buyTokenCrypto(req, res) {
         }
       });
 
-      // Update or insert into token holdings
       await tx.tokenHoldings.upsert({
         where: { userId },
         create: {
@@ -844,6 +980,9 @@ export async function buyTokenCrypto(req, res) {
         totalCost: totalCost.toFixed(8),
         txHash
       }, "Token purchase successful");
+    }, {
+      maxWait: 10000,
+      timeout: 20000,
     });
   } catch (error) {
     console.error("BuyTokenCrypto error:", error);
@@ -871,8 +1010,8 @@ export async function convertTokenToUSDV2(req, res) {
         return sendError(res, null, "Token not found", 404);
       }
 
-      const usdToken = await prisma.supportedToken.findUnique({
-        where: { code: "USDC" },
+      const usdToken = await prisma.supportedCurrency.findUnique({
+        where: { code: "USD" },
       });
       if (!usdToken) {
         return sendError(res, null, "USD token not found", 500);

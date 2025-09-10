@@ -147,11 +147,18 @@ export async function initiateProsperaTransfer(req, res) {
         // fetch sender user for email/phone
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { id: true, email: true, phoneNumber: true },
+            select: { id: true, email: true, phoneNumber: true, prosperaId: true },
         });
 
         if (!user) {
             return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const senderVault = await prisma.userVault.findFirst({
+            where: { userId: userId },
+        });
+        if (!senderVault) {
+            return sendError(res, "Sender vault not found", "Bad Request", 400);
         }
 
         const senderHoldings = await prisma.tokenHoldings.findUnique({
@@ -190,6 +197,7 @@ export async function initiateProsperaTransfer(req, res) {
                 throw new Error("Insufficient balance");
             }
 
+
             // create withdrawal request for recipient
             const withdrawalRequest = await tx.cryptoWithdrawalRequest.create({
                 data: {
@@ -201,7 +209,30 @@ export async function initiateProsperaTransfer(req, res) {
                 },
             });
 
+            const transaction = await createTransaction({
+                userId,
+                vaultId: senderVault.id,
+                tokenNetworkId: tokenNetworkId,
+                type: "TRANSFER",
+                status: "PENDING",
+                amount: amountDecimal,
+                sourceAddress: user.prosperaId,
+                destinationAddress: prosperaId,
+                metadata: {
+                    withdrawalRequestId: withdrawalRequest.id,
+                    role: "SENDER",
+                },
+            });
+
+            await tx.cryptoWithdrawalRequest.update({
+                where: { id: withdrawalRequest.id },
+                data: { transactionId: transaction.id },
+            });
+
             return { success: true, transferred: amountDecimal.toString(), withdrawalRequest };
+        }, {
+            maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
+            timeout: 20000,   // transaction must finish within 20s (default 5000ms)
         });
 
         const otp = generateOTP();
@@ -283,16 +314,84 @@ export async function initiateProsperaTransfer(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: Email verified successfully. MFA is still pending.
+ *                   examples:
+ *                     emailOnly:
+ *                       summary: Email verified but MFA still pending
+ *                       value: "Email verified successfully. MFA is still pending."
+ *                     bothVerified:
+ *                       summary: Email + MFA verified
+ *                       value: "Email and MFA both verified. Ready for admin approval."
  *                 data:
  *                   type: object
  *                   properties:
  *                     withdrawalRequestId:
  *                       type: string
- *                       example: "cuid12345"
+ *                       example: "cmfdt1sxz0002bm9r0mray1jv"
  *                     mfaVerified:
  *                       type: boolean
- *                       example: false
+ *                       example: true
+ *                     receiverUser:
+ *                       type: object
+ *                       nullable: true
+ *                       description: Present only if both email and MFA verified
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfcguxgs000y8j0860lhwxpk"
+ *                         name:
+ *                           type: string
+ *                           example: "Kamal"
+ *                         email:
+ *                           type: string
+ *                           example: "kamal@prospera.global"
+ *                         prosperaId:
+ *                           type: string
+ *                           example: "kamal1@pusd.global"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       description: Present only if both email and MFA verified
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfdt1wn10004bm9rdlexekyg"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         vaultId:
+ *                           type: string
+ *                           example: "cmer14diu000ibm0a5nu7zez0"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmett49kg0003bmyc1l283q8d"
+ *                         type:
+ *                           type: string
+ *                           example: "TRANSFER"
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING"
+ *                         amount:
+ *                           type: string
+ *                           example: "10"
+ *                         sourceAddress:
+ *                           type: string
+ *                           example: "anshul@pusd.global"
+ *                         destinationAddress:
+ *                           type: string
+ *                           example: "kamal1@pusd.global"
+ *                         metadata:
+ *                           type: object
+ *                           example:
+ *                             role: "SENDER"
+ *                             withdrawalRequestId: "cmfdt1sxz0002bm9r0mray1jv"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-10T09:56:39.477Z"
+ *                         updatedAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-10T09:56:39.477Z"
  *       400:
  *         description: Bad Request (missing fields, invalid OTP, or already verified)
  *         content:
@@ -420,11 +519,37 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         await prisma.userOtp.delete({ where: { id: record.id } });
 
         // Response depends on mfa verification status
-        const message = updatedWithdrawal.mfaVerified
-            ? "Email verified successfully. MFA already verified."
-            : "Email verified successfully. MFA is still pending.";
+        let extraData = {};
+        let message;
 
-        return sendSuccess(res, { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified }, message);
+        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            // Fetch receiver user + transaction
+            const receiverUser = await prisma.user.findUnique({
+                where: { prosperaId: updatedWithdrawal.destination },
+                select: { id: true, name: true, email: true, prosperaId: true },
+            });
+
+            const transaction = await prisma.cryptoTransaction.findUnique({
+                where: { id: updatedWithdrawal.transactionId },
+            });
+
+            extraData = {
+                receiverUser,
+                transaction,
+            };
+
+            message = "Email and MFA both verified. Ready for admin approval.";
+        } else {
+            message = updatedWithdrawal.mfaVerified
+                ? "Email verified successfully. MFA already verified."
+                : "Email verified successfully. MFA is still pending.";
+        }
+
+        return sendSuccess(
+            res,
+            { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified, ...extraData },
+            message
+        );
     } catch (error) {
         console.error(error);
         return sendError(res, "Server Error", "Something went wrong", 500);
@@ -564,7 +689,7 @@ export async function resendWithdrawalEmailOtp(req, res) {
         return sendSuccess(res, { email: user.email }, "Withdrawal OTP resent successfully");
     } catch (error) {
         logger.error("Error in resendWithdrawalEmailOtp:", error);
-        return sendError(res, "Internal Server Error", "Server Error", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -612,16 +737,84 @@ export async function resendWithdrawalEmailOtp(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: MFA verified successfully. Email OTP is still pending.
+ *                   examples:
+ *                     mfaOnly:
+ *                       summary: MFA verified, email pending
+ *                       value: "MFA verified successfully. Email OTP is still pending."
+ *                     bothVerified:
+ *                       summary: MFA + Email verified
+ *                       value: "Email and MFA both verified. Ready for admin approval."
  *                 data:
  *                   type: object
  *                   properties:
  *                     withdrawalRequestId:
  *                       type: string
- *                       example: "wd_1234567890abcdef"
- *                     emailVerified:
+ *                       example: "cmfdt1sxz0002bm9r0mray1jv"
+ *                     mfaVerified:
  *                       type: boolean
- *                       example: false
+ *                       example: true
+ *                     receiverUser:
+ *                       type: object
+ *                       nullable: true
+ *                       description: Present only if both email and MFA verified
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfcguxgs000y8j0860lhwxpk"
+ *                         name:
+ *                           type: string
+ *                           example: "Kamal"
+ *                         email:
+ *                           type: string
+ *                           example: "kamal@prospera.global"
+ *                         prosperaId:
+ *                           type: string
+ *                           example: "kamal1@pusd.global"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       description: Present only if both email and MFA verified
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfdt1wn10004bm9rdlexekyg"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         vaultId:
+ *                           type: string
+ *                           example: "cmer14diu000ibm0a5nu7zez0"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmett49kg0003bmyc1l283q8d"
+ *                         type:
+ *                           type: string
+ *                           example: "TRANSFER"
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING"
+ *                         amount:
+ *                           type: string
+ *                           example: "10"
+ *                         sourceAddress:
+ *                           type: string
+ *                           example: "anshul@pusd.global"
+ *                         destinationAddress:
+ *                           type: string
+ *                           example: "kamal1@pusd.global"
+ *                         metadata:
+ *                           type: object
+ *                           example:
+ *                             role: "SENDER"
+ *                             withdrawalRequestId: "cmfdt1sxz0002bm9r0mray1jv"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-10T09:56:39.477Z"
+ *                         updatedAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-10T09:56:39.477Z"
  *       400:
  *         description: Missing fields, MFA not enabled, or already verified
  *         content:
@@ -759,11 +952,37 @@ export async function verifyWithdrawalMfa(req, res) {
         });
 
         // Response depends on email verification status
-        const message = updatedWithdrawal.emailVerified
-            ? "MFA verified successfully. Email OTP already verified."
-            : "MFA verified successfully. Email OTP is still pending.";
+        let extraData = {};
+        let message;
 
-        return sendSuccess(res, { withdrawalRequestId, emailVerified: updatedWithdrawal.emailVerified }, message);
+        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            // Fetch receiver user + transaction
+            const receiverUser = await prisma.user.findUnique({
+                where: { prosperaId: updatedWithdrawal.destination },
+                select: { id: true, name: true, email: true, prosperaId: true },
+            });
+
+            const transaction = await prisma.cryptoTransaction.findUnique({
+                where: { id: updatedWithdrawal.transactionId },
+            });
+
+            extraData = {
+                receiverUser,
+                transaction,
+            };
+
+            message = "Email and MFA both verified. Ready for admin approval.";
+        } else {
+            message = updatedWithdrawal.emailVerified
+                ? "MFA verified successfully. Email OTP already verified."
+                : "MFA verified successfully. Email OTP is still pending.";
+        }
+
+        return sendSuccess(
+            res,
+            { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified, ...extraData },
+            message
+        );
     } catch (error) {
         console.error(error);
         return sendError(res, "Server Error", "Something went wrong", 500);
@@ -847,6 +1066,10 @@ export async function approveProsperaTransferRequest(req, res) {
             return sendError(res, "Not Found", "Withdrawal request not found", 404);
         }
 
+        if (withdrawalRequest.requestType !== "TRANSFER") {
+            return sendError(res, "Invalid Request", "Only TRANSFER type withdrawals can be approved here", 400);
+        }
+
         // Ensure it's ready for admin approval
         if (withdrawalRequest.status !== "AWAITING_ADMIN_APPROVAL") {
             return sendError(
@@ -865,12 +1088,12 @@ export async function approveProsperaTransferRequest(req, res) {
             return sendError(res, "Not Verified", "MFA not verified", 400);
         }
 
-        const user = await prisma.user.findUnique({
+        const senderUser = await prisma.user.findUnique({
             where: { id: withdrawalRequest.userId },
             select: { prosperaId: true },
         });
 
-        if (!user || !user.prosperaId) {
+        if (!senderUser || !senderUser.prosperaId) {
             return sendError(res, "Sender account not found", "Bad Request", 400);
         }
         // fetch sender vault
@@ -904,10 +1127,12 @@ export async function approveProsperaTransferRequest(req, res) {
             // re-read inside transaction (best practice)
             const wr = await tx.cryptoWithdrawalRequest.findUnique({
                 where: { id: withdrawalRequestId },
+                include: { transaction: true }
             });
 
             const transferAmount = wr.amount; // Prisma Decimal
             const senderId = wr.userId;
+            const recipientId = recipientUser.id;
 
             // ensure sender holdings exist
             const sender = await tx.tokenHoldings.findUnique({
@@ -932,22 +1157,6 @@ export async function approveProsperaTransferRequest(req, res) {
                 throw new Error("Insufficient balance");
             }
 
-            // find recipient user by prosperaId (destination stores prosperaId)
-            const recipientUser = await tx.user.findUnique({
-                where: { prosperaId: wr.destination },
-                select: { id: true },
-            });
-
-            if (!recipientUser) {
-                await tx.cryptoWithdrawalRequest.update({
-                    where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
-                });
-                throw new Error("Recipient account not found");
-            }
-
-            const recipientId = recipientUser.id;
-
             // Deduct from sender
             await tx.tokenHoldings.update({
                 where: { userId: senderId },
@@ -969,22 +1178,19 @@ export async function approveProsperaTransferRequest(req, res) {
                 where: { id: wr.id },
                 data: {
                     status: "COMPLETED",
+                    updatedAt: new Date(),
                 },
             });
 
-            await createTransaction({
-                userId: senderId,
-                vaultId: senderVault.id,
-                tokenNetworkId: wr.tokenNetworkId,
-                type: "TRANSFER",
-                status: "COMPLETED",
-                amount: transferAmount,
-                sourceAddress: user.prosperaId,
-                destinationAddress: withdrawalRequest.destination,
-                metadata: {
-                    withdrawalRequestId: wr.id,
-                    role: "SENDER",
-                    approvedBy: "ADMIN",
+            await tx.cryptoTransaction.update({
+                where: { id: wr.transactionId },
+                data: {
+                    status: "COMPLETED",
+                    updatedAt: new Date(),
+                    metadata: {
+                        ...(wr.transaction?.metadata ?? {}),
+                        approvedBy: "ADMIN",
+                    },
                 },
             });
 

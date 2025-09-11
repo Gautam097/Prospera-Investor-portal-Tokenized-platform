@@ -5,6 +5,7 @@ import ObjectsToCsv from "objects-to-csv";
 import fs from "fs";
 import path from "path";
 import { uploadFile, getObjectCdnUrl } from "../../services/aws/s3.js";
+import bcrypt from 'bcrypt';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // // GET current settings
@@ -541,23 +542,73 @@ export async function exportTransactionData(req, res) {
  */
 
 
-
 export const getDevice = async (req, res) => {
   try {
     const { userId } = req.user;
-    if (!userId) {
-        return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
+    
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      refreshToken = authHeader.split(' ')[1];
+    } else if (req.cookies && req.cookies.refreshToken) {
+      refreshToken = req.cookies.refreshToken;
     }
     
+    // if (!userId || !refreshToken) {
+    if (!userId) {
+      return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
+    }
+
+    // -------------------------
+    // STEP 1: Update Session Activity
+    // -------------------------
+    const sessions = await prisma.userSession.findMany({
+      where: { userId },
+    });
+
+    let session = null;
+    for (const s of sessions) {
+      const match = await bcrypt.compare(refreshToken, s.refreshToken);
+      if (match) {
+        session = s;
+        break;
+      }
+    }
+
+    if (!session) {
+      return sendError(res, new Error("Unauthorized session"), "Unauthorized", 401);
+    }
+
+
+    if (session) {
+      // Mark all other sessions as not current
+      await prisma.userSession.updateMany({
+        where: {
+          userId,
+          id: { not: session.id },
+        },
+        data: { isCurrent: false },
+      });
+
+      // Update this session as current
+      await prisma.userSession.update({
+        where: { id: session.id },
+        data: {
+          lastActive: new Date(),
+          isCurrent: true,
+        },
+      });
+    }
+
+    // -------------------------
+    // STEP 2: Fetch Session History
+    // -------------------------
     const page = parseInt(typeof req.query.page === "string" ? req.query.page : "1");
     const limit = parseInt(typeof req.query.limit === "string" ? req.query.limit : "5");
-
     const skip = (page - 1) * limit;
 
-    // Fetch User Session history
-    const history = await prisma.UserSession.findMany({
+    const history = await prisma.userSession.findMany({
       where: { userId },
-      orderBy: { createdAt: "asc" },
+      orderBy: { lastActive: "desc" },
       skip,
       take: limit,
     });
@@ -565,14 +616,14 @@ export const getDevice = async (req, res) => {
     if (!history.length) {
       return sendSuccess(res, { sessions: [] }, "No session history found");
     }
+
     const sessionsWithTx = await Promise.all(
       history.map(async (session, idx) => {
-        const sessionStart = session.createdAt;
-        const sessionEnd =
-          idx > 0 ? history[idx - 1].createdAt : new Date();
+        const sessionStart = session.lastActive;
+        const sessionEnd = idx > 0 ? history[idx - 1].lastActive : new Date();
 
-        // Fetch transactions in this session period
-        const transactions = await prisma.cryptoTransaction.findMany({
+        // Fetch CRYPTO transactions
+        const cryptoTx = await prisma.cryptoTransaction.findMany({
           where: {
             userId,
             createdAt: {
@@ -583,51 +634,53 @@ export const getDevice = async (req, res) => {
           orderBy: { createdAt: "desc" },
           select: {
             id: true,
-            type: true, // DEPOSIT, WITHDRAWAL, TRANSFER
+            type: true,
             amount: true,
             createdAt: true,
             metadata: true,
           },
         });
 
-        // Keep only unique transaction types (TRANSFER, DEPOSIT, WITHDRAWAL)
-        // const seenTypes: string[] = [];
-        const seenTypes = [];
-        const filteredTx = transactions.filter((tx) => {
-          if (!seenTypes.includes(tx.type)) {
-            seenTypes.push(tx.type);
-            return true;
-          }
-          return false;
+        const cryptoWithSource = cryptoTx.map((tx) => ({
+          ...tx,
+          direction: null,
+          source: "CRYPTO",
+        }));
+
+        // Fetch FIAT transactions
+        const fiatTx = await prisma.fiatTransaction.findMany({
+          where: {
+            userId,
+            createdAt: {
+              gte: sessionStart,
+              lt: sessionEnd,
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            type: true,
+            amount: true,
+            paymentMethod: true,
+            status: true,
+            createdAt: true,
+            metadata: true,
+          },
         });
 
-        // Add a "direction" field for frontend display
-        const txWithDirection = filteredTx.map((tx) => {
-          const sourceType = tx.metadata?.webhookEvent?.data?.source?.type;
-          const destType = tx.metadata?.webhookEvent?.data?.destination?.type;
+        const fiatWithSource = fiatTx.map((tx) => ({
+          ...tx,
+          direction: null,
+          source: "FIAT",
+        }));
 
-          let direction = "External ↔ External";
-
-          if (tx.type === "TRANSFER") {
-            if (sourceType === "VAULT_ACCOUNT" && destType === "VAULT_ACCOUNT") {
-              direction = "Prospera → Prospera";
-            } else if (sourceType === "VAULT_ACCOUNT" && destType !== "VAULT_ACCOUNT") {
-              direction = "Prospera → External";
-            } else if (sourceType !== "VAULT_ACCOUNT" && destType === "VAULT_ACCOUNT") {
-              direction = "External → Prospera";
-            }
-          } else if (tx.type === "DEPOSIT") {
-            direction = "External → Prospera";
-          } else if (tx.type === "WITHDRAWAL") {
-            direction = "Prospera → External";
-          }
-
-          return { ...tx, direction };
-        });
+        const combined = [...cryptoWithSource, ...fiatWithSource]
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .slice(0, 5);
 
         return {
           ...session,
-          transactions: txWithDirection,
+          transactions: combined,
         };
       })
     );
@@ -635,7 +688,7 @@ export const getDevice = async (req, res) => {
     return sendSuccess(
       res,
       { sessions: sessionsWithTx },
-      "Browser, Devices & Transactions fetched"
+      "Browser, Devices & Last 5 Transactions (Crypto + Fiat) fetched"
     );
   } catch (err) {
     return sendError(
@@ -646,3 +699,4 @@ export const getDevice = async (req, res) => {
     );
   }
 };
+

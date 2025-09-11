@@ -2310,7 +2310,7 @@ export async function handleGoogleCallback(req, res) {
         return res.redirect(redirectUrl);
     } catch (error) {
         logger.error('Google Callback Error:', error);
-        return sendError(res, err.message, 'Internal Server Error', 500);
+        return sendError(res, error.message, 'Internal Server Error', 500);
     }
 }
 
@@ -2374,7 +2374,7 @@ export async function getSecurityQuestionsForRegisteration(req, res) {
         return sendSuccess(res, questions, 'Security Questions found successfully', 200);
     } catch (error) {
         logger.error('getSecurityQuestionsForRegisteration Error:', error);
-        return sendError(res, err.message, 'Internal Server Error', 500);
+        return sendError(res, error.message, 'Internal Server Error', 500);
     }
 }
 
@@ -2523,7 +2523,7 @@ export async function refreshAccessToken(req, res) {
         }, 'Token refreshed', 200);
     } catch (error) {
         logger.error('getSecurityQuestionsForRegisteration Error:', error);
-        return sendError(res, err.message, 'Internal Server Error', 500);
+        return sendError(res, error.message, 'Internal Server Error', 500);
     }
 }
 
@@ -3022,7 +3022,7 @@ export async function getUserSessions(req, res) {
         return sendSuccess(res, sessions, 'User sessions fetched successfully', 200);
     } catch (err) {
         logger.error('getUserSessions error:', err);
-        return sendError(res, 'Internal Server Error', err.message || 'Failed to fetch sessions', 500);
+        return sendError(res, err.message || 'Failed to fetch sessions', 'Internal Server Error', 500);
     }
 }
 
@@ -3154,7 +3154,7 @@ export async function removeUserSession(req, res) {
         return sendSuccess(res, null, 'Session removed successfully', 200);
     } catch (err) {
         logger.error('removeUserSession error:', err);
-        return sendError(res, 'Internal Server Error', err.message || 'Failed to remove session', 500);
+        return sendError(res, err.message || 'Failed to remove session', 'Internal Server Error', 500);
     }
 }
 

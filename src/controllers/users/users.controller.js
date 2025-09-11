@@ -924,7 +924,7 @@ export async function verifyCurrentMfaForEmailChange(req, res) {
         return sendSuccess(res, null, 'MFA verified. You may now provide a new email.');
     } catch (err) {
         logger.error('verifyCurrentMfaForEmailChange error:', err);
-        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to verify MFA', 500);
+        return sendError(res, err.message || "Internal Server Error", 'Failed to verify MFA', 500);
     }
 }
 
@@ -1052,7 +1052,7 @@ export async function initiateNewEmailOtp(req, res) {
         return sendSuccess(res, null, 'OTP sent to new email.');
     } catch (err) {
         logger.error('initiateNewEmailOtp error:', err);
-        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to send email OTP', 500);
+        return sendError(res, err.message || "Internal Server Error", 'Failed to send email OTP', 500);
     }
 }
 
@@ -1206,7 +1206,7 @@ export async function confirmNewEmail(req, res) {
         return sendSuccess(res, { oldEmail: user.email, newEmail }, 'Email updated successfully.');
     } catch (err) {
         logger.error('confirmNewEmail error:', err);
-        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to update email', 500);
+        return sendError(res, err.message || "Internal Server Error", 'Failed to update email', 500);
     }
 }
 
@@ -1311,7 +1311,7 @@ export async function verifyCurrentMfaForPhoneNumberChange(req, res) {
         return sendSuccess(res, null, 'MFA verified. You may now provide a new phone number.');
     } catch (err) {
         logger.error('verifyCurrentMfaForEmailChange error:', err);
-        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to verify MFA', 500);
+        return sendError(res, err.message || "Internal Server Error", 'Failed to verify MFA', 500);
     }
 }
 
@@ -1425,7 +1425,7 @@ export async function initiateNewPhoneNumberOtp(req, res) {
         return sendSuccess(res, null, 'OTP sent to new phone number.');
     } catch (err) {
         logger.error('initiateNewEmailOtp error:', err);
-        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to send email OTP', 500);
+        return sendError(res, err.message || "Internal Server Error", 'Failed to send email OTP', 500);
     }
 }
 
@@ -1579,6 +1579,6 @@ export async function confirmNewPhoneNumber(req, res) {
         return sendSuccess(res, { oldPhoneNumber, newPhoneNumber }, 'Phone number updated successfully.');
     } catch (err) {
         logger.error('confirmNewEmail error:', err);
-        return sendError(res, 'Internal Server Error', err.message ?? 'Failed to update email', 500);
+        return sendError(res, err.message || "Internal Server Error", 'Failed to update email', 500);
     }
 }

@@ -65,6 +65,10 @@ export async function handleRefreshToken(req, res) {
 
     const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
     const geo = geoip.lookup(ip);
+    const timeZone = geo?.timezone || 'Unknown';
+    console.log(`User's time zone: ${timeZone}`);
+    const serverDefaultTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    console.log(`Server's default time zone: ${serverDefaultTimeZone}`);
 
     await prisma.userSession.update({
         where: { id: session.id },
@@ -74,6 +78,7 @@ export async function handleRefreshToken(req, res) {
             browser: ua.browser.name || 'Unknown',
             location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
             ipAddress: ip,
+            timeZone: geo?.timezone || serverDefaultTimeZone,
             refreshToken: newHashedRefreshToken,
             refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
             lastActive: new Date(),

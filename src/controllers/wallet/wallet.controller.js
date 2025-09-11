@@ -74,7 +74,7 @@ export const seedWalletForUser = async (req, res) => {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: Request processed successfully
+ *                   example: Success
  *                 data:
  *                   type: object
  *                   properties:
@@ -136,7 +136,6 @@ export const seedWalletForUser = async (req, res) => {
  *                                 properties:
  *                                   id:
  *                                     type: string
- *                                     example: "cmel62n1w000005jpibbohe56"
  *                                   code:
  *                                     type: string
  *                                     example: "USD"
@@ -175,10 +174,18 @@ export const seedWalletForUser = async (req, res) => {
  *                                 example: "ETH_TEST5"
  *                               logoUrl:
  *                                 type: string
- *                                 example: "https://example.com/usdt.png"
+ *                                 nullable: true
+ *                               isActive:
+ *                                 type: boolean
  *                           amount:
  *                             type: string
- *                             example: "2500.50"
+ *                             example: "180"
+ *                           price:
+ *                             type: string
+ *                             example: "1.00"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "180.00"
  *                           networks:
  *                             type: array
  *                             items:
@@ -213,10 +220,14 @@ export const seedWalletForUser = async (req, res) => {
  *                           example: "2000.00"
  *                         token:
  *                           type: string
- *                           example: "PROSPERA"
+ *                           example: "PUSD"
  *                         pricePerToken:
  *                           type: string
- *                           example: "1.25"
+ *                           example: "1.00"
+ *                     totalWalletBalance:
+ *                       type: string
+ *                       example: "4331.74"
+
  *       401:
  *         description: Unauthorized - missing or invalid token
  *         content:

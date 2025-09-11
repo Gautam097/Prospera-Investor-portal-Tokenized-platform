@@ -83,3 +83,82 @@ export async function updateCurrencyPrices() {
         console.error("❌ Error updating currency prices:", error);
     }
 }
+
+export async function updateTokenPrices() {
+    try {
+        console.log("🔄 Updating token prices...");
+
+        // 1. Fetch active tokens
+        const tokens = await prisma.supportedToken.findMany({
+            where: { isActive: true },
+        });
+
+        if (!tokens.length) {
+            console.log("⚠️ No active tokens found.");
+            return;
+        }
+
+        // 2. Fetch reference currency (USD)
+        const usdCurrency = await prisma.supportedCurrency.findUnique({
+            where: { code: "USD" },
+        });
+
+        if (!usdCurrency) {
+            throw new Error("USD not found in supported_currencies");
+        }
+
+        // 3. Map token codes to CoinGecko IDs
+        // ⚠️ NOTE: You may need a mapping table because your DB codes (`ETH_TEST5`, `PUSD`) may not exist on CoinGecko
+        const tokenMap = {
+            ETH_TEST5: "ethereum",       // replace with real coingecko id
+            USDC_NOBLE_TEST: "usd-coin",
+            PUSD: "tether",              // fallback stablecoin
+        };
+
+        const ids = Object.values(tokenMap).join(",");
+
+        // 4. Fetch prices from CoinGecko (all in USD)
+        const { data } = await axios.get(
+            `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`
+        );
+
+        // 5. Loop through tokens and save prices
+        for (const token of tokens) {
+            const coingeckoId = tokenMap[token.code];
+            if (!coingeckoId) {
+                console.log(`⚠️ No mapping found for ${token.code}`);
+                continue;
+            }
+
+            const price = data[coingeckoId]?.usd;
+            if (!price) {
+                console.log(`⚠️ No price found for ${token.code}`);
+                continue;
+            }
+
+            
+            await prisma.tokenPrice.upsert({
+                where: {
+                    tokenId_quoteCurrencyId: {
+                        tokenId: token.id,
+                        quoteCurrencyId: usdCurrency.id,
+                    },
+                },
+                update: {
+                    price,
+                    timestamp: new Date(),
+                },
+                create: {
+                    tokenId: token.id,
+                    quoteCurrencyId: usdCurrency.id,
+                    price,
+                },
+            });
+            console.log(`Updating ${token.code} price to ${price} USD`);
+        }
+
+        console.log("✅ Token prices updated successfully.");
+    } catch (error) {
+        console.error("❌ Error updating token prices:", error);
+    }
+}

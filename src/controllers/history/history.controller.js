@@ -266,7 +266,16 @@ export async function getUserHistoryDetail(req, res) {
             where: {
                 id: historyId,
                 userId: userId
-            }
+            },
+            include: {
+                tokenNetwork: {
+                    include: {
+                        token: true,
+                        network: true,
+                    },
+                },
+                vault: true,
+            },
         });
 
         if (!history) {
@@ -335,7 +344,7 @@ export async function exportTransactionData(req, res) {
         // Fetch  Transection for the user
         const transection = await prisma.cryptoTransaction.findMany({
             where: { 
-              userId, 
+              userId,
              },
         });
 
@@ -545,68 +554,17 @@ export async function exportTransactionData(req, res) {
 export const getDevice = async (req, res) => {
   try {
     const { userId } = req.user;
-    let refreshToken;
-    
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      refreshToken = authHeader.split(' ')[1];
-    } else if (req.cookies && req.cookies.refreshToken) {
-      refreshToken = req.cookies.refreshToken;
-    }
-    
-    if (!userId || !refreshToken) {
+    if (!userId) {
       return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
     }
 
-    // -------------------------
-    // STEP 1: Update Session Activity
-    // -------------------------
-    const sessions = await prisma.userSession.findMany({
-      where: { userId },
-    });
-
-    let session = null;
-    for (const s of sessions) {
-      const match = await bcrypt.compare(refreshToken, s.refreshToken);
-      if (match) {
-        session = s;
-        break;
-      }
-    }
-
-    if (!session) {
-      return sendError(res, new Error("Unauthorized session"), "Unauthorized", 401);
-    }
-
-
-    if (session) {
-      // Mark all other sessions as not current
-      await prisma.userSession.updateMany({
-        where: {
-          userId,
-          id: { not: session.id },
-        },
-        data: { isCurrent: false },
-      });
-
-      // Update this session as current
-      await prisma.userSession.update({
-        where: { id: session.id },
-        data: {
-          lastActive: new Date(),
-          isCurrent: true,
-        },
-      });
-    }
-
-    // -------------------------
-    // STEP 2: Fetch Session History
-    // -------------------------
     const page = parseInt(typeof req.query.page === "string" ? req.query.page : "1");
     const limit = parseInt(typeof req.query.limit === "string" ? req.query.limit : "5");
+
     const skip = (page - 1) * limit;
 
-    const history = await prisma.userSession.findMany({
+    // Fetch User Session history ordered by lastActive
+    const history = await prisma.UserSession.findMany({
       where: { userId },
       orderBy: { lastActive: "desc" },
       skip,
@@ -619,10 +577,13 @@ export const getDevice = async (req, res) => {
 
     const sessionsWithTx = await Promise.all(
       history.map(async (session, idx) => {
-        const sessionStart = session.lastActive;
-        const sessionEnd = idx > 0 ? history[idx - 1].lastActive : new Date();
+        const sessionStart = session.lastActive; // use lastActive instead of createdAt
+        const sessionEnd =
+          idx > 0 ? history[idx - 1].lastActive : new Date();
 
-        // Fetch CRYPTO transactions
+        // -------------------------
+        // Fetch CRYPTO Transactions
+        // -------------------------
         const cryptoTx = await prisma.cryptoTransaction.findMany({
           where: {
             userId,
@@ -647,7 +608,9 @@ export const getDevice = async (req, res) => {
           source: "CRYPTO",
         }));
 
-        // Fetch FIAT transactions
+        // -------------------------
+        // Fetch FIAT Transactions
+        // -------------------------
         const fiatTx = await prisma.fiatTransaction.findMany({
           where: {
             userId,
@@ -674,12 +637,16 @@ export const getDevice = async (req, res) => {
           source: "FIAT",
         }));
 
+        // -------------------------
+        // Merge + Sort by date + Limit 5
+        // -------------------------
         const combined = [...cryptoWithSource, ...fiatWithSource]
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
           .slice(0, 5);
 
         return {
           ...session,
+          isCurrent: idx === 0, //  Only the first (most recent) session is current
           transactions: combined,
         };
       })
@@ -699,4 +666,5 @@ export const getDevice = async (req, res) => {
     );
   }
 };
+
 

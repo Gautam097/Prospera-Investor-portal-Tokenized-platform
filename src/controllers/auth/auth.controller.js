@@ -22,6 +22,7 @@ import pkg from 'phone';
 import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
 import { generateProsperaId } from '../../utils/index.js';
+import { handleRefreshToken } from '../../services/auth/auth.js';
 const phone = pkg.default;
 
 /**
@@ -372,40 +373,40 @@ export async function registerInit(req, res) {
  */
 
 export async function registerInitContactinfo(req, res) {
-  try {
-    const { email, dob, address, country, state, zipCode } = req.body;
+    try {
+        const { email, dob, address, country, state, zipCode } = req.body;
 
-    // Validate required fields
-    if (!email) {
-      return sendError(res, "Email is required", "Bad Request", 400);
+        // Validate required fields
+        if (!email) {
+            return sendError(res, "Email is required", "Bad Request", 400);
+        }
+        if (!dob || !address || !country || !state || !zipCode) {
+            return sendError(res, "Missing required fields", "Bad Request", 400);
+        }
+
+        // Validate DOB
+        const parsedDob = new Date(dob);
+        if (isNaN(parsedDob.getTime())) {
+            return sendError(res, "Invalid date of birth", "Bad Request", 400);
+        }
+
+        // Upsert record
+        const updated = await prisma.pendingUserRegistration.update({
+            where: { email },
+            data: {
+                dob: parsedDob,
+                address,
+                country,
+                state,
+                zipCode: zipCode ? Number(zipCode) : null,
+            },
+        });
+
+        return sendSuccess(res, null, "OTP sent to your email/phone");
+    } catch (err) {
+        logger.error("registerInitContactinfo error:", err);
+        return sendError(res, err.message, "Failed to initiate registration", 500);
     }
-    if (!dob || !address || !country || !state || !zipCode) {
-      return sendError(res, "Missing required fields", "Bad Request", 400);
-    }
-
-    // Validate DOB
-    const parsedDob = new Date(dob);
-    if (isNaN(parsedDob.getTime())) {
-      return sendError(res, "Invalid date of birth", "Bad Request", 400);
-    }
-
-    // Upsert record
-    const updated = await prisma.pendingUserRegistration.update({
-      where: { email },
-      data: {
-        dob: parsedDob,
-        address,
-        country,
-        state,
-        zipCode: zipCode ? Number(zipCode) : null,
-      },
-    });
-
-    return sendSuccess(res, null, "OTP sent to your email/phone");
-  } catch (err) {
-    logger.error("registerInitContactinfo error:", err);
-    return sendError(res, err.message, "Failed to initiate registration", 500);
-  }
 }
 
 
@@ -2429,98 +2430,8 @@ export async function getSecurityQuestionsForRegisteration(req, res) {
  */
 export async function refreshAccessToken(req, res) {
     try {
-        let refreshToken = req.cookies?.refreshToken;
-
-        if (!refreshToken && req.headers.authorization) {
-            const authHeader = req.headers.authorization;
-            if (authHeader.startsWith('Bearer ')) {
-                refreshToken = authHeader.split(' ')[1];
-            }
-        }
-
-        if (!refreshToken) {
-            return sendError(res, 'No refresh token provided', 'Unauthorized', 401);
-        }
-
-        const decoded = verifyRefreshToken(refreshToken);
-        if (!decoded) {
-            return sendError(res, 'Invalid or expired refresh token', 'Unauthorized', 401);
-        }
-
-        const userId = decoded.userId;
-
-        // Get all sessions for the user
-        const sessions = await prisma.userSession.findMany({
-            where: {
-                userId: userId
-            },
-        });
-
-        if (!sessions || sessions.length === 0) {
-            return sendError(res, 'No sessions found', 'Unauthorized', 401);
-        }
-
-        // Find the session that matches this refresh token
-        let session = null;
-        for (const sess of sessions) {
-            const isValidToken = await bcrypt.compare(refreshToken, sess.refreshToken);
-            if (isValidToken) {
-                session = sess;
-                break;
-            }
-        }
-
-        if (!session) {
-            return sendError(res, 'Session not found', 'Unauthorized', 401);
-        }
-
-        const isValidToken = await bcrypt.compare(refreshToken, session.refreshToken);
-        if (!isValidToken) {
-            return sendError(res, 'Refresh token mismatch', 'Unauthorized', 401);
-        }
-
-
-        if (session.refreshTokenExp && new Date() > new Date(session.refreshTokenExp).getTime()) {
-            return sendError(res, 'Refresh token expired', 'Unauthorized', 401);
-        }
-
-        const newAccessToken = generateAccessToken(userId, decoded.role);
-        const newRefreshToken = generateRefreshToken(userId);
-        const newHashedRefreshToken = await hashToken(newRefreshToken);
-
-        const parser = new UAParser(req.headers['user-agent']);
-        const ua = parser.getResult();
-
-        const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-
-        const geo = geoip.lookup(ip);
-
-        await prisma.userSession.update({
-            where: { id: session.id },
-            data: {
-                device: ua.device.model || 'Unknown',
-                os: ua.os.name || 'Unknown',
-                browser: ua.browser.name || 'Unknown',
-                location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
-                ipAddress: ip,
-                refreshToken: newHashedRefreshToken,
-                refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-                lastActive: new Date(),
-            },
-        });
-
-        setCookie(res, 'refreshToken', newRefreshToken, {
-            maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-        });
-
-        setCookie(res, 'accessToken', newAccessToken, {
-            maxAge: 15 * 60 * 1000, // 15 minutes
-        });
-
-        return sendSuccess(res, {
-            accessToken: newAccessToken,
-            refreshToken: newRefreshToken,
-        }, 'Token refreshed', 200);
+        const token = await handleRefreshToken(req, res);
+        return sendSuccess(res, token, 'Token refreshed', 200);
     } catch (error) {
         logger.error('getSecurityQuestionsForRegisteration Error:', error);
         return sendError(res, error.message, 'Internal Server Error', 500);

@@ -520,14 +520,12 @@ export async function buyTokenFiat(req, res) {
       orderBy: { timestamp: 'desc' }
     });
 
-    console.log("our currency Price =====>>>", currencyPrice);
     if (!currencyPrice) {
       return sendError(res, null, "Currency price not available", 500);
     }
 
     const price = new Decimal(currencyPrice.price);
     const usdValue = new Decimal(amount).times(price);
-    console.log("our Usd value for the price are ====>>>", usdValue);
     const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
     const amountToken = usdValue.div(tokenPrice);
 
@@ -619,7 +617,11 @@ export async function buyTokenFiat(req, res) {
       amountToken: amountToken.toFixed(2),
       paymentMethod,
       totalCost: new Decimal(amount).toFixed(2),
-      referenceId
+      referenceId,
+      fiatSpent: {
+        symbol: supportedCurrency.code,
+        amount: new Decimal(amount).toFixed(2)
+      }
     }, "Token purchase successful");
 
   } catch (error) {
@@ -693,7 +695,6 @@ export async function buyTokenCrypto(req, res) {
         throw new Error("USDC token not found");
       }
       const usdTokenId = usdToken.id;
-      console.log("usdTokenId ==== in crypto ===>>>", usdTokenId);
 
       // Find the price of the token compared to USDC
       const tokenPriceEntry = await tx.tokenPrice.findUnique({
@@ -725,7 +726,7 @@ export async function buyTokenCrypto(req, res) {
         tokenNetworkId: tokenNetwork.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: totalCost.toFixed(8),
+        amount: totalCost,
         txHash,
         metadata
       });
@@ -736,7 +737,7 @@ export async function buyTokenCrypto(req, res) {
           tokenNetworkId: pusdTokenNetwork.id,
           amountToken: amountToken.toFixed(8),
           tokenPrice: tokenPrice.toFixed(8),
-          totalCost: totalCost.toFixed(8),
+          totalCost: totalCost,
           cryptoTransactionId: cryptoTransaction.id,
           status: "COMPLETED",
         }
@@ -776,7 +777,12 @@ export async function buyTokenCrypto(req, res) {
         amountToken: amountToken.toFixed(8),
         paymentMethod,
         totalCost: totalCost.toFixed(8),
-        txHash
+        txHash,
+        tokenSpent: {
+          symbol: tokenNetwork.token.symbol,
+          amount: new Decimal(amount).toFixed(8)
+        }
+
       }, "Token purchase successful");
     }, {
       maxWait: 10000,
@@ -923,7 +929,7 @@ export async function downloadPurchaseReceipt(req, res) {
     doc.text(`Price Per Token: ${purchase.tokenPrice.toString()}`);
     doc.text(`Total Cost: ${purchase.totalCost.toString()}`);
     doc.text(`Status: ${purchase.status}`);
-    doc.text(`Date: ${purchase.createdAt.toLocaleString()}`);
+    doc.text(`Date: ${new Date(purchase.createdAt).toISOString()}`);;
     doc.moveDown();
 
     if (purchase.fiatTransaction) {

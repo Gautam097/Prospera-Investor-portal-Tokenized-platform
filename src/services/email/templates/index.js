@@ -364,3 +364,106 @@ export async function createFiatWithdrawalOtpTemplate(otp, expiresAt) {
 		</html>`,
 	};
 }
+
+export async function createPurchaseNotificationTemplate(userEmail, purchaseDetails) {
+    const { amountToken, totalCost, paymentMethod, transactionId, date } = purchaseDetails;
+
+    const subject = `You’ve Purchased ${amountToken} PUSD Token`;
+
+    const textBody = `Hello,
+
+You have successfully purchased ${amountToken} PUSD token(s) using ${paymentMethod}. 
+
+Transaction ID: ${transactionId}
+Total Cost: ${totalCost} USD
+Date: ${date}
+
+If you did not make this transaction, please contact our support immediately.
+
+Thank you for using Prospera!`;
+
+    const htmlBody = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8" />
+        <title>Purchase Confirmation</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
+        <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+            <h2 style="color: #27ae60;">Purchase Confirmation</h2>
+            <p style="font-size: 16px; color: #333;">
+                Hello <strong>${userEmail}</strong>,
+            </p>
+            <p style="font-size: 16px; color: #333;">
+                You have successfully purchased <strong>${amountToken}</strong> PUSD token(s) using <strong>${paymentMethod}</strong>.
+            </p>
+            <p style="font-size: 16px; color: #333;">
+                Transaction ID: <strong>${transactionId}</strong><br/>
+                Total Cost: <strong>${totalCost} USD</strong><br/>
+                Date: <strong>${date}</strong>
+            </p>
+            <p style="font-size: 14px; color: #555;">
+                If you did not make this transaction, please contact our support immediately to secure your account.
+            </p>
+            <hr style="margin: 30px 0;" />
+            <p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Prospera Team</strong></p>
+        </div>
+    </body>
+    </html>
+    `;
+
+    return { subject, textBody, htmlBody };
+}
+
+export async function createFiatPurchaseNotificationTemplate(userEmail, purchaseDetails) {
+    const { amountToken, totalCost, paymentMethod, referenceId, date } = purchaseDetails;
+
+    const subject = `You’ve Purchased ${amountToken} PUSD Token`;
+
+    const textBody = `Hello,
+
+You have successfully purchased ${amountToken} PUSD token(s) using ${paymentMethod}. 
+
+Reference ID: ${referenceId}
+Total Cost: ${totalCost} USD
+Date: ${date}
+
+If you did not make this transaction, please contact our support immediately.
+
+Thank you for using Prospera!`;
+
+    const htmlBody = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8" />
+        <title>Purchase Confirmation</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
+        <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+            <h2 style="color: #27ae60;">Purchase Confirmation</h2>
+            <p style="font-size: 16px; color: #333;">
+                Hello <strong>${userEmail}</strong>,
+            </p>
+            <p style="font-size: 16px; color: #333;">
+                You have successfully purchased <strong>${amountToken}</strong> PUSD token(s) using <strong>${paymentMethod}</strong>.
+            </p>
+            <p style="font-size: 16px; color: #333;">
+                Reference ID: <strong>${referenceId}</strong><br/>
+                Total Cost: <strong>${totalCost} USD</strong><br/>
+                Date: <strong>${date}</strong>
+            </p>
+            <p style="font-size: 14px; color: #555;">
+                If you did not make this transaction, please contact our support immediately to secure your account.
+            </p>
+            <hr style="margin: 30px 0;" />
+            <p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Prospera Team</strong></p>
+        </div>
+    </body>
+    </html>
+    `;
+
+    return { subject, textBody, htmlBody };
+}
+

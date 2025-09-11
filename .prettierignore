@@ -1,0 +1,17 @@
+# Ignore build output
+dist/
+build/
+
+# Ignore node modules
+node_modules/
+
+# Ignore env files
+.env
+.env.local
+
+# Ignore specific file
+src/legacy-code.js
+
+# Ignore all markdown files
+*.md
+prisma/*

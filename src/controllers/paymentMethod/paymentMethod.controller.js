@@ -103,7 +103,7 @@ export async function addUserCard(req, res) {
         return sendSuccess(res, result, 'Card added successfully');
     } catch (error) {
         logger.error('Error adding user card:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error adding user card', 500);
     }
 }
 
@@ -191,7 +191,7 @@ export async function getUserCards(req, res) {
         return sendSuccess(res, sanitizedCards, 'Cards fetched successfully');
     } catch (error) {
         logger.error('Error fetching user cards:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error fetching user cards', 500);
     }
 }
 
@@ -314,7 +314,7 @@ export async function getUserCardById(req, res) {
         );
     } catch (error) {
         logger.error('Error fetching user card:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error fetching user cards', 500);
     }
 }
 
@@ -408,7 +408,7 @@ export async function deleteUserCard(req, res) {
         return sendSuccess(res, null, 'Card deleted successfully');
     } catch (error) {
         logger.error('Error deleting user card:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error deleting user card', 500);
     }
 }
 
@@ -608,8 +608,8 @@ export async function addUserBankAccount(req, res) {
             'Bank account added successfully'
         );
     } catch (error) {
-        logger.error('Error fetching user card:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        logger.error('Error adding user bank account:', error);
+        return sendError(res, error.message || "Internal Server Error", 'Error adding user bank account', 500);
     }
 }
 
@@ -691,7 +691,7 @@ export async function getUserBankAccounts(req, res) {
         );
     } catch (error) {
         logger.error('Error fetching user bank accounts:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error fetching user bank accounts', 500);
     }
 }
 
@@ -810,7 +810,7 @@ export async function getUserBankAccountById(req, res) {
         );
     } catch (error) {
         logger.error('Error fetching user bank account by ID:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error fetching user bank account by ID', 500);
     }
 }
 
@@ -904,6 +904,6 @@ export async function deleteUserBankAccount(req, res) {
         return sendSuccess(res, null, 'Bank Account deleted successfully');
     } catch (error) {
         logger.error('Error deleting user bank account:', error);
-        return sendError(res, 'Internal Server Error', error.message, 500);
+        return sendError(res, error.message || "Internal Server Error", 'Error deleting user bank account', 500);
     }
 }

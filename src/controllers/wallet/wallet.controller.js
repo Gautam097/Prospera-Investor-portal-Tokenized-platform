@@ -2109,7 +2109,7 @@ export async function getReceivingAddress(req, res) {
             wallet = await createUserWallet(userId, tokenNetwork.id);
         } catch (err) {
             logger.error("createUserWallet failed:", err);
-            return sendError(res, "Internal Server Error", "Could not create wallet", 500);
+            return sendError(res, err.message || "Internal Server Error", 'Could not create wallet', 500);
         }
 
         let qrCode;
@@ -2329,7 +2329,7 @@ export async function fireblockCryptoWebhookV2(req, res) {
 
     } catch (error) {
         logger.error("fireblockCryptoWebhook error:", error);
-        return sendError(res, "Internal Server Error", "Failed to process webhook", 500);
+        return sendError(res, error.message || "Internal Server Error", "Failed to process webhook", 500);
     }
 }
 

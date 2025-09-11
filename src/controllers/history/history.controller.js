@@ -545,6 +545,7 @@ export async function exportTransactionData(req, res) {
 export const getDevice = async (req, res) => {
   try {
     const { userId } = req.user;
+    let refreshToken;
     
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -553,8 +554,7 @@ export const getDevice = async (req, res) => {
       refreshToken = req.cookies.refreshToken;
     }
     
-    // if (!userId || !refreshToken) {
-    if (!userId) {
+    if (!userId || !refreshToken) {
       return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
     }
 

@@ -787,7 +787,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             ]);
 
             const cleanTransactions = transactions.map((tx) => {
-                const { metadata, ...rest } = tx;
+                const { ...rest } = tx;
                 return rest;
             });
 
@@ -831,7 +831,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             ]);
 
             const cleanTransactions = transactions.map((tx) => {
-                const { metadata, ...rest } = tx;
+                const { ...rest } = tx;
                 return rest;
             });
 

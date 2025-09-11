@@ -95,6 +95,22 @@ export async function addUserCard(req, res) {
         const { userId } = req.user;
         const cardData = req.body;
 
+        const existingCards = await prisma.userCard.findMany({
+            where: { userId, isActive: true },
+        });
+
+        console.log(existingCards.length);
+        
+        // If user already has 4 cards, return an error
+        if (existingCards.length >= 4) {
+            return sendError(
+                res,
+                'You can only have a maximum of 4 cards',
+                'Card limit reached',
+                400
+            );
+        }
+
         const result = await saveCard({
             userId,
             ...cardData,
@@ -595,6 +611,20 @@ export async function addUserBankAccount(req, res) {
 
         if (!bankData.accountNumber || !bankData.routingNumber) {
             return sendError(res, 'Account number and routing number are required', 'Missing fields!', 400);
+        }
+
+        const existingbankAccounts = await prisma.userBankAccount.findMany({
+            where: { userId, isActive: true },
+        });
+
+        // If user already has 4 cards, return an error
+        if (existingbankAccounts.length >= 4) {
+            return sendError(
+                res,
+                'You can only have a maximum of 4 Bank account',
+                'Bank account limit reached',
+                400
+            );
         }
 
         const result = await addBankAccount({

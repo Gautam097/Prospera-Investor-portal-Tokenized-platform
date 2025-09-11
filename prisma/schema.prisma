@@ -355,6 +355,7 @@ model UserSession {
   browser     String
   location    String?
   ipAddress   String?
+  timeZone    String?
 
   refreshToken     String
   refreshTokenExp  DateTime

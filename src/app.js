@@ -16,7 +16,7 @@ import { sendSuccess } from './utils/sendResponse.js';
 import { swaggerSpec, swaggerUi } from './config/swagger.js';
 
 // Cron jobs
-// import "./jobs/assets.cron.js";
+import "./jobs/assets.cron.js";
 import "./jobs/staking.cron.js";
 
 // Load environment variables

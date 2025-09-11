@@ -181,3 +181,39 @@ export async function getExchangeRate(currencyId, referenceCurrencyId) {
         throw new Error('Failed to fetch exchange rate');
     }    
 }
+
+export async function getCryptoExchangeRate(tokenId, referenceCurrencyId) {
+    try {
+        let defaultCurrency;
+        if(!referenceCurrencyId) {
+            defaultCurrency = await prisma.supportedCurrency.findFirst({
+                where: { code: 'USD', isActive: true },
+            });
+
+            if (!defaultCurrency) {
+                throw new Error('Default currency USD not found.');
+            }
+            referenceCurrencyId = defaultCurrency.id;
+        }
+
+        const exchangeRate = await prisma.tokenPrice.findFirst({
+            where: {
+                tokenId,
+                quoteCurrencyId: referenceCurrencyId,
+            },
+            orderBy: {
+                timestamp: 'desc',
+            },
+        });
+
+        if (!exchangeRate) {
+            return 0;
+            throw new Error(`Exchange rate for ${tokenId} to ${defaultCurrency?.code} not found`);
+        }
+
+        return exchangeRate.price;
+    } catch (error) {
+        console.error('Error fetching exchange rate:', error);
+        throw new Error('Failed to fetch exchange rate');
+    }  
+}

@@ -7,7 +7,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { createUserWallet, fireblocks, getSupportedAssets, moveAssetsToAdminVault } from '../../services/fireblock/index.js';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { Prisma } from '@prisma/client';
-import { getExchangeRate, getProsperaTokenprice, getTokenNetwork } from '../../models/wallet.models.js';
+import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice, getTokenNetwork } from '../../models/wallet.models.js';
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
@@ -74,7 +74,7 @@ export const seedWalletForUser = async (req, res) => {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: Request processed successfully
+ *                   example: Success
  *                 data:
  *                   type: object
  *                   properties:
@@ -136,7 +136,6 @@ export const seedWalletForUser = async (req, res) => {
  *                                 properties:
  *                                   id:
  *                                     type: string
- *                                     example: "cmel62n1w000005jpibbohe56"
  *                                   code:
  *                                     type: string
  *                                     example: "USD"
@@ -175,10 +174,18 @@ export const seedWalletForUser = async (req, res) => {
  *                                 example: "ETH_TEST5"
  *                               logoUrl:
  *                                 type: string
- *                                 example: "https://example.com/usdt.png"
+ *                                 nullable: true
+ *                               isActive:
+ *                                 type: boolean
  *                           amount:
  *                             type: string
- *                             example: "2500.50"
+ *                             example: "180"
+ *                           price:
+ *                             type: string
+ *                             example: "1.00"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "180.00"
  *                           networks:
  *                             type: array
  *                             items:
@@ -213,10 +220,14 @@ export const seedWalletForUser = async (req, res) => {
  *                           example: "2000.00"
  *                         token:
  *                           type: string
- *                           example: "PROSPERA"
+ *                           example: "PUSD"
  *                         pricePerToken:
  *                           type: string
- *                           example: "1.25"
+ *                           example: "1.00"
+ *                     totalWalletBalance:
+ *                       type: string
+ *                       example: "4331.74"
+
  *       401:
  *         description: Unauthorized - missing or invalid token
  *         content:
@@ -331,23 +342,39 @@ export async function getUserWalletDetails(req, res) {
         }, {});
 
         // ================================
-        // Sort Wallets by Amount, then Token Name
+        // Get Crypto Prices + Calculate Value
         // ================================
-        let mergedWallets = Object.values(wallets).map((entry) => ({
-            token: entry.token,
-            amount: entry.totalAmount.toNumber(),
-            networks: entry.networks.sort((a, b) => a.name.localeCompare(b.name)),
-        }));
+        const mergedWallets = await Promise.all(
+            Object.values(wallets).map(async (entry) => {
+                const amount = entry.totalAmount.toNumber();
+                let price = 0;
+                let valueInPreferredCurrency = 0;
 
-        mergedWallets = mergedWallets.sort((a, b) => {
-            if (b.amount !== a.amount) {
-                return b.amount - a.amount;
+                try {
+                    // Fetch price for this token in preferred currency
+                    price = await getCryptoExchangeRate(entry.token.id, user?.preferredCurrency?.id);
+                    valueInPreferredCurrency = amount * price;
+                } catch (err) {
+                    console.error(`Error fetching price for ${entry.token.code}:`, err.message);
+                }
+
+                return {
+                    token: entry.token,
+                    amount: amount.toString(),
+                    price: price.toFixed(2),
+                    valueInPreferredCurrency: valueInPreferredCurrency.toFixed(2),
+                    networks: entry.networks.sort((a, b) => a.name.localeCompare(b.name)),
+                };
+            })
+        );
+
+        // Sort by value first, then token name
+        const sortedWallets = mergedWallets.sort((a, b) => {
+            if (Number(b.amount) !== Number(a.amount)) {
+                return Number(b.amount) - Number(a.amount);
             }
             return a.token.name.localeCompare(b.token.name);
-        }).map((entry) => ({
-            ...entry,
-            amount: entry.amount.toString(),
-        }));
+        });
 
         // ================================
         // Sort Fiat Vault Holdings by Amount, then Currency Name
@@ -377,20 +404,13 @@ export async function getUserWalletDetails(req, res) {
             } else {
                 try {
                     const rate = await getExchangeRate(holding.currency.id, user?.preferredCurrency?.id);
-                    if (!rate || isNaN(rate)) {
-                        console.warn(
-                            `Missing or invalid rate for ${currencyCode} -> ${preferredCurrencyCode}, skipping.`
-                        );
-                        continue; // skip this holding
-                    }
+                    if (!rate || isNaN(rate)) continue;
                     totalFiatValue += amount * rate;
                 } catch (err) {
                     console.error(
                         `Error converting ${currencyCode} to ${preferredCurrencyCode}:`,
                         err.message
                     );
-                    // Decide whether to skip, or fallback to raw amount
-                    continue;
                 }
             }
         }
@@ -398,7 +418,7 @@ export async function getUserWalletDetails(req, res) {
         const sortedFiatVault = {
             ...user.fiatVault,
             totalInPreferredCurrency: totalFiatValue.toFixed(2),
-            holdings: sortedFiatHoldings,
+            holdings: sortedFiatHoldings.holdings,
         };
 
         // ================================
@@ -416,20 +436,34 @@ export async function getUserWalletDetails(req, res) {
         const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
         const tokenHoldingsValue = totalTokens * prosperaPrice;
 
+        const tokenHoldings = {
+            liquid: liquidTokens,
+            staked: stakedTokens,
+            total: tokenHoldingsValue.toFixed(2),
+            token: prosperaPriceEntry.token.code,
+            pricePerToken: prosperaPrice.toFixed(2),
+        };
+
+        // ================================
+        // Calculate Total Wallet Balance
+        // ================================
+        const cryptoTotalValue = sortedWallets.reduce(
+            (sum, w) => sum + Number(w.valueInPreferredCurrency),
+            0
+        );
+
+        const totalWalletBalance =
+            Number(totalFiatValue) + Number(cryptoTotalValue);
+
         // ================================
         // Final Response
         // ================================
         return sendSuccess(res, {
             preferredCurrency: preferredCurrencyCode,
-            fiatVault: sortedFiatHoldings,
-            wallets: mergedWallets,
-            tokenHoldings: {
-                liquid: liquidTokens,
-                staked: stakedTokens,
-                total: tokenHoldingsValue.toFixed(2),
-                token: prosperaPriceEntry.token.code,
-                pricePerToken: prosperaPrice.toFixed(2),
-            },
+            fiatVault: sortedFiatVault,
+            wallets: sortedWallets,
+            tokenHoldings,
+            totalWalletBalance: totalWalletBalance.toFixed(2),
         });
     } catch (error) {
         logger.error("getUserWalletDetails error:", error);

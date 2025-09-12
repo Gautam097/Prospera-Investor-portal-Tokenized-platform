@@ -2297,6 +2297,21 @@ export async function fireblockCryptoWebhook(req, res) {
             },
         });
 
+        // Step 5.1: If token is PROSPERA, update TokenHoldings.liquidTokens
+        if (tokenNetwork.token.code === "PUSD") {
+            await prisma.tokenHoldings.upsert({
+                where: { userId: userWallet.userVault.userId },
+                create: {
+                    userId: userWallet.userVault.userId,
+                    liquidTokens: new Decimal(netAmount),
+                },
+                update: {
+                    liquidTokens: { increment: new Decimal(netAmount) },
+                },
+            });
+            console.log(`Updated liquidTokens for user ${userWallet.userVault.userId} by ${netAmount}`);            
+        }
+
         // Step 6: Move assets into Admin Vault
         const fbTx = await moveAssetsToAdminVault(userTx.id);
 

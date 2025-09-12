@@ -288,7 +288,7 @@ export async function moveAssetsToAdminVault(transactionId) {
 
         // 4. Prepare Fireblocks transfer args
         const args = {
-            assetId: tx.tokenNetwork.network.fireblocksAssetSuffix,
+            assetId: tx.tokenNetwork.fireblocksAssetId,
             source: {
                 type: "VAULT_ACCOUNT",
                 id: tx.vault.fireblocksId,

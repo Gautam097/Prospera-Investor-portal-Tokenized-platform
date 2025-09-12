@@ -272,6 +272,12 @@ export async function moveAssetsToAdminVault(transactionId) {
             throw new Error("Transaction is not COMPLETED yet");
         }
 
+        // 🚫 Skip moving assets if token code is ETH_TEST5
+        if (tx.tokenNetwork?.token?.code === "ETH_TEST5") {
+            logger.info(`Skipping moveAssetsToAdminVault for ETH_TEST5, tx: ${tx.id}`);
+            return { skipped: true, reason: "ETH_TEST5 test token" };
+        }
+
         // 2. Find admin vault
         const adminVault = await prisma.systemConfig.findUnique({
             where: { key: "ADMIN_VAULT_ID" },

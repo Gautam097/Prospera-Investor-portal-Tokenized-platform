@@ -17,7 +17,7 @@ import { swaggerSpec, swaggerUi } from './config/swagger.js';
 
 // Cron jobs
 if (process.env.NODE_ENV !== "development") {
-    console.log('Loaded cron jobs');
+    logger.info('Loaded cron jobs');
 
     await import("./jobs/assets.cron.js");
     await import("./jobs/staking.cron.js");

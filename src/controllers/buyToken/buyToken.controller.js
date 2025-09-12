@@ -299,27 +299,34 @@ export async function getUserAvailableTokens(req, res) {
 
 export async function listTokenPurchases(req, res) {
   try {
-    let data = req.body;
     const { userId } = req.user;
+    const data = req.body;
 
     if (!userId) {
       return sendError(res, 'Unauthorized', 'Unauthorized', 401);
     }
 
-    // Require limit and pageNo
-    if (!data.limit || !data.pageNo) {
-      return sendError(res, 'Required Fields', "limit and pageNo are required", 404);
+    // Pagination
+    const page = parseInt(data.pageNo) || 1;
+    const limit = parseInt(data.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    // Sorting
+    const sortByField = data.orderBy || "createdAt";
+    const sortOrder = data.order === -1 ? "desc" : "asc";
+
+    // Transaction type filter: 'crypto' or 'fiat', default 'crypto'
+    const transactionType = data.transactionType
+      ? data.transactionType.toLowerCase()
+      : "crypto";
+    const allowedTypes = ["crypto", "fiat"];
+    if (!allowedTypes.includes(transactionType)) {
+      return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
     }
 
-    let pageSize = parseInt(data.limit) || 10;
-    let pageNo = parseInt(data.pageNo) || 1;
-    let sortByField = data.orderBy || "createdAt";
-    let sortOrder = data.order === -1 ? "desc" : "asc";
+    // Build base where clause
+    const whereClause = { userId };
 
-    // Base where clause
-    let whereClause = { userId };
-
-    // Filter by fieldName & fieldValue
     if (data.fieldName && data.fieldValue) {
       whereClause[data.fieldName] = {
         contains: data.fieldValue,
@@ -327,7 +334,10 @@ export async function listTokenPurchases(req, res) {
       };
     }
 
-    // Search across multiple fields
+    if (data.status) {
+      whereClause.status = data.status;
+    }
+
     if (data.search) {
       const searchValue = data.search.trim();
       whereClause.OR = [
@@ -336,12 +346,7 @@ export async function listTokenPurchases(req, res) {
       ];
     }
 
-    // Exact status filter
-    if (data.status) {
-      whereClause.status = data.status;
-    }
-
-    // Date range filtering
+    // Date filtering
     if (data.fromDate || data.toDate) {
       whereClause.createdAt = {};
       if (data.fromDate) {
@@ -358,35 +363,62 @@ export async function listTokenPurchases(req, res) {
       }
     }
 
-    // Get total count
-    let count = await prisma.tokenPurchase.count({
-      where: whereClause
-    });
+    let transactions = [];
+    let count = 0;
 
-    // Fetch paginated data
-    let aggregateList = await prisma.tokenPurchase.findMany({
-      where: whereClause,
-      orderBy: { [sortByField]: sortOrder },
-      skip: (pageNo - 1) * pageSize,
-      take: pageSize,
-      include: {
-        tokenNetwork: {
-          include: { token: true }
+    if (transactionType === "crypto") {
+      count = await prisma.tokenPurchase.count({
+        where: whereClause,
+      });
+
+      transactions = await prisma.tokenPurchase.findMany({
+        where: whereClause,
+        include: {
+          tokenNetwork: {
+            include: {
+              token: true,
+              network: true,
+            }
+          },
+          cryptoTransaction: true,
         },
-        fiatTransaction: true,
-        cryptoTransaction: true
-      }
-    });
+        orderBy: { [sortByField]: sortOrder },
+        skip,
+        take: limit,
+      });
+    } else if (transactionType === "fiat") {
+      count = await prisma.tokenPurchase.count({
+        where: whereClause,
+      });
 
-    if (!aggregateList.length) {
-      return sendSuccess(res, { data: [], count: 0 }, "No purchase records found");
+      transactions = await prisma.tokenPurchase.findMany({
+        where: whereClause,
+        include: {
+          tokenNetwork: {
+            include: {
+              token: true,
+              network: true,
+            }
+          },
+          fiatTransaction: true,
+        },
+        orderBy: { [sortByField]: sortOrder },
+        skip,
+        take: limit,
+      });
     }
 
-    return sendSuccess(res, { data: aggregateList, count }, "Purchase records fetched successfully");
+    return sendSuccess(res, {
+      total: count,
+      page,
+      limit,
+      transactionType,
+      transactions
+    }, "Purchase records fetched successfully");
 
   } catch (error) {
-    logger.error('listTokenPurchases error:', error);
-    return sendError(res, error, 'Error fetching purchase records');
+    console.error("listTokenPurchases error:", error);
+    return sendError(res, error, "Error fetching purchase records");
   }
 }
 
@@ -525,9 +557,10 @@ export async function buyTokenFiat(req, res) {
     }
 
     const price = new Decimal(currencyPrice.price);
-    const usdValue = new Decimal(amount).times(price);
+    const usdValue = new Decimal(amount).times(price).toDecimalPlaces(4);
     const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
-    const amountToken = usdValue.div(tokenPrice);
+    const amountToken = usdValue.div(tokenPrice).toDecimalPlaces(4);
+    const totalCost = new Decimal(amount).toDecimalPlaces(4);
 
     const pusdNetworkId = await getPusdTokenNetworkId();
     const pusdTokenNetwork = await prisma.tokenNetwork.findUnique({
@@ -612,15 +645,19 @@ export async function buyTokenFiat(req, res) {
     });
 
     return sendSuccess(res, {
-      tokenPurchase: result.tokenPurchase,
+      tokenPurchase: {
+        ...result.tokenPurchase,
+        amountToken: amountToken.toFixed(4),
+        totalCost: totalCost.toFixed(4),
+      },
       issuedToken: pusdTokenNetwork.tokenId,
-      amountToken: amountToken.toFixed(2),
+      amountToken: amountToken.toFixed(4),
       paymentMethod,
-      totalCost: new Decimal(amount).toFixed(2),
+      totalCost: totalCost.toFixed(4),
       referenceId,
       fiatSpent: {
         symbol: supportedCurrency.code,
-        amount: new Decimal(amount).toFixed(2)
+        amount: totalCost.toFixed(4)
       }
     }, "Token purchase successful");
 
@@ -709,10 +746,17 @@ export async function buyTokenCrypto(req, res) {
         throw new Error("Token price not found");
       }
 
-      const usdValue = new Decimal(amount).times(new Decimal(tokenPriceEntry.price));
+      const usdValue = new Decimal(amount)
+        .times(new Decimal(tokenPriceEntry.price))
+        .toDecimalPlaces(8);
+
       const tokenPrice = new Decimal(1); // 1 PUSD = 1 USD
-      const amountToken = usdValue.div(tokenPrice);
-      const totalCost = new Decimal(amount);
+
+      const amountToken = usdValue
+        .div(tokenPrice)
+        .toDecimalPlaces(8);
+
+      const totalCost = new Decimal(amount).toDecimalPlaces(8);
 
       const newWalletAmount = new Decimal(wallet.amount).minus(totalCost);
       await tx.wallet.update({

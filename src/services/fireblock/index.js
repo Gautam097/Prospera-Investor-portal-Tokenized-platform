@@ -35,8 +35,6 @@ export async function ensureAdminVault() {
             create: { key: "ADMIN_VAULT_ID", value: adminVault.id },
         });
     } else {
-        console.log("Admin Vault already exists:", adminVault.id);
-
         // Ensure DB has the correct ID
         await prisma.systemConfig.upsert({
             where: { key: "ADMIN_VAULT_ID" },

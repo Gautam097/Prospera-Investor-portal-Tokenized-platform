@@ -2,6 +2,7 @@
 import axios from "axios";
 import prisma from "../../lib/prisma.js";
 import 'dotenv/config';
+import { getSupportedAssets } from "../fireblock/index.js";
 
 const API_KEY = process.env.EXCHANGE_RATE_API_KEY; // store your API key in .env
 
@@ -161,4 +162,127 @@ export async function updateTokenPrices() {
     } catch (error) {
         console.error("❌ Error updating token prices:", error);
     }
+}
+
+export async function updateTokenListings() {
+    const assets = await getSupportedAssets(); // <- your Fireblocks call
+
+    for (const asset of assets) {
+        try {
+            await addAsset(asset);
+        } catch (err) {
+            console.error(`Error adding asset ${asset.displaySymbol}:`, err.message);
+        }
+    }
+    console.log("✅ Token Listing updated successfully.");
+}
+
+async function addAsset(asset) {
+    const tokenCode = asset.displaySymbol; // e.g. MATIC_T
+    const tokenName = asset.displayName;   // e.g. MATIC (Goerli)
+    const tokenSymbol = (asset.onchain && asset.onchain.symbol) || asset.displaySymbol;
+    const isDeprecated = asset.metadata && asset.metadata.deprecated === true;
+    const tokenIsActive = !isDeprecated;
+
+    // Fireblocks asset ID
+    const fbAssetId = asset.legacyId;
+
+    if (isDeprecated) {
+        const existingToken = await prisma.supportedToken.findUnique({
+            where: { code: tokenCode },
+        });
+        if (existingToken) {
+            await prisma.tokenNetwork.deleteMany({ where: { tokenId: existingToken.id } });
+            await prisma.supportedToken.delete({ where: { code: tokenCode } });
+            console.log(`Removed deprecated asset: ${tokenCode}`);
+        }
+        return;
+    }
+
+    // Extract network name/symbol safely
+    const networkName = asset.onchain?.name || "UNKNOWN";
+    const networkCode = asset.onchain?.symbol || tokenCode;
+    const networkFireblocksSuffix = asset.displaySymbol;
+    const networkIsActive = tokenIsActive;
+
+    // --- SupportedToken ---
+    let token = await prisma.supportedToken.findUnique({
+        where: { code: tokenCode },
+    });
+
+    if (token) {
+        // Only update if something actually changed
+        if (
+            token.name !== tokenName ||
+            token.symbol !== tokenSymbol
+        ) {
+            token = await prisma.supportedToken.update({
+                where: { code: tokenCode },
+                data: {
+                    name: tokenName,
+                    symbol: tokenSymbol,
+                    logoUrl: null,
+                },
+            });
+            console.log(`Updated token: ${tokenCode}`);
+        }
+    } else {
+        token = await prisma.supportedToken.create({
+            data: {
+                code: tokenCode,
+                name: tokenName,
+                symbol: tokenSymbol,
+                logoUrl: null,
+                isActive: false,
+            },
+        }); 
+        console.log(`Created token: ${tokenCode}`);
+    }
+
+    // --- SupportedNetwork ---
+    const network = await prisma.supportedNetwork.upsert({
+        where: { code: networkCode },
+        update: {
+            name: networkName,
+            fireblocksAssetSuffix: networkFireblocksSuffix,
+            logoUrl: null,
+            isActive: networkIsActive,
+        },
+        create: {
+            code: networkCode,
+            name: networkName,
+            fireblocksAssetSuffix: networkFireblocksSuffix,
+            logoUrl: null,
+            isActive: networkIsActive,
+        },
+    });
+
+    // --- TokenNetwork ---
+    const existingTokenNetwork = await prisma.tokenNetwork.findFirst({
+        where: {
+            tokenId: token.id,
+            networkId: network.id,
+        },
+    });
+
+    if (existingTokenNetwork) {
+        await prisma.tokenNetwork.update({
+            where: { id: existingTokenNetwork.id },
+            data: {
+                fireblocksAssetId: fbAssetId,
+                isActive: tokenIsActive,
+            },
+        });
+    } else {
+        await prisma.tokenNetwork.create({
+            data: {
+                tokenId: token.id,
+                networkId: network.id,
+                fireblocksAssetId: fbAssetId,
+                isActive: tokenIsActive,
+            },
+        });
+    }
+
+    console.log(`Seeded: ${tokenCode} on ${networkCode}`);
 }

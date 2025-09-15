@@ -1421,6 +1421,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
         const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
 
         const geo = geoip.lookup(ip);
+        const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
         await prisma.userSession.create({
             data: {
@@ -1430,6 +1431,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 browser: ua.browser.name || 'Unknown',
                 location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
                 ipAddress: ip,
+                timeZone: timeZone,
                 refreshToken: hashedRefreshToken,
                 refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
                 isCurrent: true,
@@ -1463,6 +1465,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 auth: {
                     accessToken,
                     refreshToken,
+                    timeZone,
                 }
             },
             'User registered successfully with onboarding details'
@@ -2242,6 +2245,7 @@ export async function verifyMfaAndLogin(req, res) {
         const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
 
         const geo = geoip.lookup(ip);
+        const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
         await prisma.userSession.create({
             data: {
@@ -2251,6 +2255,7 @@ export async function verifyMfaAndLogin(req, res) {
                 browser: ua.browser.name || 'Unknown',
                 location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
                 ipAddress: ip,
+                timeZone: timeZone,
                 refreshToken: hashedRefreshToken,
                 refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
                 isCurrent: true,
@@ -2277,6 +2282,7 @@ export async function verifyMfaAndLogin(req, res) {
             {
                 accessToken,
                 refreshToken,
+                timeZone,
                 user: {
                     id: user.id,
                     email: user.email,

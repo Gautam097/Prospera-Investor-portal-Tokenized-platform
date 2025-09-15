@@ -377,35 +377,22 @@ export async function getUserWalletDetails(req, res) {
         });
 
         // ================================
-        // Sort Fiat Vault Holdings by Amount, then Currency Name
-        // ================================
-        const sortedFiatHoldings = {
-            ...user.fiatVault,
-            holdings: (user.fiatVault?.holdings || [])
-                .sort((a, b) => {
-                    if (Number(b.amount) !== Number(a.amount)) {
-                        return Number(b.amount) - Number(a.amount);
-                    }
-                    return a.currency.name.localeCompare(b.currency.name);
-                }),
-        };
-
-        // ================================
-        // Calculate Total Fiat Holdings in Preferred Currency
+        // Fiat Vault Holdings with Conversion
         // ================================
         let totalFiatValue = 0;
+        const fiatHoldingsWithValue = [];
 
-        for (const holding of sortedFiatHoldings.holdings) {
+        for (const holding of user.fiatVault?.holdings || []) {
             const amount = Number(holding.amount) || 0;
             const currencyCode = holding.currency.code;
+            let valueInPreferredCurrency = amount;
 
-            if (currencyCode === preferredCurrencyCode) {
-                totalFiatValue += amount;
-            } else {
+            if (currencyCode !== preferredCurrencyCode) {
                 try {
                     const rate = await getExchangeRate(holding.currency.id, user?.preferredCurrency?.id);
-                    if (!rate || isNaN(rate)) continue;
-                    totalFiatValue += amount * rate;
+                    if (rate && !isNaN(rate)) {
+                        valueInPreferredCurrency = amount * rate;
+                    }
                 } catch (err) {
                     console.error(
                         `Error converting ${currencyCode} to ${preferredCurrencyCode}:`,
@@ -413,12 +400,26 @@ export async function getUserWalletDetails(req, res) {
                     );
                 }
             }
+
+            totalFiatValue += valueInPreferredCurrency;
+
+            fiatHoldingsWithValue.push({
+                ...holding,
+                valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
+            });
         }
+
+        const sortedFiatHoldings = fiatHoldingsWithValue.sort((a, b) => {
+            if (Number(b.amount) !== Number(a.amount)) {
+                return Number(b.amount) - Number(a.amount);
+            }
+            return a.currency.name.localeCompare(b.currency.name);
+        });
 
         const sortedFiatVault = {
             ...user.fiatVault,
             totalInPreferredCurrency: totalFiatValue.toFixed(4),
-            holdings: sortedFiatHoldings.holdings,
+            holdings: sortedFiatHoldings,
         };
 
         // ================================
@@ -452,8 +453,7 @@ export async function getUserWalletDetails(req, res) {
             0
         );
 
-        const totalWalletBalance =
-            Number(totalFiatValue) + Number(cryptoTotalValue);
+        const totalWalletBalance = Number(totalFiatValue) + Number(cryptoTotalValue);
 
         // ================================
         // Final Response

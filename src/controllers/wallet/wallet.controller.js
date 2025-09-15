@@ -1495,6 +1495,16 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
                 data: { userId },
             });
         }
+        
+    
+        // Fetch all current sessions
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId },
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
 
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
@@ -1514,6 +1524,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
                 beneficiaryName: bankAccount.accountHolderName,
                 beneficiaryAddress: `${bankAccount.bankCity}, ${bankAccount.bankState}`,
             },
+            sessionId: currentSession,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
@@ -1690,6 +1701,15 @@ export async function addFiatMoneyFromCard(req, res) {
             });
         }
 
+
+        // Fetch all current sessions
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId },
+            orderBy: { lastActive: 'desc' },
+        });
+        const latestSession = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSession ? latestSession.id : null;
+
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
             userId,
@@ -1705,6 +1725,7 @@ export async function addFiatMoneyFromCard(req, res) {
                 cardHolderName: userCard.cardHolderName,
                 cardNumber: userCard.cardNumber,
             },
+            sessionId: currentSession,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
@@ -2276,6 +2297,17 @@ export async function fireblockCryptoWebhook(req, res) {
             return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
         }
 
+    
+        // Fetch all current sessions
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userWallet.userVault.userId},
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+        // console.log(currentSession);
+
         const userTx = await createTransaction({
             userId: userWallet.userVault.userId,
             vaultId: userWallet.userVault.id,
@@ -2288,6 +2320,7 @@ export async function fireblockCryptoWebhook(req, res) {
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
+            sessionId: currentSession,
         });
 
         // Step 5: Update Wallet balance
@@ -2437,6 +2470,16 @@ async function handleGenericDeposit(data, event, res) {
     if (isNaN(netAmount)) {
         return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
     }
+    
+    // Fetch all current sessions
+    const sessions = await prisma.userSession.findMany({
+        where: { userId: userWallet.userVault.userId },
+        orderBy: { lastActive: 'desc' },
+    });
+
+    const latestSession = sessions.length > 0 ? sessions[0] : null;
+    const currentSession = latestSession ? latestSession.id : null;
+    console.log("Current Session ID:", currentSession);
 
     const userTx = await createTransaction({
         userId: userWallet.userVault.userId,
@@ -2450,6 +2493,7 @@ async function handleGenericDeposit(data, event, res) {
         sourceAddress,
         destinationAddress,
         metadata: { webhookEvent: event },
+        sessionId: currentSession,
     });
 
     await prisma.wallet.update({

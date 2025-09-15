@@ -819,6 +819,7 @@ model CryptoTransaction {
   metadata            Json?
   tokenPurchases      TokenPurchase[]  //back-relation
   withdrawalRequest   CryptoWithdrawalRequest? @relation("TransactionWithdrawal")
+  sessionId           String?
 
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -898,6 +899,7 @@ model FiatTransaction {
   paymentMethod     FiatPaymentMethod // CARD, BANK_TRANSFER, UPI, WALLET, etc.
   referenceId       String?           // Gateway reference (Stripe ID, bank txn ID)
   metadata          Json?
+  sessionId         String?
 
   tokenPurchases    TokenPurchase[]   //back-relation
 

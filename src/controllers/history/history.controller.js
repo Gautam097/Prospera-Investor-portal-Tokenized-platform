@@ -6,6 +6,7 @@ import fs from "fs";
 import path from "path";
 import { uploadFile, getObjectCdnUrl } from "../../services/aws/s3.js";
 import bcrypt from 'bcrypt';
+import { UAParser } from 'ua-parser-js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // // GET current settings
@@ -107,6 +108,8 @@ export async function getHistorylimit(req, res) {
   try {
     let data = req.body;
     const { userId } = req.user;
+    // const  userId  = "cmer146vw0008bm0ain16nbef";
+    // const  userId  = "cmf10tluo001p5t08wx2i5ik9";
 
     if (!userId) {
       return sendError(res, "Unauthorized", "Unauthorized", 401);
@@ -251,6 +254,7 @@ export async function getHistorylimit(req, res) {
 export async function getUserHistoryDetail(req, res) {
     try {
         const { userId } = req.user;
+        // const  userId  = "cmf10tluo001p5t08wx2i5ik9";
         const { historyId } = req.params;
 
         if (!userId) {
@@ -551,120 +555,90 @@ export async function exportTransactionData(req, res) {
  */
 
 
-export const getDevice = async (req, res) => {
+
+export async function getDevice(req, res) {
   try {
     const { userId } = req.user;
     if (!userId) {
-      return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
+      return sendError(res, "Unauthorized", "User not logged in", 401);
     }
 
+    // Pagination setup
     const page = parseInt(typeof req.query.page === "string" ? req.query.page : "1");
     const limit = parseInt(typeof req.query.limit === "string" ? req.query.limit : "5");
-
     const skip = (page - 1) * limit;
 
-    // Fetch User Session history ordered by lastActive
-    const history = await prisma.UserSession.findMany({
+    // Current request IP and User-Agent
+    const currentIp = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+    const parser = new UAParser(req.headers['user-agent']);
+    const ua = parser.getResult();
+    const currentBrowser = ua.browser.name || 'Unknown';
+
+    // Fetch all user sessions
+    let sessions = await prisma.userSession.findMany({
       where: { userId },
-      orderBy: { lastActive: "desc" },
-      skip,
-      take: limit,
+      orderBy: { lastActive: "desc" }, // latest first
     });
 
-    if (!history.length) {
-      return sendSuccess(res, { sessions: [] }, "No session history found");
+    // Deduplicate by browser + IP combo
+    const uniqueSessions = [];
+    const seenKeys = new Set();
+    for (const s of sessions) {
+      const key = `${s.browser}-${s.ipAddress}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        uniqueSessions.push(s);
+      }
     }
+    sessions = uniqueSessions.slice(skip, skip + limit);
 
-    const sessionsWithTx = await Promise.all(
-      history.map(async (session, idx) => {
-        const sessionStart = session.lastActive; // use lastActive instead of createdAt
-        const sessionEnd =
-          idx > 0 ? history[idx - 1].lastActive : new Date();
+    // Identify current session using IP + Browser + OS
+    sessions = sessions.map(s => ({
+      ...s,
+      isCurrent:
+        s.ipAddress === currentIp &&
+        s.browser === currentBrowser,
+    }));
 
-        // -------------------------
-        // Fetch CRYPTO Transactions
-        // -------------------------
-        const cryptoTx = await prisma.cryptoTransaction.findMany({
-          where: {
-            userId,
-            createdAt: {
-              gte: sessionStart,
-              lt: sessionEnd,
-            },
-          },
-          orderBy: { createdAt: "desc" },
-          select: {
-            id: true,
-            type: true,
-            amount: true,
-            createdAt: true,
-            metadata: true,
-          },
-        });
+    // Put current session on top
+    sessions.sort((a, b) => (b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0));
 
-        const cryptoWithSource = cryptoTx.map((tx) => ({
-          ...tx,
-          direction: null,
-          source: "CRYPTO",
-        }));
+    // Fetch latest 5 transactions per session
+    const sessionsWithTransactions = [];
+    for (const s of sessions) {
+      const fiatTransactions = await prisma.fiatTransaction.findMany({
+        where: { userId, sessionId: s.id },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      });
 
-        // -------------------------
-        // Fetch FIAT Transactions
-        // -------------------------
-        const fiatTx = await prisma.fiatTransaction.findMany({
-          where: {
-            userId,
-            createdAt: {
-              gte: sessionStart,
-              lt: sessionEnd,
-            },
-          },
-          orderBy: { createdAt: "desc" },
-          select: {
-            id: true,
-            type: true,
-            amount: true,
-            paymentMethod: true,
-            status: true,
-            createdAt: true,
-            metadata: true,
-          },
-        });
+      const cryptoTransactions = await prisma.cryptoTransaction.findMany({
+        where: { userId, sessionId: s.id },
+        include: {
+          tokenNetwork: { include: { token: true, network: true } },
+          vault: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      });
 
-        const fiatWithSource = fiatTx.map((tx) => ({
-          ...tx,
-          direction: null,
-          source: "FIAT",
-        }));
+      const allTransactions = [...fiatTransactions, ...cryptoTransactions]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, 5);
 
-        // -------------------------
-        // Merge + Sort by date + Limit 5
-        // -------------------------
-        const combined = [...cryptoWithSource, ...fiatWithSource]
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-          .slice(0, 5);
-
-        return {
-          ...session,
-          isCurrent: idx === 0, //  Only the first (most recent) session is current
-          transactions: combined,
-        };
-      })
-    );
+      sessionsWithTransactions.push({
+        ...s,
+        transactions: allTransactions,
+      });
+    }
 
     return sendSuccess(
       res,
-      { sessions: sessionsWithTx },
-      "Browser, Devices & Last 5 Transactions (Crypto + Fiat) fetched"
+      { sessions: sessionsWithTransactions },
+      "Browser, Devices & Latest 5 Transactions per session fetched"
     );
   } catch (err) {
-    return sendError(
-      res,
-      err.message,
-      "Error Fetching Browser, Devices & Transactions Data",
-      500
-    );
+    console.error("getUserDevices error:", err);
+    return sendError(res, err.message, "Failed to fetch devices and transactions", 500);
   }
-};
-
-
+}

@@ -15,6 +15,7 @@ export async function createTransaction(data) {
         destinationAddress = null,
         fee = null,
         metadata = {},
+        sessionId,
     } = data;
 
     try {
@@ -32,6 +33,7 @@ export async function createTransaction(data) {
                 sourceAddress,
                 destinationAddress,
                 metadata,
+                sessionId,
             },
         });
 
@@ -54,6 +56,7 @@ export async function createFiatTransaction(data) {
         paymentMethod,
         referenceId = null,
         metadata = {},
+        sessionId,
     } = data;
 
     try {
@@ -68,6 +71,7 @@ export async function createFiatTransaction(data) {
                 paymentMethod,
                 referenceId,
                 metadata,
+                sessionId,
             },
         });
 

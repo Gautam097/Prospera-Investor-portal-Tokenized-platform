@@ -7,7 +7,7 @@ import * as UserController from '../../../controllers/history/history.controller
 
 // POST ROUTES
 router.route('/list').post(userAuth, UserController.getHistorylimit);
-router.route('/detail/:historyId').get(userAuth, UserController.getUserHistoryDetail);
+router.route('/details/:historyId').get(userAuth, UserController.getUserHistoryDetail);
 router.route('/download').get(userAuth, UserController.exportTransactionData);
 router.route('/browser').get(userAuth, UserController.getDevice);
 

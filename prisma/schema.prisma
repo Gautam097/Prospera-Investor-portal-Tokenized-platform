@@ -268,6 +268,7 @@ model User {
   vault                  UserVault?
   fiatVault              UserFiatVault?
   // transactions           Transaction[]
+  fiatwithdrawalRequests  FiatWithdrawalRequest[]
   cryptoTransactions     CryptoTransaction[]
   fiatTransactions       FiatTransaction[]
   tokenPurchases         TokenPurchase[]
@@ -466,7 +467,8 @@ model UserCard {
   
   // Relations
   // transactions      Transaction[]     // Link to transactions made with this card create seprate transactions model to record each card transaction
-  
+  fiatwithdrawalRequests  FiatWithdrawalRequest[]
+
   @@map("user_cards")
   @@index([userId])
   @@index([userId, isDefault])
@@ -535,6 +537,7 @@ model UserBankAccount {
   // transactions        Transaction[]     // Link to transactions from/to this account create seprate transactions model to record bank account transactions
   // auditLogs           BankAccountAuditLog[]
   microDeposits          MicroDeposit[]
+  fiatwithdrawalRequests  FiatWithdrawalRequest[]
   
   @@map("user_bank_accounts")
   @@index([userId])
@@ -640,6 +643,7 @@ model SupportedCurrency {
   pricedAsCurrency         CurrencyPrice[]  @relation("PricedCurrency")             // For CurrencyPrice.currency
   usedAsReferenceCurrency  CurrencyPrice[]  @relation("ReferenceCurrency")          // For CurrencyPrice.referenceCurrency
   // transactions             Transaction[]     @relation("CurrencyTransactions")
+  fiatwithdrawalRequests  FiatWithdrawalRequest[]
 
   // Other relations
   fiatHoldings       FiatHolding[]
@@ -819,6 +823,7 @@ model CryptoTransaction {
   metadata            Json?
   tokenPurchases      TokenPurchase[]  //back-relation
   withdrawalRequest   CryptoWithdrawalRequest? @relation("TransactionWithdrawal")
+  sessionId           String?
 
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -846,6 +851,35 @@ model CryptoWithdrawalRequest {
 
   createdAt           DateTime                  @default(now())
   updatedAt           DateTime                  @updatedAt
+}
+
+model FiatWithdrawalRequest {
+  id                         String                    @id @default(cuid())
+  userId                     String
+  user                       User                      @relation(fields: [userId], references: [id])
+
+  amount                     Decimal                   @db.Decimal(18, 2)
+  currencyId                 String
+  currency                   SupportedCurrency         @relation(fields: [currencyId], references: [id])
+
+  destinationAccountId       String?
+  bankAccount                UserBankAccount?           @relation(fields: [destinationAccountId], references: [id])
+
+  destinationCardId          String?
+  card                       UserCard?                  @relation(fields: [destinationCardId], references: [id])
+
+  transactionId              String? 
+  transaction                FiatTransaction?          @relation(fields: [transactionId], references: [id])
+
+  status                     WithdrawalStatus          @default(PENDING_VERIFICATION)
+
+  emailVerified              Boolean                   @default(false)
+  mfaVerified                Boolean                   @default(false)
+
+  createdAt                  DateTime                  @default(now())
+  updatedAt                  DateTime                  @updatedAt
+
+  @@map("fiat_withdrawal_requests")
 }
 
 // --------------------------------------------------
@@ -898,8 +932,10 @@ model FiatTransaction {
   paymentMethod     FiatPaymentMethod // CARD, BANK_TRANSFER, UPI, WALLET, etc.
   referenceId       String?           // Gateway reference (Stripe ID, bank txn ID)
   metadata          Json?
+  sessionId         String?
 
   tokenPurchases    TokenPurchase[]   //back-relation
+  fiatwithdrawalRequests  FiatWithdrawalRequest[]
 
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt

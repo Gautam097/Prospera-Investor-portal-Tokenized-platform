@@ -1935,6 +1935,7 @@ export async function getUserWithdrawRequests(req, res) {
     }
 }
 
+// START crypto conversion request
 export async function initiateCryptoConvertRequest(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
@@ -2073,5 +2074,862 @@ export async function approveCryptoConvertRequest(req, res) {
     } catch (error) {
         console.error(error.response || error);
         return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+// END crypto conversion request
+
+/**
+ * @swagger
+ * /withdraw/fiat/bank-transfer/request:
+ *   post:
+ *     summary: Initiate fiat withdrawal via bank transfer
+ *     description: >
+ *       Creates a fiat withdrawal request for the authenticated user using bank transfer.  
+ *       Deducts balance from the user's fiat vault and generates an OTP (sent via email) to confirm the withdrawal.  
+ *       Requires sufficient balance and a valid bank account linked to the user.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - transferAmount
+ *               - currencyId
+ *               - destinationAccountId
+ *             properties:
+ *               transferAmount:
+ *                 type: number
+ *                 description: Amount to withdraw
+ *                 example: 100.50
+ *               currencyId:
+ *                 type: string
+ *                 description: ID of the fiat currency
+ *                 example: "cmc9v7v2d0000bmv6fwo2o3fi"
+ *               destinationAccountId:
+ *                 type: string
+ *                 description: ID of the destination bank account
+ *                 example: "bank_123456"
+ *     responses:
+ *       200:
+ *         description: Fiat withdrawal request initiated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Fiat withdrawal request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "wd_12345"
+ *                     userId:
+ *                       type: string
+ *                       example: "user_abc123"
+ *                     currencyId:
+ *                       type: string
+ *                       example: "cmc9v7v2d0000bmv6fwo2o3fi"
+ *                     destinationAccountId:
+ *                       type: string
+ *                       example: "bank_123456"
+ *                     amount:
+ *                       type: string
+ *                       example: "100.50"
+ *                     status:
+ *                       type: string
+ *                       example: "PENDING"
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *       400:
+ *         description: Bad Request (missing fields, invalid amount, insufficient balance, or invalid bank account)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Insufficient balance
+ *                 message:
+ *                   type: string
+ *                   example: Not enough funds to complete withdrawal
+ *       401:
+ *         description: Unauthorized (invalid or missing token, user not found)
+ *       404:
+ *         description: Fiat vault or bank account not found
+ *       500:
+ *         description: Internal Server Error (e.g., OTP email failure or DB error)
+ */
+export async function initiateFiatWithdrawalBankTransfer(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { transferAmount, currencyId, destinationAccountId } = req.body;
+        if (!transferAmount || !currencyId || !destinationAccountId) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        console.log(transferAmount, currencyId, destinationAccountId);
+
+        const amount = Number(transferAmount);
+        if (isNaN(amount) || amount <= 0) {
+            return sendError(res, "Invalid transfer amount", "Bad Request", 400);
+        }
+        if (amount < 0.01) { // example: min transfer amount
+            return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
+        }
+
+        const currency = await prisma.supportedCurrency.findUnique({
+            where: { id: currencyId },
+        });
+        if (!currency) {
+            return sendError(res, "Invalid currency", "Bad Request", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const fiatVault = await prisma.userFiatVault.findUnique({
+            where: {
+                userId
+            },
+        });
+
+        if (!fiatVault) {
+            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+        }
+
+        const fiatHolding = await prisma.fiatHolding.findUnique({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: currencyId,
+                },
+            },
+        });
+
+        if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // Validate destination bank account
+        const bankAccount = await getBankAccountById(destinationAccountId, userId);
+        if (!bankAccount) {
+            return sendError(res, "Bank account not found", "Bad Request", 400);
+        }
+
+        // 3. Create withdrawal request
+        const withdrawal = await prisma.fiatWithdrawalRequest.create({
+            data: {
+                userId,
+                currencyId,
+                destinationAccountId: bankAccount.id,
+                amount: new Decimal(amount),
+            },
+            include: {
+                currency: true,
+            },
+        });
+
+        const transaction = await createFiatTransaction({
+            userId: withdrawal.userId,
+            vaultId: fiatVault.id,
+            type: 'WITHDRAWAL',
+            status: 'PENDING',
+            amount: withdrawal.amount,
+            currencyId: currencyId,
+            paymentMethod: 'BANK_TRANSFER',
+            description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`,
+        });
+
+        await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { transactionId: transaction.id },
+        });
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'FIAT_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'FIAT_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+    } catch (error) {
+        logger.error("Error in initiateFiatWithdrawalBankTransfer:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/fiat/verify-email:
+ *   post:
+ *     summary: Verify email OTP for a fiat withdrawal request
+ *     description: >
+ *       Verifies the email OTP sent to the user's registered email for a pending fiat withdrawal request.  
+ *       MFA must also be verified before the withdrawal request is moved to **AWAITING_ADMIN_APPROVAL**.  
+ *       On success, OTP is consumed (deleted) and withdrawal request is updated accordingly.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *               - otp
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the withdrawal request
+ *                 example: "cmfl2m5eq0002bmhkwxk7dlzl"
+ *               otp:
+ *                 type: string
+ *                 description: The OTP code sent via email
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Email OTP verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Email verified successfully. MFA is still pending.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: "cmfl2m5eq0002bmhkwxk7dlzl"
+ *                     mfaVerified:
+ *                       type: boolean
+ *                       example: false
+ *                     receiverUser:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "user_123"
+ *                         name:
+ *                           type: string
+ *                           example: "John Doe"
+ *                         email:
+ *                           type: string
+ *                           example: "john@example.com"
+ *                         prosperaId:
+ *                           type: string
+ *                           example: "prospera_abc123"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "txn_123"
+ *                         type:
+ *                           type: string
+ *                           example: "WITHDRAWAL"
+ *                         amount:
+ *                           type: string
+ *                           example: "100.00"
+ *       400:
+ *         description: Missing fields, already verified, or invalid OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid OTP
+ *                 message:
+ *                   type: string
+ *                   example: The provided OTP is incorrect
+ *       401:
+ *         description: Unauthorized (no token or expired OTP)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: OTP expired
+ *       404:
+ *         description: Withdrawal request not found or does not belong to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request not found
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
+ */
+export async function verifyFiatWithdrawalEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId, otp } = req.body;
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+
+        if (!withdrawalRequestId || !otp) {
+            return sendError(res, "Missing fields", "withdrawalRequestId and otp are required", 400);
+        }
+
+        // Fetch withdrawal request
+        const withdrawalRequest = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        if (withdrawalRequest.emailVerified) {
+            return sendError(res, "Already Verified", "Email OTP already verified", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true, phoneNumber: true },
+        });
+
+        // Verify OTP
+        const record = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: 'FIAT_WITHDRAWAL',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!record) {
+            return sendError(res, 'OTP not found", "No OTP found for withdrawal', 401);
+        }
+
+        if (new Date(record.expiresAt) < new Date()) {
+            await prisma.userOtp.delete({ where: { id: record.id } });
+            return sendError(res, 'OTP expired', 'Unauthorized', 401);
+        }
+
+        if (record.code !== otp) {
+            return sendError(res, "Invalid OTP", "The provided OTP is incorrect", 400);
+        }
+
+        // Mark emailVerified = true
+        let updateData = { emailVerified: true };
+
+        // Only move to AWAITING_ADMIN_APPROVAL if BOTH email and MFA verified
+        if (withdrawalRequest.mfaVerified) {
+            updateData.status = "AWAITING_ADMIN_APPROVAL";
+        }
+
+        const updatedWithdrawal = await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawalRequestId },
+            data: updateData,
+        });
+
+        // Consume OTP (delete after success)
+        await prisma.userOtp.delete({ where: { id: record.id } });
+
+        // Response depends on mfa verification status
+        let extraData = {};
+        let message;
+
+        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            // Fetch receiver user + transaction
+            const receiverUser = await prisma.user.findUnique({
+                where: { prosperaId: updatedWithdrawal.destination },
+                select: { id: true, name: true, email: true, prosperaId: true },
+            });
+
+            const transaction = await prisma.fiatTransaction.findUnique({
+                where: { id: updatedWithdrawal.transactionId },
+            });
+
+            extraData = {
+                receiverUser,
+                transaction,
+            };
+
+            message = "Email and MFA both verified. Ready for admin approval.";
+        } else {
+            message = updatedWithdrawal.mfaVerified
+                ? "Email verified successfully. MFA already verified."
+                : "Email verified successfully. MFA is still pending.";
+        }
+
+        return sendSuccess(
+            res,
+            { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified, ...extraData },
+            message
+        );
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/fiat/verify-mfa:
+ *   post:
+ *     summary: Verify MFA for a fiat withdrawal request
+ *     description: Verifies the user's MFA code for a specific withdrawal request. Once both Email and MFA are verified, the withdrawal request moves to `AWAITING_ADMIN_APPROVAL`.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *               - mfaCode
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 example: cmfl2m5eq0002bmhkwxk7dlzl
+ *               mfaCode:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: MFA verification successful.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Email and MFA both verified. Ready for admin approval.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: cmfl2m5eq0002bmhkwxk7dlzl
+ *                     mfaVerified:
+ *                       type: boolean
+ *                       example: true
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       example: null
+ *       400:
+ *         description: Missing fields or already verified.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "withdrawalRequestId and mfaCode are required"
+ *       401:
+ *         description: Unauthorized or invalid MFA code.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "MFA code is incorrect"
+ *       404:
+ *         description: Withdrawal request not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Withdrawal request not found"
+ *       500:
+ *         description: Server error.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Something went wrong"
+ */
+export async function verifyFiatWithdrawalMfa(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId, mfaCode } = req.body;
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+
+        if (!withdrawalRequestId || !mfaCode) {
+            return sendError(res, "Missing fields", "withdrawalRequestId and mfaCode are required", 400);
+        }
+
+        // Fetch withdrawal request
+        const withdrawalRequest = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        if (withdrawalRequest.mfaVerified) {
+            return sendError(res, "Already Verified", "MFA already verified", 400);
+        }
+
+        // Fetch user MFA secret
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { mfaSecret: true },
+        });
+
+        if (!user || !user.mfaSecret) {
+            return sendError(res, "MFA Not Enabled", "MFA not set up for this user", 400);
+        }
+
+        // Verify MFA Code using speakeasy
+        const verified = speakeasy.totp.verify({
+            secret: user.mfaSecret,
+            encoding: "base32",
+            token: mfaCode,
+            window: 1, // allow small time drift
+        });
+
+        if (!verified) {
+            return sendError(res, "Invalid Code", "MFA code is incorrect", 401);
+        }
+
+        // Update MFA verified first
+        let updateData = { mfaVerified: true };
+
+        // Only move to AWAITING_ADMIN_APPROVAL if BOTH email and MFA verified
+        if (withdrawalRequest.emailVerified) {
+            updateData.status = "AWAITING_ADMIN_APPROVAL";
+        }
+
+        const updatedWithdrawal = await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawalRequestId },
+            data: updateData,
+        });
+
+        // Response depends on email verification status
+        let extraData = {};
+        let message;
+
+        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            const transaction = await prisma.cryptoTransaction.findUnique({
+                where: { id: updatedWithdrawal.transactionId },
+            });
+
+            extraData = {
+                transaction,
+            };
+
+            message = "Email and MFA both verified. Ready for admin approval.";
+        } else {
+            message = updatedWithdrawal.emailVerified
+                ? "MFA verified successfully. Email OTP already verified."
+                : "MFA verified successfully. Email OTP is still pending.";
+        }
+
+        return sendSuccess(
+            res,
+            { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified, ...extraData },
+            message
+        );
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/fiat/request-complete:
+ *   post:
+ *     summary: Approve a fiat withdrawal request
+ *     description: Admin approves a fiat withdrawal request. Deducts the amount from the user's fiat holdings and marks the withdrawal and transaction as COMPLETED.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 example: cmfl2m5eq0002bmhkwxk7dlzl
+ *     responses:
+ *       200:
+ *         description: Fiat withdrawal approved and processed successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Fiat withdrawal approved and processed
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: cmfaljjkr0004bmgjm2q7aetg
+ *                     vaultId:
+ *                       type: string
+ *                       example: cmfalbx07000jbmdfn052zy7y
+ *                     currencyId:
+ *                       type: string
+ *                       example: cmel62n1w000005jpibbohe56
+ *                     amount:
+ *                       type: string
+ *                       example: "3995"
+ *                     updatedAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: 2025-09-12T04:33:54.926Z
+ *                     banktransferHoldings:
+ *                       type: string
+ *                       example: "2995"
+ *                     cardHoldings:
+ *                       type: string
+ *                       example: "1010"
+ *                     applePayHoldings:
+ *                       type: string
+ *                       example: "0"
+ *       400:
+ *         description: Bad request (invalid state, not verified, insufficient balance, or missing fields).
+ *         content:
+ *           application/json:
+ *             examples:
+ *               MissingField:
+ *                 summary: Missing withdrawalRequestId
+ *                 value:
+ *                   success: false
+ *                   message: "withdrawalRequestId is required"
+ *               InvalidState:
+ *                 summary: Withdrawal not in required state
+ *                 value:
+ *                   success: false
+ *                   message: "Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: PENDING"
+ *               NotVerified:
+ *                 summary: MFA or Email not verified
+ *                 value:
+ *                   success: false
+ *                   message: "MFA not verified"
+ *               InsufficientBalance:
+ *                 summary: Insufficient balance
+ *                 value:
+ *                   success: false
+ *                   message: "Insufficient balance"
+ *       404:
+ *         description: Withdrawal request or fiat vault not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Withdrawal not found"
+ *       500:
+ *         description: Server error.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Internal Server Error"
+ */
+export async function approveFiatWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalRequestId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal
+        const withdrawal = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: true,
+                currency: true,
+                bankAccount: true,
+            },
+        });
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                400
+            );
+        }
+
+        if (!withdrawal.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawal.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const fiatVault = await prisma.userFiatVault.findUnique({
+            where: {
+                userId
+            },
+        });
+
+        if (!fiatVault) {
+            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+        }
+
+        const fiatHolding = await prisma.fiatHolding.findUnique({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: withdrawal.currencyId,
+                },
+            },
+        });
+
+        if (!fiatHolding || fiatHolding.amount.lt(new Decimal(withdrawal.amount))) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        await prisma.$transaction(async (tx) => {
+            // Deduct amount from user's fiat holdings
+            await tx.fiatHolding.update({
+                where: {
+                    vaultId_currencyId: {
+                        vaultId: fiatVault.id,
+                        currencyId: withdrawal.currencyId,
+                    },
+                },
+                data: {
+                    amount: {
+                        decrement: withdrawal.amount,
+                    },
+                },
+            });
+
+            // Update withdrawal status to COMPLETED
+            await tx.fiatWithdrawalRequest.update({
+                where: { id: withdrawalRequestId },
+                data: { status: 'COMPLETED' },
+            });
+
+            // Update associated transaction status to COMPLETED
+            if (withdrawal.transactionId) {
+                await tx.fiatTransaction.update({
+                    where: { id: withdrawal.transactionId },
+                    data: { status: 'COMPLETED' },
+                });
+            }
+        });
+
+        return sendSuccess(res, fiatHolding, "Fiat withdrawal approved and processed");
+    } catch (error) {
+        logger.error("Error in approveFiatWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }

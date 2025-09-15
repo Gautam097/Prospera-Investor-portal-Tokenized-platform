@@ -361,8 +361,8 @@ export async function getUserWalletDetails(req, res) {
                 return {
                     token: entry.token,
                     amount: amount.toString(),
-                    price: price.toFixed(2),
-                    valueInPreferredCurrency: valueInPreferredCurrency.toFixed(2),
+                    price: price.toFixed(4),
+                    valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
                     networks: entry.networks.sort((a, b) => a.name.localeCompare(b.name)),
                 };
             })
@@ -417,7 +417,7 @@ export async function getUserWalletDetails(req, res) {
 
         const sortedFiatVault = {
             ...user.fiatVault,
-            totalInPreferredCurrency: totalFiatValue.toFixed(2),
+            totalInPreferredCurrency: totalFiatValue.toFixed(4),
             holdings: sortedFiatHoldings.holdings,
         };
 
@@ -439,9 +439,9 @@ export async function getUserWalletDetails(req, res) {
         const tokenHoldings = {
             liquid: liquidTokens,
             staked: stakedTokens,
-            total: tokenHoldingsValue.toFixed(2),
+            total: tokenHoldingsValue.toFixed(4),
             token: prosperaPriceEntry.token.code,
-            pricePerToken: prosperaPrice.toFixed(2),
+            pricePerToken: prosperaPrice.toFixed(4),
         };
 
         // ================================
@@ -463,7 +463,7 @@ export async function getUserWalletDetails(req, res) {
             fiatVault: sortedFiatVault,
             wallets: sortedWallets,
             tokenHoldings,
-            totalWalletBalance: totalWalletBalance.toFixed(2),
+            totalWalletBalance: totalWalletBalance.toFixed(4),
         });
     } catch (error) {
         logger.error("getUserWalletDetails error:", error);

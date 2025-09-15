@@ -5,8 +5,8 @@
     "main": "server.js",
     "type": "module",
     "scripts": {
-        "start": "node server.js",
-        "dev": "nodemon server.js",
+        "start": "TZ=UTC node server.js",
+        "dev": "TZ=UTC nodemon server.js",
         "format": "prettier --write .",
         "test": "jest",
         "test:watch": "jest --watch",

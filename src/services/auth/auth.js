@@ -69,7 +69,7 @@ export async function handleRefreshToken(req, res) {
     console.log(`User's time zone: ${timeZone}`);
     const serverDefaultTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     console.log(`Server's default time zone: ${serverDefaultTimeZone}`);
-    console.log(`Current time in user's time zone: ${new Date().toISOString()}`);
+    console.log(`Current time in user's time zone: ${new Date()}`);
 
     await prisma.userSession.update({
         where: { id: session.id },

@@ -1935,6 +1935,7 @@ export async function getUserWithdrawRequests(req, res) {
     }
 }
 
+// START crypto conversion request
 export async function initiateCryptoConvertRequest(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
@@ -2073,5 +2074,431 @@ export async function approveCryptoConvertRequest(req, res) {
     } catch (error) {
         console.error(error.response || error);
         return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+// END crypto conversion request
+
+export async function initiateFiatWithdrawalBankTransfer(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { transferAmount, currencyId, destinationAccountId } = req.body;
+        if (!transferAmount || !currencyId || !destinationAccountId) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        console.log(transferAmount, currencyId, destinationAccountId);
+
+        const amount = Number(transferAmount);
+        if (isNaN(amount) || amount <= 0) {
+            return sendError(res, "Invalid transfer amount", "Bad Request", 400);
+        }
+        if (amount < 0.01) { // example: min transfer amount
+            return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
+        }
+
+        const currency = await prisma.supportedCurrency.findUnique({
+            where: { id: currencyId },
+        });
+        if (!currency) {
+            return sendError(res, "Invalid currency", "Bad Request", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const fiatVault = await prisma.userFiatVault.findUnique({
+            where: {
+                userId
+            },
+        });
+
+        if (!fiatVault) {
+            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+        }
+
+        const fiatHolding = await prisma.fiatHolding.findUnique({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: currencyId,
+                },
+            },
+        });
+
+        if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // Validate destination bank account
+        const bankAccount = await getBankAccountById(destinationAccountId, userId);
+        if (!bankAccount) {
+            return sendError(res, "Bank account not found", "Bad Request", 400);
+        }
+
+        // 3. Create withdrawal request
+        const withdrawal = await prisma.fiatWithdrawalRequest.create({
+            data: {
+                userId,
+                currencyId,
+                destinationAccountId: bankAccount.id,
+                amount: new Decimal(amount),
+            },
+            include: {
+                currency: true,
+            },
+        });
+
+        const transaction = await createFiatTransaction({
+            userId: withdrawal.userId,
+            vaultId: fiatVault.id,
+            type: 'WITHDRAWAL',
+            status: 'PENDING',
+            amount: withdrawal.amount,
+            currencyId: currencyId,
+            paymentMethod: 'BANK_TRANSFER',
+            description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`,
+        });
+
+        await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { transactionId: transaction.id },
+        });
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'FIAT_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'FIAT_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+    } catch (error) {
+        logger.error("Error in initiateFiatWithdrawalBankTransfer:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
+export async function verifyFiatWithdrawalEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId, otp } = req.body;
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+
+        if (!withdrawalRequestId || !otp) {
+            return sendError(res, "Missing fields", "withdrawalRequestId and otp are required", 400);
+        }
+
+        // Fetch withdrawal request
+        const withdrawalRequest = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        if (withdrawalRequest.emailVerified) {
+            return sendError(res, "Already Verified", "Email OTP already verified", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true, phoneNumber: true },
+        });
+
+        // Verify OTP
+        const record = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: 'FIAT_WITHDRAWAL',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!record) {
+            return sendError(res, 'OTP not found", "No OTP found for withdrawal', 401);
+        }
+
+        if (new Date(record.expiresAt) < new Date()) {
+            await prisma.userOtp.delete({ where: { id: record.id } });
+            return sendError(res, 'OTP expired', 'Unauthorized', 401);
+        }
+
+        if (record.code !== otp) {
+            return sendError(res, "Invalid OTP", "The provided OTP is incorrect", 400);
+        }
+
+        // Mark emailVerified = true
+        let updateData = { emailVerified: true };
+
+        // Only move to AWAITING_ADMIN_APPROVAL if BOTH email and MFA verified
+        if (withdrawalRequest.mfaVerified) {
+            updateData.status = "AWAITING_ADMIN_APPROVAL";
+        }
+
+        const updatedWithdrawal = await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawalRequestId },
+            data: updateData,
+        });
+
+        // Consume OTP (delete after success)
+        await prisma.userOtp.delete({ where: { id: record.id } });
+
+        // Response depends on mfa verification status
+        let extraData = {};
+        let message;
+
+        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            // Fetch receiver user + transaction
+            const receiverUser = await prisma.user.findUnique({
+                where: { prosperaId: updatedWithdrawal.destination },
+                select: { id: true, name: true, email: true, prosperaId: true },
+            });
+
+            const transaction = await prisma.fiatTransaction.findUnique({
+                where: { id: updatedWithdrawal.transactionId },
+            });
+
+            extraData = {
+                receiverUser,
+                transaction,
+            };
+
+            message = "Email and MFA both verified. Ready for admin approval.";
+        } else {
+            message = updatedWithdrawal.mfaVerified
+                ? "Email verified successfully. MFA already verified."
+                : "Email verified successfully. MFA is still pending.";
+        }
+
+        return sendSuccess(
+            res,
+            { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified, ...extraData },
+            message
+        );
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function verifyFiatWithdrawalMfa(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId, mfaCode } = req.body;
+
+        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
+
+        if (!withdrawalRequestId || !mfaCode) {
+            return sendError(res, "Missing fields", "withdrawalRequestId and mfaCode are required", 400);
+        }
+
+        // Fetch withdrawal request
+        const withdrawalRequest = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+        });
+
+        if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
+            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+        }
+
+        if (withdrawalRequest.mfaVerified) {
+            return sendError(res, "Already Verified", "MFA already verified", 400);
+        }
+
+        // Fetch user MFA secret
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { mfaSecret: true },
+        });
+
+        if (!user || !user.mfaSecret) {
+            return sendError(res, "MFA Not Enabled", "MFA not set up for this user", 400);
+        }
+
+        // Verify MFA Code using speakeasy
+        const verified = speakeasy.totp.verify({
+            secret: user.mfaSecret,
+            encoding: "base32",
+            token: mfaCode,
+            window: 1, // allow small time drift
+        });
+
+        if (!verified) {
+            return sendError(res, "Invalid Code", "MFA code is incorrect", 401);
+        }
+
+        // Update MFA verified first
+        let updateData = { mfaVerified: true };
+
+        // Only move to AWAITING_ADMIN_APPROVAL if BOTH email and MFA verified
+        if (withdrawalRequest.emailVerified) {
+            updateData.status = "AWAITING_ADMIN_APPROVAL";
+        }
+
+        const updatedWithdrawal = await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawalRequestId },
+            data: updateData,
+        });
+
+        // Response depends on email verification status
+        let extraData = {};
+        let message;
+
+        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            const transaction = await prisma.cryptoTransaction.findUnique({
+                where: { id: updatedWithdrawal.transactionId },
+            });
+
+            extraData = {
+                transaction,
+            };
+
+            message = "Email and MFA both verified. Ready for admin approval.";
+        } else {
+            message = updatedWithdrawal.emailVerified
+                ? "MFA verified successfully. Email OTP already verified."
+                : "MFA verified successfully. Email OTP is still pending.";
+        }
+
+        return sendSuccess(
+            res,
+            { withdrawalRequestId, mfaVerified: updatedWithdrawal.mfaVerified, ...extraData },
+            message
+        );
+    } catch (error) {
+        console.error(error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function approveFiatWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalRequestId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal
+        const withdrawal = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: true,
+                currency: true,
+                bankAccount: true,
+            },
+        });
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+            return sendError(
+                res,
+                "Invalid Request",
+                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                400
+            );
+        }
+
+        if (!withdrawal.emailVerified) {
+            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+        }
+
+        if (!withdrawal.mfaVerified) {
+            return sendError(res, "Not Verified", "MFA not verified", 400);
+        }
+
+        const fiatVault = await prisma.userFiatVault.findUnique({
+            where: {
+                userId
+            },
+        });
+
+        if (!fiatVault) {
+            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+        }
+
+        const fiatHolding = await prisma.fiatHolding.findUnique({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: withdrawal.currencyId,
+                },
+            },
+        });
+
+        if (!fiatHolding || fiatHolding.amount.lt(new Decimal(withdrawal.amount))) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        await prisma.$transaction(async (tx) => {
+            // Deduct amount from user's fiat holdings
+            await tx.fiatHolding.update({
+                where: {
+                    vaultId_currencyId: {
+                        vaultId: fiatVault.id,
+                        currencyId: withdrawal.currencyId,
+                    },
+                },
+                data: {
+                    amount: {
+                        decrement: withdrawal.amount,
+                    },
+                },
+            });
+
+            // Update withdrawal status to COMPLETED
+            await tx.fiatWithdrawalRequest.update({
+                where: { id: withdrawalRequestId },
+                data: { status: 'COMPLETED' },
+            });
+
+            // Update associated transaction status to COMPLETED
+            if (withdrawal.transactionId) {
+                await tx.fiatTransaction.update({
+                    where: { id: withdrawal.transactionId },
+                    data: { status: 'COMPLETED' },
+                });
+            }
+        });
+
+        return sendSuccess(res, fiatHolding, "Fiat withdrawal approved and processed");
+    } catch (error) {
+        logger.error("Error in approveFiatWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }

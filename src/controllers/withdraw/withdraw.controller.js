@@ -2078,6 +2078,103 @@ export async function approveCryptoConvertRequest(req, res) {
 }
 // END crypto conversion request
 
+/**
+ * @swagger
+ * /withdraw/fiat/bank-transfer/request:
+ *   post:
+ *     summary: Initiate fiat withdrawal via bank transfer
+ *     description: >
+ *       Creates a fiat withdrawal request for the authenticated user using bank transfer.  
+ *       Deducts balance from the user's fiat vault and generates an OTP (sent via email) to confirm the withdrawal.  
+ *       Requires sufficient balance and a valid bank account linked to the user.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - transferAmount
+ *               - currencyId
+ *               - destinationAccountId
+ *             properties:
+ *               transferAmount:
+ *                 type: number
+ *                 description: Amount to withdraw
+ *                 example: 100.50
+ *               currencyId:
+ *                 type: string
+ *                 description: ID of the fiat currency
+ *                 example: "cmc9v7v2d0000bmv6fwo2o3fi"
+ *               destinationAccountId:
+ *                 type: string
+ *                 description: ID of the destination bank account
+ *                 example: "bank_123456"
+ *     responses:
+ *       200:
+ *         description: Fiat withdrawal request initiated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Fiat withdrawal request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: "wd_12345"
+ *                     userId:
+ *                       type: string
+ *                       example: "user_abc123"
+ *                     currencyId:
+ *                       type: string
+ *                       example: "cmc9v7v2d0000bmv6fwo2o3fi"
+ *                     destinationAccountId:
+ *                       type: string
+ *                       example: "bank_123456"
+ *                     amount:
+ *                       type: string
+ *                       example: "100.50"
+ *                     status:
+ *                       type: string
+ *                       example: "PENDING"
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *       400:
+ *         description: Bad Request (missing fields, invalid amount, insufficient balance, or invalid bank account)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Insufficient balance
+ *                 message:
+ *                   type: string
+ *                   example: Not enough funds to complete withdrawal
+ *       401:
+ *         description: Unauthorized (invalid or missing token, user not found)
+ *       404:
+ *         description: Fiat vault or bank account not found
+ *       500:
+ *         description: Internal Server Error (e.g., OTP email failure or DB error)
+ */
 export async function initiateFiatWithdrawalBankTransfer(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
@@ -2207,6 +2304,154 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/fiat/verify-email:
+ *   post:
+ *     summary: Verify email OTP for a fiat withdrawal request
+ *     description: >
+ *       Verifies the email OTP sent to the user's registered email for a pending fiat withdrawal request.  
+ *       MFA must also be verified before the withdrawal request is moved to **AWAITING_ADMIN_APPROVAL**.  
+ *       On success, OTP is consumed (deleted) and withdrawal request is updated accordingly.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *               - otp
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the withdrawal request
+ *                 example: "cmfl2m5eq0002bmhkwxk7dlzl"
+ *               otp:
+ *                 type: string
+ *                 description: The OTP code sent via email
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Email OTP verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Email verified successfully. MFA is still pending.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: "cmfl2m5eq0002bmhkwxk7dlzl"
+ *                     mfaVerified:
+ *                       type: boolean
+ *                       example: false
+ *                     receiverUser:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "user_123"
+ *                         name:
+ *                           type: string
+ *                           example: "John Doe"
+ *                         email:
+ *                           type: string
+ *                           example: "john@example.com"
+ *                         prosperaId:
+ *                           type: string
+ *                           example: "prospera_abc123"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "txn_123"
+ *                         type:
+ *                           type: string
+ *                           example: "WITHDRAWAL"
+ *                         amount:
+ *                           type: string
+ *                           example: "100.00"
+ *       400:
+ *         description: Missing fields, already verified, or invalid OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid OTP
+ *                 message:
+ *                   type: string
+ *                   example: The provided OTP is incorrect
+ *       401:
+ *         description: Unauthorized (no token or expired OTP)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: OTP expired
+ *       404:
+ *         description: Withdrawal request not found or does not belong to user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal request not found
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
+ */
 export async function verifyFiatWithdrawalEmailOtp(req, res) {
     try {
         const { userId } = req.user;
@@ -2313,6 +2558,88 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/fiat/verify-mfa:
+ *   post:
+ *     summary: Verify MFA for a fiat withdrawal request
+ *     description: Verifies the user's MFA code for a specific withdrawal request. Once both Email and MFA are verified, the withdrawal request moves to `AWAITING_ADMIN_APPROVAL`.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *               - mfaCode
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 example: cmfl2m5eq0002bmhkwxk7dlzl
+ *               mfaCode:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: MFA verification successful.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Email and MFA both verified. Ready for admin approval.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalRequestId:
+ *                       type: string
+ *                       example: cmfl2m5eq0002bmhkwxk7dlzl
+ *                     mfaVerified:
+ *                       type: boolean
+ *                       example: true
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       example: null
+ *       400:
+ *         description: Missing fields or already verified.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "withdrawalRequestId and mfaCode are required"
+ *       401:
+ *         description: Unauthorized or invalid MFA code.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "MFA code is incorrect"
+ *       404:
+ *         description: Withdrawal request not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Withdrawal request not found"
+ *       500:
+ *         description: Server error.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Something went wrong"
+ */
 export async function verifyFiatWithdrawalMfa(req, res) {
     try {
         const { userId } = req.user;
@@ -2403,6 +2730,110 @@ export async function verifyFiatWithdrawalMfa(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/fiat/request-complete:
+ *   post:
+ *     summary: Approve a fiat withdrawal request
+ *     description: Admin approves a fiat withdrawal request. Deducts the amount from the user's fiat holdings and marks the withdrawal and transaction as COMPLETED.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 example: cmfl2m5eq0002bmhkwxk7dlzl
+ *     responses:
+ *       200:
+ *         description: Fiat withdrawal approved and processed successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Fiat withdrawal approved and processed
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: cmfaljjkr0004bmgjm2q7aetg
+ *                     vaultId:
+ *                       type: string
+ *                       example: cmfalbx07000jbmdfn052zy7y
+ *                     currencyId:
+ *                       type: string
+ *                       example: cmel62n1w000005jpibbohe56
+ *                     amount:
+ *                       type: string
+ *                       example: "3995"
+ *                     updatedAt:
+ *                       type: string
+ *                       format: date-time
+ *                       example: 2025-09-12T04:33:54.926Z
+ *                     banktransferHoldings:
+ *                       type: string
+ *                       example: "2995"
+ *                     cardHoldings:
+ *                       type: string
+ *                       example: "1010"
+ *                     applePayHoldings:
+ *                       type: string
+ *                       example: "0"
+ *       400:
+ *         description: Bad request (invalid state, not verified, insufficient balance, or missing fields).
+ *         content:
+ *           application/json:
+ *             examples:
+ *               MissingField:
+ *                 summary: Missing withdrawalRequestId
+ *                 value:
+ *                   success: false
+ *                   message: "withdrawalRequestId is required"
+ *               InvalidState:
+ *                 summary: Withdrawal not in required state
+ *                 value:
+ *                   success: false
+ *                   message: "Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: PENDING"
+ *               NotVerified:
+ *                 summary: MFA or Email not verified
+ *                 value:
+ *                   success: false
+ *                   message: "MFA not verified"
+ *               InsufficientBalance:
+ *                 summary: Insufficient balance
+ *                 value:
+ *                   success: false
+ *                   message: "Insufficient balance"
+ *       404:
+ *         description: Withdrawal request or fiat vault not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Withdrawal not found"
+ *       500:
+ *         description: Server error.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Internal Server Error"
+ */
 export async function approveFiatWithdrawalRequest(req, res) {
     try {
         const { userId } = req.user;

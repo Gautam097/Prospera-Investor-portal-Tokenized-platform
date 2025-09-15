@@ -5,7 +5,7 @@
     "main": "server.js",
     "type": "module",
     "scripts": {
-        "start": "TZ=UTC node server.js",
+        "start": "cross-env TZ=UTC node server.js",
         "dev": "cross-env TZ=UTC nodemon server.js",
         "format": "prettier --write .",
         "test": "jest",

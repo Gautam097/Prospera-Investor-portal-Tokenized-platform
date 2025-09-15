@@ -11,7 +11,6 @@ import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice, getToken
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
-import { UAParser } from 'ua-parser-js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -1497,12 +1496,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             });
         }
         
-        // Step 5: Store session id
-        const currentIp = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-        const parser = new UAParser(req.headers['user-agent']);
-        const ua = parser.getResult();
-        const currentBrowser = ua.browser.name || 'Chrome';
-        
+    
         // Fetch all current sessions
         const sessions = await prisma.userSession.findMany({
             where: { userId: userId },

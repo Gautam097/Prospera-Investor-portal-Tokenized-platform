@@ -555,10 +555,10 @@ export async function exportTransactionData(req, res) {
  */
 
 
+
 export async function getDevice(req, res) {
   try {
     const { userId } = req.user;
-        // const  userId  = "cmer146vw0008bm0ain16nbef";
     if (!userId) {
       return sendError(res, "Unauthorized", "User not logged in", 401);
     }

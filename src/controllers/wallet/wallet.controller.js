@@ -1508,14 +1508,9 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             where: { userId: userId },
             orderBy: { lastActive: 'desc' },
         });
-        console.log("Current sessions:", sessions);
 
-        // Find current session
-        const currentSession = sessions.find(s => 
-            s.ipAddress === currentIp &&
-            s.browser === currentBrowser,
-        );
-        console.log("Current currentSession:", currentSession);
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
 
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
@@ -1535,7 +1530,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
                 beneficiaryName: bankAccount.accountHolderName,
                 beneficiaryAddress: `${bankAccount.bankCity}, ${bankAccount.bankState}`,
             },
-            sessionId: currentSession ? currentSession.id : null,
+            sessionId: currentSession,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
@@ -1712,26 +1707,14 @@ export async function addFiatMoneyFromCard(req, res) {
             });
         }
 
-        // Step 5: Store session id
-        const currentIp = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-        const parser = new UAParser(req.headers['user-agent']);
-        const ua = parser.getResult();
-        const currentBrowser = ua.browser.name || 'Chrome';
 
         // Fetch all current sessions
         const sessions = await prisma.userSession.findMany({
             where: { userId: userId },
             orderBy: { lastActive: 'desc' },
         });
-        console.log("Current sessions:", sessions);
-
-        // Find current session
-        const currentSession = sessions.find(s => 
-            s.ipAddress === currentIp &&
-            s.browser === currentBrowser,
-        );
-        console.log("Current currentSession:", currentSession);
-
+        const latestSession = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSession ? latestSession.id : null;
 
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
@@ -1748,7 +1731,7 @@ export async function addFiatMoneyFromCard(req, res) {
                 cardHolderName: userCard.cardHolderName,
                 cardNumber: userCard.cardNumber,
             },
-            sessionId: currentSession ? currentSession.id : null,
+            sessionId: currentSession,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
@@ -2320,32 +2303,16 @@ export async function fireblockCryptoWebhook(req, res) {
             return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
         }
 
-        
-        // Step 5: Store session id
-        const currentIp = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-        const parser = new UAParser(req.headers['user-agent']);
-        const ua = parser.getResult();
-        const currentBrowser = ua.browser.name || 'Chrome';
-        
-        console.log("Current IP:", currentIp);
-        console.log("Current parser:", parser);
-        console.log("Current parser:", ua);
-        console.log("Current Browser:", currentBrowser);
-
+    
         // Fetch all current sessions
         const sessions = await prisma.userSession.findMany({
-            where: { userId: userWallet.userVault.userId },
+            where: { userId: userWallet.userVault.userId},
             orderBy: { lastActive: 'desc' },
         });
-        console.log("Current sessions:", sessions);
 
-        // Find current session
-        const currentSession = sessions.find(s => 
-            s.ipAddress === currentIp &&
-            s.browser === currentBrowser,
-        );
-        console.log("Current currentSession:", currentSession);
-
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+        // console.log(currentSession);
 
         const userTx = await createTransaction({
             userId: userWallet.userVault.userId,
@@ -2359,7 +2326,7 @@ export async function fireblockCryptoWebhook(req, res) {
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
-            sessionId: currentSession ? currentSession.id : null,
+            sessionId: currentSession,
         });
 
         // Step 5: Update Wallet balance
@@ -2510,30 +2477,15 @@ async function handleGenericDeposit(data, event, res) {
         return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
     }
     
-    // Step 5: Store session id
-    const currentIp = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-    const parser = new UAParser(req.headers['user-agent']);
-    const ua = parser.getResult();
-    const currentBrowser = ua.browser.name || 'Chrome';
-    
-    console.log("Current IP:", currentIp);
-    console.log("Current parser:", parser);
-    console.log("Current parser:", ua);
-    console.log("Current Browser:", currentBrowser);
-
     // Fetch all current sessions
     const sessions = await prisma.userSession.findMany({
         where: { userId: userWallet.userVault.userId },
         orderBy: { lastActive: 'desc' },
     });
-    console.log("Current sessions:", sessions);
 
-    // Find current session
-    const currentSession = sessions.find(s => 
-        s.ipAddress === currentIp &&
-        s.browser === currentBrowser,
-    );
-    console.log("Current currentSession:", currentSession);
+    const latestSession = sessions.length > 0 ? sessions[0] : null;
+    const currentSession = latestSession ? latestSession.id : null;
+    console.log("Current Session ID:", currentSession);
 
     const userTx = await createTransaction({
         userId: userWallet.userVault.userId,
@@ -2547,7 +2499,7 @@ async function handleGenericDeposit(data, event, res) {
         sourceAddress,
         destinationAddress,
         metadata: { webhookEvent: event },
-        sessionId: currentSession ? currentSession.id : null,
+        sessionId: currentSession,
     });
 
     await prisma.wallet.update({

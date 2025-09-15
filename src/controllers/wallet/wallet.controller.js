@@ -131,6 +131,9 @@ export const seedWalletForUser = async (req, res) => {
  *                               applePayHoldings:
  *                                 type: string
  *                                 example: "0"
+ *                               valueInPreferredCurrency:
+ *                                 type: string
+ *                                 example: "0"
  *                               currency:
  *                                 type: object
  *                                 properties:

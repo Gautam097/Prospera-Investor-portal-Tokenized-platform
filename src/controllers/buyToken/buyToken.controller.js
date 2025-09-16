@@ -652,6 +652,14 @@ export async function buyTokenFiat(req, res) {
       referenceId = 'REF' + uuidv4();
     }
 
+    const sessions = await prisma.userSession.findMany({
+        where: { userId: userId},
+        orderBy: { lastActive: 'desc' },
+    });
+
+    const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+    const currentSession = latestSesion ? latestSesion.id : null;
+
     // Execute within a transaction
     const result = await prisma.$transaction(async (tx) => {
       // Create fiat transaction using transaction-aware function
@@ -664,7 +672,8 @@ export async function buyTokenFiat(req, res) {
         currencyId: supportedCurrency.id,
         paymentMethod: "BANK_TRANSFER",
         referenceId,
-        metadata
+        metadata,
+        sessionId: currentSession,
       });
 
       // Decrement user's fiat balance
@@ -842,6 +851,15 @@ export async function buyTokenCrypto(req, res) {
         data: { amount: newWalletAmount.toFixed(8) }
       });
 
+      const sessions = await prisma.userSession.findMany({
+          where: { userId: userId},
+          orderBy: { lastActive: 'desc' },
+      });
+
+      const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+      const currentSession = latestSesion ? latestSesion.id : null;
+      console.log(currentSession);
+
       const cryptoTransaction = await createTransaction({
         userId,
         vaultId: vault.id,
@@ -850,7 +868,8 @@ export async function buyTokenCrypto(req, res) {
         status: "COMPLETED",
         amount: totalCost,
         txHash,
-        metadata
+        metadata,
+        sessionId: currentSession,
       });
 
       const tokenPurchase = await tx.tokenPurchase.create({

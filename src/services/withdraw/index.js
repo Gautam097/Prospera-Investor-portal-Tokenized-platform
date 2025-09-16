@@ -32,6 +32,13 @@ export async function withdrawalRequestHandler(res, withdrawalRequest, event) {
                 status: "COMPLETED",
             },
         });
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId},
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
 
         // 3. Create a transaction record
         await createTransaction({
@@ -46,6 +53,7 @@ export async function withdrawalRequestHandler(res, withdrawalRequest, event) {
             fee: event.data.feeInfo.networkFee,
             txHash: event.data.txHash,
             metadata: { webhookEvent: event },
+            sessionId: currentSession,
         });
 
         return sendSuccess(res, null, "Withdrawal processed successfully");

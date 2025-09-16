@@ -21,7 +21,7 @@ import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js
 import pkg from 'phone';
 import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
-import { generateProsperaId } from '../../utils/index.js';
+import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
 const phone = pkg.default;
 
@@ -1928,7 +1928,9 @@ export async function resendLoginOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
+        const timezone = getTimezone(req);
+
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN', timezone);
         const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'LOGIN');
 
         if (!resultEmail.success && !resultSms.success) {

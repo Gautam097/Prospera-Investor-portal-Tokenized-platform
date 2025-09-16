@@ -2,6 +2,7 @@ import { sendEmail } from '../services/email/index.js';
 import { createCryptoWithdrawalOtpTemplate, createFiatWithdrawalOtpTemplate, createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createNewEmailOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate } from '../services/email/templates/index.js';
 import { sendMessage } from '../services/twilio/twilio.js';
 import prisma from '../lib/prisma.js';
+import { convertUTCToTimezone } from './index.js';
 
 // Generate a unique 5-digit stakeId
 export async function generateUniqueStakeId() {

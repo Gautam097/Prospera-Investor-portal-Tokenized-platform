@@ -559,6 +559,7 @@ export async function exportTransactionData(req, res) {
 export async function getDevice(req, res) {
   try {
     const { userId } = req.user;
+    // const  userId  = "cmf10tluo001p5t08wx2i5ik9";
     if (!userId) {
       return sendError(res, "Unauthorized", "User not logged in", 401);
     }
@@ -578,6 +579,7 @@ export async function getDevice(req, res) {
     let sessions = await prisma.userSession.findMany({
       where: { userId },
       orderBy: { lastActive: "desc" }, // latest first
+      take: 7,
     });
 
     // Deduplicate by browser + IP combo
@@ -592,7 +594,7 @@ export async function getDevice(req, res) {
     }
     sessions = uniqueSessions.slice(skip, skip + limit);
 
-    // Identify current session using IP + Browser + OS
+    // Identify current session using IP + Browser
     sessions = sessions.map(s => ({
       ...s,
       isCurrent:
@@ -608,6 +610,9 @@ export async function getDevice(req, res) {
     for (const s of sessions) {
       const fiatTransactions = await prisma.fiatTransaction.findMany({
         where: { userId, sessionId: s.id },
+        include: {
+            currency: true,
+        },
         orderBy: { createdAt: "desc" },
         take: 5,
       });

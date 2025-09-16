@@ -43,26 +43,26 @@ export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER'
                 template = await createLoginOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'FORGOT_PASSWORD':
-                template = await createForgotPasswordOtpTemplate(otp, expiresAt);
+                template = await createForgotPasswordOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'PASSWORD_RESET':
-                template = await createPasswordResetOtpTemplate(otp, expiresAt);
+                template = await createPasswordResetOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'MFA_UPDATE':
-                template = await createMfaUpdateOtpTemplate(otp, expiresAt);
+                template = await createMfaUpdateOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'EMAIL_UPDATE':
-                template = await createNewEmailOtpTemplate(otp, expiresAt);
+                template = await createNewEmailOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'CRYPTO_WITHDRAWAL':
-                template = await createCryptoWithdrawalOtpTemplate(otp, expiresAt);
+                template = await createCryptoWithdrawalOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'FIAT_WITHDRAWAL':
-                template = await createFiatWithdrawalOtpTemplate(otp, expiresAt);
+                template = await createFiatWithdrawalOtpTemplate(otp, expiresAt, timezone);
                 break;
             case 'REGISTER':
             default:
-                template = await createRegistrationEmailOtpTemplate(otp, expiresAt);
+                template = await createRegistrationEmailOtpTemplate(otp, expiresAt, timezone);
                 break;
         }
 

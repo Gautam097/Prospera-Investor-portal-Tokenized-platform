@@ -1,10 +1,7 @@
 import { convertUTCToTimezone } from "../../../utils/index.js";
 
-export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createRegistrationEmailOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `Your One-Time Password (OTP) is ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -79,11 +76,8 @@ export async function createLoginOtpTemplate(otp, expiresAt, timezone) {
 	};
 }
 
-export async function createForgotPasswordOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createForgotPasswordOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `Your OTP to reset your password is ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -120,11 +114,8 @@ export async function createForgotPasswordOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createPasswordResetOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createPasswordResetOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested to reset your password. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -161,11 +152,8 @@ export async function createPasswordResetOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createMfaUpdateOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested to reset your MFA Device. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -202,11 +190,8 @@ export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createNewEmailOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createNewEmailOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested to change your registered email address. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -276,11 +261,8 @@ export async function createEmailChangeNotificationTemplate(oldEmail, newEmail) 
 	return { subject, textBody, htmlBody };
 }
 
-export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested a crypto withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -320,11 +302,8 @@ export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createFiatWithdrawalOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createFiatWithdrawalOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested a fiat withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 

@@ -530,7 +530,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
                 select: { id: true, name: true, email: true, prosperaId: true },
             });
 
-            const transaction = await prisma.cryptoTransaction.findUnique({
+            const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 
@@ -2259,7 +2259,9 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             amount: withdrawal.amount,
             currencyId: currencyId,
             paymentMethod: 'BANK_TRANSFER',
-            description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`,
+            metadata: {
+                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`
+            },
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -2525,18 +2527,11 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
-            // Fetch receiver user + transaction
-            const receiverUser = await prisma.user.findUnique({
-                where: { prosperaId: updatedWithdrawal.destination },
-                select: { id: true, name: true, email: true, prosperaId: true },
-            });
-
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 
             extraData = {
-                receiverUser,
                 transaction,
             };
 
@@ -2555,6 +2550,153 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
     } catch (error) {
         console.error(error);
         return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/fiat/resend-email-otp:
+ *   post:
+ *     summary: Resend email OTP for fiat withdrawal request
+ *     description: Resends a new OTP to the user's registered email for verifying a fiat withdrawal request. OTP is valid for 5 minutes.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 example: cmfl2m5eq0002bmhkwxk7dlzl
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: "OTP resent successfully"
+ *               data: null
+ *       400:
+ *         description: Bad request (missing fields, email not found).
+ *         content:
+ *           application/json:
+ *             examples:
+ *               MissingField:
+ *                 summary: Missing withdrawalRequestId
+ *                 value:
+ *                   success: false
+ *                   message: "withdrawalRequestId is required"
+ *               MissingEmail:
+ *                 summary: User email not found
+ *                 value:
+ *                   success: false
+ *                   message: "User email not found"
+ *       401:
+ *         description: Unauthorized (user not logged in).
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Unauthorized"
+ *       404:
+ *         description: Withdrawal request not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Withdrawal request not found"
+ *       500:
+ *         description: Failed to send OTP or server error.
+ *         content:
+ *           application/json:
+ *             examples:
+ *               EmailError:
+ *                 summary: Failed to send OTP email
+ *                 value:
+ *                   success: false
+ *                   message: "Failed to send OTP email"
+ *               ServerError:
+ *                 summary: Internal server error
+ *                 value:
+ *                   success: false
+ *                   message: "Internal Server Error"
+ */
+export async function resendFiatWithdrawalOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalRequestId is required", "Bad Request", 400);
+        }
+
+        // 1. Fetch withdrawal and user
+        const withdrawal = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: {
+                    select: { id: true, email: true, phoneNumber: true },
+                },
+            },
+        });
+
+        if (!withdrawal || withdrawal.userId !== userId) {
+            return sendError(res, "Withdrawal request not found", "Not Found", 404);
+        }
+
+        const user = withdrawal.user;
+        if (!user?.email) {
+            return sendError(res, "User email not found", "Bad Request", 400);
+        }
+
+        // 2. Generate new OTP
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min expiry
+
+        // 3. Send OTP via email
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        // 4. Update/Insert OTP in DB
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'FIAT_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'FIAT_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, null, "OTP resent successfully");
+    } catch (error) {
+        logger.error("Error in resendFiatWithdrawalOtp:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -2704,7 +2846,7 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
-            const transaction = await prisma.cryptoTransaction.findUnique({
+            const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 
@@ -2859,18 +3001,18 @@ export async function approveFiatWithdrawalRequest(req, res) {
         if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
             return sendError(
                 res,
-                "Invalid Request",
                 `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
                 400
             );
         }
 
         if (!withdrawal.emailVerified) {
-            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+            return sendError(res, "Email OTP not verified", "Not Verified", 400);
         }
 
         if (!withdrawal.mfaVerified) {
-            return sendError(res, "Not Verified", "MFA not verified", 400);
+            return sendError(res, "MFA not verified", "Not Verified", 400);
         }
 
         const fiatVault = await prisma.userFiatVault.findUnique({
@@ -2927,9 +3069,248 @@ export async function approveFiatWithdrawalRequest(req, res) {
             }
         });
 
-        return sendSuccess(res, fiatHolding, "Fiat withdrawal approved and processed");
+        const updatedTranscation = await prisma.fiatTransaction.findUnique({
+            where: { id: withdrawal.transactionId },
+        });
+
+        return sendSuccess(res, updatedTranscation, "Fiat withdrawal approved and processed");
     } catch (error) {
         logger.error("Error in approveFiatWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/fiat/card/request:
+ *   post:
+ *     summary: Initiate fiat withdrawal via Card
+ *     description: Creates a fiat withdrawal request using a linked user card. An OTP will be sent to the user's registered email for verification.  
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - transferAmount
+ *               - currencyId
+ *               - destinationCardId
+ *             properties:
+ *               transferAmount:
+ *                 type: number
+ *                 example: 100.50
+ *               currencyId:
+ *                 type: string
+ *                 example: cmel62n1w000005jpibbohe56
+ *               destinationCardId:
+ *                 type: string
+ *                 example: cmfl2m5eq0002bmhkwxk7dlzl
+ *     responses:
+ *       200:
+ *         description: Fiat withdrawal request initiated successfully.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: "Fiat withdrawal request initiated"
+ *               data:
+ *                 id: "cmfla0h5h0000bmgy3yx8qvso"
+ *                 userId: "cmetz1xq0000bmyccf0w2j4w"
+ *                 currencyId: "cmel62n1w000005jpibbohe56"
+ *                 destinationCardId: "cmfl2m5eq0002bmhkwxk7dlzl"
+ *                 amount: "100.50"
+ *                 status: "PENDING"
+ *                 createdAt: "2025-09-15T10:30:00.000Z"
+ *       400:
+ *         description: Bad request (missing fields, invalid currency, insufficient balance, card not found).
+ *         content:
+ *           application/json:
+ *             examples:
+ *               MissingFields:
+ *                 summary: Required fields missing
+ *                 value:
+ *                   success: false
+ *                   message: "All fields are required"
+ *               InvalidAmount:
+ *                 summary: Amount validation failed
+ *                 value:
+ *                   success: false
+ *                   message: "Invalid transfer amount"
+ *               InvalidCurrency:
+ *                 summary: Unsupported currency
+ *                 value:
+ *                   success: false
+ *                   message: "Invalid currency"
+ *               InsufficientBalance:
+ *                 summary: User has insufficient balance
+ *                 value:
+ *                   success: false
+ *                   message: "Insufficient balance"
+ *               CardNotFound:
+ *                 summary: Destination card not found
+ *                 value:
+ *                   success: false
+ *                   message: "User Card not found"
+ *       401:
+ *         description: Unauthorized (user not logged in).
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Unauthorized"
+ *       404:
+ *         description: Fiat vault not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: "Fiat vault not found for the specified currency"
+ *       500:
+ *         description: Failed to send OTP or server error.
+ *         content:
+ *           application/json:
+ *             examples:
+ *               EmailError:
+ *                 summary: OTP email sending failed
+ *                 value:
+ *                   success: false
+ *                   message: "Failed to send OTP email"
+ *               ServerError:
+ *                 summary: Internal server error
+ *                 value:
+ *                   success: false
+ *                   message: "Internal Server Error"
+ */
+export async function initiateFiatWithdrawalCard(req, res) {
+    try {
+        const { userId } = req.user; // coming from auth middleware
+        const { transferAmount, currencyId, destinationCardId } = req.body;
+        if (!transferAmount || !currencyId || !destinationCardId) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        const amount = Number(transferAmount);
+        if (isNaN(amount) || amount <= 0) {
+            return sendError(res, "Invalid transfer amount", "Bad Request", 400);
+        }
+        if (amount < 0.01) { // example: min transfer amount
+            return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
+        }
+
+        const currency = await prisma.supportedCurrency.findUnique({
+            where: { id: currencyId },
+        });
+        if (!currency) {
+            return sendError(res, "Invalid currency", "Bad Request", 400);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const fiatVault = await prisma.userFiatVault.findUnique({
+            where: {
+                userId
+            },
+        });
+
+        if (!fiatVault) {
+            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+        }
+
+        const fiatHolding = await prisma.fiatHolding.findUnique({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: currencyId,
+                },
+            },
+        });
+
+        if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        // Validate destination bank account
+        const userCard = await getDecryptedCard(destinationCardId, userId);
+        if (!userCard) {
+            return sendError(res, "User Card not found", "Bad Request", 400);
+        }
+
+        // 3. Create withdrawal request
+        const withdrawal = await prisma.fiatWithdrawalRequest.create({
+            data: {
+                userId,
+                currencyId,
+                destinationCardId: userCard.id,
+                amount: new Decimal(amount),
+            },
+            include: {
+                currency: true,
+            },
+        });
+
+        const transaction = await createFiatTransaction({
+            userId: withdrawal.userId,
+            vaultId: fiatVault.id,
+            type: 'WITHDRAWAL',
+            status: 'PENDING',
+            amount: withdrawal.amount,
+            currencyId: currencyId,
+            paymentMethod: 'CARD',
+            metadata: {
+                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Card'}`,
+            },
+        });
+
+        await prisma.fiatWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { transactionId: transaction.id },
+        });
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'FIAT_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'FIAT_WITHDRAWAL',
+            },
+        });
+
+        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+    } catch (error) {
+        logger.error("Error in initiateFiatWithdrawalCard:", error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }

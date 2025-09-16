@@ -17,8 +17,11 @@ router.route('/crypto/request-complete').post(userAuth, WithdrawController.appro
 
 router.route('/fiat/bank-transfer/request').post(userAuth, WithdrawController.initiateFiatWithdrawalBankTransfer);
 router.route('/fiat/verify-email').post(userAuth, WithdrawController.verifyFiatWithdrawalEmailOtp);
+router.route('/fiat/resend-email-otp').post(userAuth, WithdrawController.resendFiatWithdrawalOtp);
 router.route('/fiat/verify-mfa').post(userAuth, WithdrawController.verifyFiatWithdrawalMfa);
 router.route('/fiat/request-complete').post(userAuth, WithdrawController.approveFiatWithdrawalRequest);
+
+router.route('/fiat/card/request').post(userAuth, WithdrawController.initiateFiatWithdrawalCard);
 
 // GET ROUTES
 router.route('/requests').get(userAuth, WithdrawController.getAllWithdrawRequests);

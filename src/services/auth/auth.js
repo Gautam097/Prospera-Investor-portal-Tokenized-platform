@@ -56,10 +56,6 @@ export async function handleRefreshToken(req, res) {
         throw new Error('Refresh token expired');
     }
 
-    const newAccessToken = generateAccessToken(userId, decoded.role);
-    const newRefreshToken = generateRefreshToken(userId);
-    const newHashedRefreshToken = await hashToken(newRefreshToken);
-
     const parser = new UAParser(req.headers['user-agent']);
     const ua = parser.getResult();
 
@@ -71,6 +67,9 @@ export async function handleRefreshToken(req, res) {
     console.log(`Server's default time zone: ${serverDefaultTimeZone}`);
     console.log(`Current time in user's time zone: ${new Date()}`);
 
+    const newRefreshToken = generateRefreshToken(userId);
+    const newHashedRefreshToken = await hashToken(newRefreshToken);
+    
     await prisma.userSession.update({
         where: { id: session.id },
         data: {
@@ -85,6 +84,7 @@ export async function handleRefreshToken(req, res) {
             lastActive: new Date(),
         },
     });
+    const newAccessToken = generateAccessToken(userId, decoded.role, timeZone, session.id);
 
     setCookie(res, 'refreshToken', newRefreshToken, {
         maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days

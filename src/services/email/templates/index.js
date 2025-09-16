@@ -1,3 +1,5 @@
+import { convertUTCToTimezone } from "../../../utils/index.js";
+
 export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
 	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
 		dateStyle: 'medium',
@@ -39,11 +41,8 @@ export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createLoginOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createLoginOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `Your Login OTP is ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -366,11 +365,11 @@ export async function createFiatWithdrawalOtpTemplate(otp, expiresAt) {
 }
 
 export async function createPurchaseNotificationTemplate(userEmail, purchaseDetails) {
-    const { amountToken, totalCost, paymentMethod, transactionId, date } = purchaseDetails;
+	const { amountToken, totalCost, paymentMethod, transactionId, date } = purchaseDetails;
 
-    const subject = `You’ve Purchased ${amountToken} PUSD Token`;
+	const subject = `You’ve Purchased ${amountToken} PUSD Token`;
 
-    const textBody = `Hello,
+	const textBody = `Hello,
 
 You have successfully purchased ${amountToken} PUSD token(s) using ${paymentMethod}. 
 
@@ -382,7 +381,7 @@ If you did not make this transaction, please contact our support immediately.
 
 Thank you for using Prospera!`;
 
-    const htmlBody = `
+	const htmlBody = `
     <!DOCTYPE html>
     <html>
     <head>
@@ -413,15 +412,15 @@ Thank you for using Prospera!`;
     </html>
     `;
 
-    return { subject, textBody, htmlBody };
+	return { subject, textBody, htmlBody };
 }
 
 export async function createFiatPurchaseNotificationTemplate(userEmail, purchaseDetails) {
-    const { amountToken, totalCost, paymentMethod, referenceId, date } = purchaseDetails;
+	const { amountToken, totalCost, paymentMethod, referenceId, date } = purchaseDetails;
 
-    const subject = `You’ve Purchased ${amountToken} PUSD Token`;
+	const subject = `You’ve Purchased ${amountToken} PUSD Token`;
 
-    const textBody = `Hello,
+	const textBody = `Hello,
 
 You have successfully purchased ${amountToken} PUSD token(s) using ${paymentMethod}. 
 
@@ -433,7 +432,7 @@ If you did not make this transaction, please contact our support immediately.
 
 Thank you for using Prospera!`;
 
-    const htmlBody = `
+	const htmlBody = `
     <!DOCTYPE html>
     <html>
     <head>
@@ -464,6 +463,6 @@ Thank you for using Prospera!`;
     </html>
     `;
 
-    return { subject, textBody, htmlBody };
+	return { subject, textBody, htmlBody };
 }
 

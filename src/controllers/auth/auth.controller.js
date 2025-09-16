@@ -1410,11 +1410,6 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
             },
         });
 
-        const accessToken = generateAccessToken(user.id, user.role);
-        const refreshToken = generateRefreshToken(user.id);
-
-        const hashedRefreshToken = await hashToken(refreshToken);
-
         const parser = new UAParser(req.headers['user-agent']);
         const ua = parser.getResult();
 
@@ -1423,7 +1418,10 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
         const geo = geoip.lookup(ip);
         const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-        await prisma.userSession.create({
+        const refreshToken = generateRefreshToken(user.id);
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        const session = await prisma.userSession.create({
             data: {
                 userId: user.id,
                 device: ua.device.model || 'Unknown',
@@ -1437,6 +1435,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 isCurrent: true,
             },
         });
+
+        const accessToken = generateAccessToken(user.id, user.role, timeZone, session.id);
 
         await prisma.user.update({
             where: { email },
@@ -2215,11 +2215,6 @@ export async function verifyMfaAndLogin(req, res) {
             data: { mfaVerified: true },
         });
 
-        const accessToken = generateAccessToken(user.id, user.role);
-        const refreshToken = generateRefreshToken(user.id);
-
-        const hashedRefreshToken = await hashToken(refreshToken);
-
         const activeSessions = await prisma.userSession.findMany({
             where: {
                 userId: user.id,
@@ -2247,7 +2242,10 @@ export async function verifyMfaAndLogin(req, res) {
         const geo = geoip.lookup(ip);
         const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-        await prisma.userSession.create({
+        const refreshToken = generateRefreshToken(user.id);
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        const newSession = await prisma.userSession.create({
             data: {
                 userId: user.id,
                 device: ua.device.model || 'Unknown',
@@ -2261,6 +2259,8 @@ export async function verifyMfaAndLogin(req, res) {
                 isCurrent: true,
             },
         });
+
+        const accessToken = generateAccessToken(user.id, user.role, timeZone, newSession.id);
 
         await prisma.user.update({
             where: { email },

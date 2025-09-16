@@ -102,26 +102,107 @@ export async function exportBuyTokenTransaction(req, res) {
       return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
     }
 
-    // Fetch token purchases for the user
+    const data = req.body;
+
+    // Date filters
+    let fromDate = data.fromDate ? new Date(data.fromDate) : null;
+    let toDate = data.toDate ? new Date(data.toDate) : null;
+    if (fromDate && isNaN(fromDate)) {
+      return sendError(res, "Invalid fromDate", "fromDate must be a valid date", 400);
+    }
+    if (toDate && isNaN(toDate)) {
+      return sendError(res, "Invalid toDate", "toDate must be a valid date", 400);
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      return sendError(res, "Invalid date range", "fromDate cannot be later than toDate", 400);
+    }
+    if (fromDate) fromDate.setHours(0, 0, 0, 0);
+    if (toDate) toDate.setHours(23, 59, 59, 999);
+
+    // Transaction type filter
+    const transactionType = data.transactionType
+      ? data.transactionType.toLowerCase()
+      : "crypto"; // default
+    const allowedTypes = ["crypto", "fiat"];
+    if (!allowedTypes.includes(transactionType)) {
+      return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
+    }
+
+    // Type filter if provided
+    const typeFilter = data.type
+      ? data.type.split(",").map(t => t.trim().toUpperCase())
+      : undefined;
+
+    const statusFilter = data.status
+      ? data.status.toUpperCase()
+      : undefined;
+
+    // Build where clause
+    let where = {
+      userId,
+    };
+
+    if (Object.keys(where).length && fromDate) {
+      where.createdAt = { gte: fromDate };
+    }
+    if (where.createdAt && toDate) {
+      where.createdAt.lte = toDate;
+    } else if (toDate) {
+      where.createdAt = { lte: toDate };
+    }
+
+    if (statusFilter) {
+      where.status = statusFilter;
+    }
+
+    // Filter by transaction type
+    if (transactionType === "crypto") {
+      where.cryptoTransactionId = { not: null };
+      if (typeFilter) {
+        where.cryptoTransaction = {
+          some: {
+            type: { in: typeFilter },
+          }
+        };
+      }
+    } else {
+      where.fiatTransactionId = { not: null };
+      if (typeFilter) {
+        where.fiatTransaction = {
+          some: {
+            type: { in: typeFilter },
+          }
+        };
+      }
+    }
+
+    // Fetch token purchases with relations
     const purchases = await prisma.tokenPurchase.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
+      where,
       include: {
-        tokenNetwork: true,
+        tokenNetwork: {
+          include: {
+            token: true,
+            network: true
+          }
+        },
         fiatTransaction: true,
-        cryptoTransaction: true,
+        cryptoTransaction: true
       },
+      orderBy: { createdAt: "desc" }
     });
 
     if (!purchases.length) {
-      return sendError(res, new Error("No token purchases found for this user"), "Not Found", 404);
+      return sendError(res, new Error("No token purchases found"), "Not Found", 404);
     }
 
-    // Convert the data to CSV format
+    // Format data for CSV
     const csvData = purchases.map((purchase) => ({
       PurchaseId: purchase.id,
       UserId: purchase.userId,
-      TokenNetwork: purchase.tokenNetwork?.name || "", // assuming TokenNetwork has `name`
+      TokenNetwork: purchase.tokenNetwork?.name || "",
+      Token: purchase.tokenNetwork?.token?.code || "",
+      Network: purchase.tokenNetwork?.network?.code || "",
       AmountToken: purchase.amountToken.toString(),
       TokenPrice: purchase.tokenPrice.toString(),
       TotalCost: purchase.totalCost.toString(),
@@ -130,43 +211,21 @@ export async function exportBuyTokenTransaction(req, res) {
       CryptoTransactionId: purchase.cryptoTransactionId || "",
       CryptoTxHash: purchase.cryptoTransaction?.txHash || "",
       Status: purchase.status,
-      CreatedAt: purchase.createdAt,
+      CreatedAt: purchase.createdAt.toISOString(),
+      UpdatedAt: purchase.updatedAt.toISOString()
     }));
 
-    const csv = new ObjectsToCsv(csvData);
+    const parser = new Parser();
+    const csv = parser.parse(csvData);
 
-    // Ensure folder exists
-    if (!fs.existsSync(publicDirectoryPath)) {
-      fs.mkdirSync(publicDirectoryPath, { recursive: true });
-    }
+    res.header("Content-Type", "text/csv");
+    res.attachment(`token-purchases-${transactionType}-${Date.now()}.csv`);
+    return res.send(csv);
 
-    const fileName = `token_purchases_${userId}.csv`;
-    const filePath = path.join(publicDirectoryPath, fileName);
-
-    // Remove if exists
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-
-    await csv.toDisk(filePath);
-
-    // Upload CSV to S3
-    const s3Key = await uploadFile(filePath, fileName, "token_purchase_data");
-
-    // Get permanent CDN URL (if using CloudFront/CDN)
-    // const cdnUrl = await getObjectCdnUrl(s3Key);
-
-    // OR if you want temporary signed URL (expires in 1hr by default):
-    const cdnUrl = await generatePresignedUrl(s3Key);
-
-    // Delete local file after upload
-    fs.unlinkSync(filePath);
-
-    return sendSuccess(res, cdnUrl, "Token purchase data CSV uploaded successfully", 200);
   } catch (error) {
-    console.error("Error exporting token purchase data:", error);
+    console.error("exportBuyTokenTransaction error:", error);
     logger.error("Export Token purchase data error:", error);
-    return sendError(res, error, "Export Token purchase data Error");
+    return sendError(res, error, "Error exporting token purchase data");
   }
 }
 
@@ -315,7 +374,7 @@ export async function listTokenPurchases(req, res) {
     const sortByField = data.orderBy || "createdAt";
     const sortOrder = data.order === -1 ? "desc" : "asc";
 
-    // Transaction type filter: 'crypto' or 'fiat', default 'crypto'
+    // Transaction type filter
     const transactionType = data.transactionType
       ? data.transactionType.toLowerCase()
       : "crypto";
@@ -324,20 +383,39 @@ export async function listTokenPurchases(req, res) {
       return sendError(res, "Invalid transactionType", "Must be 'crypto' or 'fiat'", 400);
     }
 
-    // Build base where clause
-    const whereClause = { userId };
+    // Date filters
+    let fromDate = data.fromDate ? new Date(data.fromDate) : null;
+    let toDate = data.toDate ? new Date(data.toDate) : null;
+    if (fromDate && isNaN(fromDate)) {
+      return sendError(res, "Invalid fromDate", "fromDate must be a valid date", 400);
+    }
+    if (toDate && isNaN(toDate)) {
+      return sendError(res, "Invalid toDate", "toDate must be a valid date", 400);
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      return sendError(res, "Invalid date range", "fromDate cannot be later than toDate", 400);
+    }
+    if (fromDate) fromDate.setHours(0, 0, 0, 0);
+    if (toDate) toDate.setHours(23, 59, 59, 999);
 
+    const dateFilter = {};
+    if (fromDate) dateFilter.gte = fromDate;
+    if (toDate) dateFilter.lte = toDate;
+
+    // Base where clause
+    const whereClause = { userId };
+    if (data.status) {
+      whereClause.status = data.status;
+    }
     if (data.fieldName && data.fieldValue) {
       whereClause[data.fieldName] = {
         contains: data.fieldValue,
         mode: 'insensitive'
       };
     }
-
-    if (data.status) {
-      whereClause.status = data.status;
+    if (Object.keys(dateFilter).length) {
+      whereClause.createdAt = dateFilter;
     }
-
     if (data.search) {
       const searchValue = data.search.trim();
       whereClause.OR = [
@@ -346,70 +424,70 @@ export async function listTokenPurchases(req, res) {
       ];
     }
 
-    // Date filtering
-    if (data.fromDate || data.toDate) {
-      whereClause.createdAt = {};
-      if (data.fromDate) {
-        const from = new Date(data.fromDate);
-        if (!isNaN(from)) {
-          whereClause.createdAt.gte = from;
-        }
-      }
-      if (data.toDate) {
-        const to = new Date(data.toDate);
-        if (!isNaN(to)) {
-          whereClause.createdAt.lte = to;
-        }
-      }
-    }
-
     let transactions = [];
-    let count = 0;
+    let total = 0;
 
     if (transactionType === "crypto") {
-      count = await prisma.tokenPurchase.count({
-        where: whereClause,
+      total = await prisma.tokenPurchase.count({
+        where: {
+          ...whereClause,
+          cryptoTransactionId: { not: null }
+        }
       });
 
       transactions = await prisma.tokenPurchase.findMany({
-        where: whereClause,
+        where: {
+          ...whereClause,
+          cryptoTransactionId: { not: null }
+        },
         include: {
           tokenNetwork: {
             include: {
               token: true,
-              network: true,
+              network: true
             }
           },
-          cryptoTransaction: true,
+          cryptoTransaction: true
         },
         orderBy: { [sortByField]: sortOrder },
         skip,
-        take: limit,
+        take: limit
       });
+
     } else if (transactionType === "fiat") {
-      count = await prisma.tokenPurchase.count({
-        where: whereClause,
+      total = await prisma.tokenPurchase.count({
+        where: {
+          ...whereClause,
+          fiatTransactionId: { not: null }
+        }
       });
 
       transactions = await prisma.tokenPurchase.findMany({
-        where: whereClause,
+        where: {
+          ...whereClause,
+          fiatTransactionId: { not: null }
+        },
         include: {
           tokenNetwork: {
             include: {
               token: true,
-              network: true,
+              network: true
             }
           },
-          fiatTransaction: true,
+          fiatTransaction: {
+            include: {
+              currency: true
+            }
+          }
         },
         orderBy: { [sortByField]: sortOrder },
         skip,
-        take: limit,
+        take: limit
       });
     }
 
     return sendSuccess(res, {
-      total: count,
+      total,
       page,
       limit,
       transactionType,

@@ -9,6 +9,7 @@ import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.mode
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
+import { getTimezone } from '../../utils/index.js';
 
 /**
  * @swagger
@@ -239,7 +240,8 @@ export async function initiateProsperaTransfer(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -658,8 +660,9 @@ export async function resendWithdrawalEmailOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
 
+        const timezone = getTimezone(req);
         // Send OTP email
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "CRYPTO_WITHDRAWAL");
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "CRYPTO_WITHDRAWAL", timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -1378,7 +1381,8 @@ export async function initiateCryptoWithdrawal(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -2272,7 +2276,8 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -2664,8 +2669,9 @@ export async function resendFiatWithdrawalOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min expiry
 
+        const timezone = getTimezone(req);
         // 3. Send OTP via email
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -3281,7 +3287,8 @@ export async function initiateFiatWithdrawalCard(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }

@@ -7,6 +7,7 @@ import userAuth from '../../../middleware/user.auth.js';
 
 // POST ROUTES
 router.route('/create').post(userAuth, StakeController.createStakingForUser);
+router.route('/stimulate').post(userAuth, StakeController.simulateStakingForUser);
 
 // GET ROUTES
 router.route('/list').post(userAuth, StakeController.listStakings);

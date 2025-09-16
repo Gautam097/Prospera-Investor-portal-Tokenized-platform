@@ -7,6 +7,7 @@ import { generateUniqueStakeId } from '../../utils/otp.js'
 import ObjectsToCsv from "objects-to-csv";
 import fs from "fs";
 import path from "path";
+import PDFDocument from 'pdfkit';
 import { uploadFile, generatePresignedUrl, getObjectCdnUrl } from "../../services/aws/s3.js";
 import { getGraphInformation } from '../../utils/stake.utils.js';
 
@@ -117,18 +118,34 @@ export const createStakingForUser = async (req, res) => {
             return sendError(res, null, 'Missing required staking fields', 400);
         }
 
-        // Calculate stake dates
-        const stakeStartDate = new Date();
+        // Determine months and estAPY based on lockUpPeriod
         const monthsToAdd = lockUpPeriod === 'THREE_MONTHS' ? 3 :
             lockUpPeriod === 'SIX_MONTHS' ? 6 :
                 lockUpPeriod === 'TWELVE_MONTHS' ? 12 : 0;
 
+        if (monthsToAdd === 0) {
+            return sendError(res, null, 'Invalid lockUpPeriod', 400);
+        }
+
+        const stakeStartDate = new Date();
         const stakeEndDate = new Date(stakeStartDate);
         stakeEndDate.setMonth(stakeEndDate.getMonth() + monthsToAdd);
 
-        // APY and interest calculations (example fixed at 21.09%)
-        const estAPY = 21.09;
-        const estimatedInterests = (Number(amountToStake) * estAPY / 100).toFixed(3);
+        // Assign estAPY based on lockUpPeriod
+        let estAPY;
+        if (lockUpPeriod === 'THREE_MONTHS') {
+            estAPY = 18.50;
+        } else if (lockUpPeriod === 'SIX_MONTHS') {
+            estAPY = 22.75;
+        } else if (lockUpPeriod === 'TWELVE_MONTHS') {
+            estAPY = 25.00;
+        }
+
+        // Calculate estimated interests
+        const estimatedInterests = new Decimal(amountToStake)
+            .times(estAPY)
+            .div(100)
+            .toFixed(3);
 
         // Check token holdings
         const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
@@ -142,7 +159,7 @@ export const createStakingForUser = async (req, res) => {
         const stakeId = await generateUniqueStakeId();
         const currentValue = amountToStake;
 
-        // Create staking
+        // Create staking entry in DB
         const staking = await createStaking({
             userId,
             stakeId,
@@ -158,7 +175,7 @@ export const createStakingForUser = async (req, res) => {
             estimatedInterests
         });
 
-        // Update token holdings
+        // Update token holdings after staking
         await prisma.tokenHoldings.update({
             where: { userId },
             data: {
@@ -168,9 +185,79 @@ export const createStakingForUser = async (req, res) => {
         });
 
         return sendSuccess(res, staking, 'Staking created successfully', 201);
+
     } catch (error) {
-        logger.error('createStakingForUser error:', error);
+        console.error('createStakingForUser error:', error);
         return sendError(res, error, 'Failed to create staking for user');
+    }
+};
+
+export const simulateStakingForUser = async (req, res) => {
+    try {
+        const { userId } = req.user;
+        const { assetName, lockUpPeriod, amountToStake, rewardClaiming, interestPeriod } = req.body;
+
+        // Basic validation
+        if (!assetName || !lockUpPeriod || !amountToStake || !interestPeriod) {
+            return sendError(res, null, 'Missing required staking fields', 400);
+        }
+
+        // Fetch user's token holdings
+        const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
+        if (!tokenHoldings) {
+            return sendError(res, null, 'Token holdings not found for user', 400);
+        }
+
+        if (new Decimal(tokenHoldings.liquidTokens).lessThan(amountToStake)) {
+            return sendError(res, null, 'Insufficient liquid tokens for staking', 400);
+        }
+
+        // Determine months and estAPY based on lockUpPeriod
+        const monthsToAdd = lockUpPeriod === 'THREE_MONTHS' ? 3 :
+            lockUpPeriod === 'SIX_MONTHS' ? 6 :
+                lockUpPeriod === 'TWELVE_MONTHS' ? 12 : 0;
+
+        const stakeStartDate = new Date();
+        const stakeEndDate = new Date(stakeStartDate);
+        stakeEndDate.setMonth(stakeEndDate.getMonth() + monthsToAdd);
+
+        // Assign different estAPY values based on lockUpPeriod
+        let estAPY;
+        if (lockUpPeriod === 'THREE_MONTHS') {
+            estAPY = 18.50; // Example value from other app or reference
+        } else if (lockUpPeriod === 'SIX_MONTHS') {
+            estAPY = 22.75; // Example value from another source
+        } else if (lockUpPeriod === 'TWELVE_MONTHS') {
+            estAPY = 25.00; // Example reference value
+        } else {
+            return sendError(res, null, 'Invalid lockUpPeriod', 400);
+        }
+
+        // Calculate estimated interests
+        const estimatedInterests = new Decimal(amountToStake)
+            .times(estAPY)
+            .div(100)
+            .toFixed(3);
+
+        // Prepare simulation result
+        const simulationResult = {
+            assetName,
+            lockUpPeriod,
+            amountToStake,
+            rewardClaiming,
+            interestPeriod,
+            estAPY,
+            estimatedInterests,
+            stakeStartDate: stakeStartDate.toISOString(),
+            stakeEndDate: stakeEndDate.toISOString(),
+            availableLiquidTokens: tokenHoldings.liquidTokens.toString()
+        };
+
+        return sendSuccess(res, simulationResult, 'Stake simulation completed successfully', 200);
+
+    } catch (error) {
+        console.error('simulateStakingForUser error:', error);
+        return sendError(res, error, 'Failed to simulate staking');
     }
 };
 
@@ -598,6 +685,12 @@ export async function exportStakeData(req, res) {
             return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
         }
 
+        // Get format from query parameter
+        const format = req.query.format ? req.query.format.toLowerCase() : 'csv'; // default to csv
+        if (!['csv', 'pdf'].includes(format)) {
+            return sendError(res, "Invalid format", "Must be 'csv' or 'pdf'", 400);
+        }
+
         // Fetch ACTIVE stakes for the user
         const stakes = await prisma.staking.findMany({
             where: { userId, status: "ACTIVE" },
@@ -608,52 +701,76 @@ export async function exportStakeData(req, res) {
             return sendError(res, new Error("No active stakes found for this user"), "Not Found", 404);
         }
 
-        // Convert the stake data to CSV format
-        const csvData = stakes.map((stake) => ({
-            UserId: stake.userId,
-            AssetName: stake.assetName,
-            LockUpPeriod: stake.lockUpPeriod,
-            AmountToStake: stake.amountToStake.toString(),
-            RewardClaiming: stake.rewardClaiming,
-            StakeStartDate: stake.stakeStartDate,
-            StakeEndDate: stake.stakeEndDate,
-            RedemptionDate: stake.redemptionDate || "",
-            EstAPY: stake.estAPY.toString(),
-            EstimatedInterests: stake.estimatedInterests.toString(),
-            Status: stake.status,
-            CreatedAt: stake.createdAt,
-        }));
-
-        const csv = new ObjectsToCsv(csvData);
-
         // Ensure folder exists
         if (!fs.existsSync(publicDirectoryPath)) {
             fs.mkdirSync(publicDirectoryPath, { recursive: true });
         }
 
-        const fileName = `stakes_${userId}.csv`;
+        const fileName = `stakes_${userId}_${Date.now()}.${format}`;
         const filePath = path.join(publicDirectoryPath, fileName);
 
-        // Remove if exists
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
+        if (format === 'csv') {
+            // CSV generation
+            const csvData = stakes.map((stake) => ({
+                UserId: stake.userId,
+                AssetName: stake.assetName,
+                LockUpPeriod: stake.lockUpPeriod,
+                AmountToStake: stake.amountToStake.toString(),
+                RewardClaiming: stake.rewardClaiming,
+                StakeStartDate: stake.stakeStartDate,
+                StakeEndDate: stake.stakeEndDate,
+                RedemptionDate: stake.redemptionDate || "",
+                EstAPY: stake.estAPY.toString(),
+                EstimatedInterests: stake.estimatedInterests.toString(),
+                Status: stake.status,
+                CreatedAt: stake.createdAt.toISOString(),
+            }));
+
+            const csv = new ObjectsToCsv(csvData);
+            await csv.toDisk(filePath);
+
+        } else if (format === 'pdf') {
+            // PDF generation
+            const doc = new PDFDocument({ margin: 30, size: 'A4' });
+            const stream = fs.createWriteStream(filePath);
+            doc.pipe(stream);
+
+            doc.fontSize(18).text('Active Stakes Report', { align: 'center' });
+            doc.moveDown();
+
+            stakes.forEach((stake, index) => {
+                doc.fontSize(12).text(`Stake #${index + 1}`);
+                doc.text(`UserId: ${stake.userId}`);
+                doc.text(`AssetName: ${stake.assetName}`);
+                doc.text(`LockUpPeriod: ${stake.lockUpPeriod}`);
+                doc.text(`AmountToStake: ${stake.amountToStake.toString()}`);
+                doc.text(`RewardClaiming: ${stake.rewardClaiming}`);
+                doc.text(`StakeStartDate: ${stake.stakeStartDate}`);
+                doc.text(`StakeEndDate: ${stake.stakeEndDate}`);
+                doc.text(`RedemptionDate: ${stake.redemptionDate || ""}`);
+                doc.text(`EstAPY: ${stake.estAPY.toString()}`);
+                doc.text(`EstimatedInterests: ${stake.estimatedInterests.toString()}`);
+                doc.text(`Status: ${stake.status}`);
+                doc.text(`CreatedAt: ${stake.createdAt.toISOString()}`);
+                doc.moveDown();
+            });
+
+            doc.end();
+
+            await new Promise((resolve, reject) => {
+                stream.on('finish', resolve);
+                stream.on('error', reject);
+            });
         }
 
-        await csv.toDisk(filePath);
-
-        // Upload CSV to S3
+        // Upload to S3
         const s3Key = await uploadFile(filePath, fileName, "stake_data");
-
-        // Get permanent CDN URL (if using CloudFront/CDN)
         const cdnUrl = await getObjectCdnUrl(s3Key);
 
-        // OR if you want temporary signed URL (expires in 1hr by default):
-        // const cdnUrl = await generatePresignedUrl(s3Key);
-
-        // Optionally delete local file after upload
         fs.unlinkSync(filePath);
 
-        return sendSuccess(res, cdnUrl, "Stake data CSV uploaded successfully", 200);
+        return sendSuccess(res, cdnUrl, `Stake data ${format.toUpperCase()} uploaded successfully`, 200);
+
     } catch (error) {
         console.error("Error exporting stake data:", error);
         logger.error("Export Stake data error:", error);

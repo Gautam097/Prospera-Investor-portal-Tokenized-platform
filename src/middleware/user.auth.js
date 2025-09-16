@@ -50,7 +50,7 @@ export default async function userAuth(req, res, next) {
             return sendError(res, null, 'User not found', 401);
         }
 
-        req.user = verified;
+        req.user = decoded;
         next();
     } catch (error) {
         logger.error('Authentication error:', error);

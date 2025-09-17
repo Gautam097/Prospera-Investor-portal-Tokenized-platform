@@ -10,6 +10,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 import { getTimezone } from '../../utils/index.js';
+import { getUserLatestSession } from '../../models/user.models.js';
 
 /**
  * @swagger
@@ -1396,6 +1397,23 @@ export async function initiateCryptoWithdrawal(req, res) {
             },
         });
 
+        const latestSesion = await getUserLatestSession(userId);
+        const transaction = await createTransaction({
+            userId,
+            vaultId: userVault.id,
+            tokenNetworkId: tokenNetworkId,
+            type: "TRANSFER",
+            status: "PENDING",
+            amount: new Decimal(amount),
+            destinationAddress: destination,
+            sessionId: latestSesion?.id,
+        });
+
+        await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { transactionId: transaction.id },
+        });
+
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
@@ -1587,7 +1605,7 @@ export async function approveCryptoWithdrawalRequest(req, res) {
         return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
     } catch (error) {
         console.error(error.response || error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 

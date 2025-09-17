@@ -9,6 +9,8 @@ import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.mode
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
+import { getTimezone } from '../../utils/index.js';
+import { getUserLatestSession } from '../../models/user.models.js';
 
 /**
  * @swagger
@@ -210,6 +212,14 @@ export async function initiateProsperaTransfer(req, res) {
                 },
             });
 
+            const sessions = await prisma.userSession.findMany({
+                where: { userId: userId },
+                orderBy: { lastActive: 'desc' },
+            });
+
+            const latestSesion = sessions.length > 0 ? sessions[0] : null;
+            const currentSession = latestSesion ? latestSesion.id : null;
+
             const transaction = await createTransaction({
                 userId,
                 vaultId: senderVault.id,
@@ -223,6 +233,7 @@ export async function initiateProsperaTransfer(req, res) {
                     withdrawalRequestId: withdrawalRequest.id,
                     role: "SENDER",
                 },
+                sessionId: currentSession,
             });
 
             await tx.cryptoWithdrawalRequest.update({
@@ -239,7 +250,8 @@ export async function initiateProsperaTransfer(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -658,8 +670,9 @@ export async function resendWithdrawalEmailOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
 
+        const timezone = getTimezone(req);
         // Send OTP email
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "CRYPTO_WITHDRAWAL");
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "CRYPTO_WITHDRAWAL", timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -1195,6 +1208,14 @@ export async function approveProsperaTransferRequest(req, res) {
                 },
             });
 
+            const sessions = await prisma.userSession.findMany({
+                where: { userId: userId },
+                orderBy: { lastActive: 'desc' },
+            });
+
+            const latestSesion = sessions.length > 0 ? sessions[0] : null;
+            const currentSession = latestSesion ? latestSesion.id : null;
+
             await createTransaction({
                 userId: recipientId,
                 vaultId: recipientVault.id,
@@ -1207,6 +1228,7 @@ export async function approveProsperaTransferRequest(req, res) {
                     role: "RECIPIENT",
                     approvedBy: "ADMIN",
                 },
+                sessionId: currentSession,
             });
         }, {
             maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
@@ -1375,10 +1397,28 @@ export async function initiateCryptoWithdrawal(req, res) {
             },
         });
 
+        const latestSesion = await getUserLatestSession(userId);
+        const transaction = await createTransaction({
+            userId,
+            vaultId: userVault.id,
+            tokenNetworkId: tokenNetworkId,
+            type: "TRANSFER",
+            status: "PENDING",
+            amount: new Decimal(amount),
+            destinationAddress: destination,
+            sessionId: latestSesion?.id,
+        });
+
+        await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { transactionId: transaction.id },
+        });
+
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -1565,7 +1605,214 @@ export async function approveCryptoWithdrawalRequest(req, res) {
         return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
     } catch (error) {
         console.error(error.response || error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/crypto/request-cancel:
+ *   post:
+ *     summary: Cancel a crypto withdrawal request
+ *     description: Cancel a pending crypto withdrawal request initiated by the authenticated user. Only requests in **PENDING_VERIFICATION** can be cancelled by the requester.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the crypto withdrawal request to cancel
+ *                 example: "cmf0wp4on0005bm4hg5mpiwc3"
+ *     responses:
+ *       200:
+ *         description: Withdrawal request cancelled successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal Request Cancelled
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalId:
+ *                       type: string
+ *                       example: "cmf0wp4on0005bm4hg5mpiwc3"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       description: The related internal transaction that was cancelled (if any)
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmerdr3ow0004bmd731lnczgc"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         type:
+ *                           type: string
+ *                           example: "TRANSFER"
+ *                         status:
+ *                           type: string
+ *                           example: "CANCELLED"
+ *                         amount:
+ *                           type: string
+ *                           example: "10"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-08-25T17:17:29.072Z"
+ *       400:
+ *         description: Bad request (missing or invalid input, or request in invalid state)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid Request
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal must be in PENDING_VERIFICATION state. Current state PROCESSING
+ *       401:
+ *         description: Unauthorized - missing or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *       403:
+ *         description: Forbidden - user not allowed to cancel this withdrawal
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized to cancel this withdrawal
+ *                 message:
+ *                   type: string
+ *                   example: You are not allowed to cancel this withdrawal
+ *       404:
+ *         description: Withdrawal request not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Withdrawal not found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal not found
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
+ */
+export async function cancelCryptoWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        if (withdrawal.userId !== userId) {
+            return sendError(res, "Unauthorized to cancel this withdrawal", "Unauthorized", 403);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "PENDING_VERIFICATION") {
+            return sendError(
+                res,
+                `Withdrawal must be in PENDING_VERIFICATION state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
+                400
+            );
+        }
+
+        let transaction;
+        await prisma.$transaction(async (tx) => {
+            await tx.cryptoWithdrawalRequest.update({
+                where: { id: withdrawal.id },
+                data: {
+                    status: "CANCELLED",
+                    updatedAt: new Date(),
+                },
+            });
+
+            if (withdrawal.transactionId) {
+                transaction = await tx.cryptoTransaction.update({
+                    where: { id: withdrawal.transactionId },
+                    data: {
+                        status: "CANCELLED",
+                        updatedAt: new Date(),
+                    },
+                });
+            }
+        });
+
+        return sendSuccess(res, { withdrawalId: withdrawal.id, transaction }, "Withdrawal Request Cancelled");
+    } catch (error) {
+        logger.error("Error in cancelCryptoWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -2251,6 +2498,14 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             },
         });
 
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId },
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+
         const transaction = await createFiatTransaction({
             userId: withdrawal.userId,
             vaultId: fiatVault.id,
@@ -2262,6 +2517,7 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             metadata: {
                 description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`
             },
+            sessionId: currentSession,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -2272,7 +2528,8 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -2664,8 +2921,9 @@ export async function resendFiatWithdrawalOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min expiry
 
+        const timezone = getTimezone(req);
         // 3. Send OTP via email
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
@@ -3260,6 +3518,14 @@ export async function initiateFiatWithdrawalCard(req, res) {
             },
         });
 
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId },
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+
         const transaction = await createFiatTransaction({
             userId: withdrawal.userId,
             vaultId: fiatVault.id,
@@ -3271,6 +3537,7 @@ export async function initiateFiatWithdrawalCard(req, res) {
             metadata: {
                 description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Card'}`,
             },
+            sessionId: currentSession,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -3281,7 +3548,8 @@ export async function initiateFiatWithdrawalCard(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }

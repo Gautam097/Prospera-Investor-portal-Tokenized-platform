@@ -21,7 +21,7 @@ import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js
 import pkg from 'phone';
 import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
-import { generateProsperaId } from '../../utils/index.js';
+import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
 const phone = pkg.default;
 
@@ -224,8 +224,9 @@ export async function registerInit(req, res) {
             },
         });
 
-        const resultEmail = await sendOTPByEmail(email, emailOtp, expiresAt, 'REGISTER');
-        const resultSms = await sendOTPBySms(phoneNumber, phoneOtp, expiresAt, 'REGISTER');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(email, emailOtp, expiresAt, 'REGISTER', timezone);
+        const resultSms = await sendOTPBySms(phoneNumber, phoneOtp, expiresAt, 'REGISTER', timezone);
         console.log(resultSms);
 
         if (!resultEmail.success) {
@@ -507,7 +508,8 @@ export async function resendRegisterEmailOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'REGISTER', timezone);
         if (!resultEmail.success) {
             return sendError(res, 'Failed to send Email OTP', 'Email Error', 500);
         }
@@ -1410,11 +1412,6 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
             },
         });
 
-        const accessToken = generateAccessToken(user.id, user.role);
-        const refreshToken = generateRefreshToken(user.id);
-
-        const hashedRefreshToken = await hashToken(refreshToken);
-
         const parser = new UAParser(req.headers['user-agent']);
         const ua = parser.getResult();
 
@@ -1423,7 +1420,10 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
         const geo = geoip.lookup(ip);
         const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-        await prisma.userSession.create({
+        const refreshToken = generateRefreshToken(user.id);
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        const session = await prisma.userSession.create({
             data: {
                 userId: user.id,
                 device: ua.device.model || 'Unknown',
@@ -1437,6 +1437,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 isCurrent: true,
             },
         });
+
+        const accessToken = generateAccessToken(user.id, user.role, timeZone, session.id);
 
         await prisma.user.update({
             where: { email },
@@ -1778,8 +1780,9 @@ export async function loginInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'LOGIN');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN', timezone);
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'LOGIN', timezone);
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -1928,8 +1931,10 @@ export async function resendLoginOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN');
-        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'LOGIN');
+        const timezone = getTimezone(req);
+
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN', timezone);
+        const resultSms = await sendOTPBySms(phoneNumber, otp, expiresAt, 'LOGIN', timezone);
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -2215,11 +2220,6 @@ export async function verifyMfaAndLogin(req, res) {
             data: { mfaVerified: true },
         });
 
-        const accessToken = generateAccessToken(user.id, user.role);
-        const refreshToken = generateRefreshToken(user.id);
-
-        const hashedRefreshToken = await hashToken(refreshToken);
-
         const activeSessions = await prisma.userSession.findMany({
             where: {
                 userId: user.id,
@@ -2247,7 +2247,10 @@ export async function verifyMfaAndLogin(req, res) {
         const geo = geoip.lookup(ip);
         const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-        await prisma.userSession.create({
+        const refreshToken = generateRefreshToken(user.id);
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        const newSession = await prisma.userSession.create({
             data: {
                 userId: user.id,
                 device: ua.device.model || 'Unknown',
@@ -2261,6 +2264,8 @@ export async function verifyMfaAndLogin(req, res) {
                 isCurrent: true,
             },
         });
+
+        const accessToken = generateAccessToken(user.id, user.role, timeZone, newSession.id);
 
         await prisma.user.update({
             where: { email },
@@ -2512,8 +2517,9 @@ export async function forgotPasswordInit(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD', timezone);
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD', timezone);
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -2653,8 +2659,9 @@ export async function resendForgotPasswordOtp(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'FORGOT_PASSWORD', timezone);
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'FORGOT_PASSWORD', timezone);
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);

@@ -1,8 +1,7 @@
-export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+import { convertUTCToTimezone } from "../../../utils/index.js";
+
+export async function createRegistrationEmailOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `Your One-Time Password (OTP) is ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -39,11 +38,8 @@ export async function createRegistrationEmailOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createLoginOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createLoginOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `Your Login OTP is ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -80,11 +76,8 @@ export async function createLoginOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createForgotPasswordOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createForgotPasswordOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `Your OTP to reset your password is ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -121,11 +114,8 @@ export async function createForgotPasswordOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createPasswordResetOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createPasswordResetOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested to reset your password. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -162,11 +152,8 @@ export async function createPasswordResetOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createMfaUpdateOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested to reset your MFA Device. Confirm the change using the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -203,11 +190,8 @@ export async function createMfaUpdateOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createNewEmailOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createNewEmailOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested to change your registered email address. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -277,11 +261,8 @@ export async function createEmailChangeNotificationTemplate(oldEmail, newEmail) 
 	return { subject, textBody, htmlBody };
 }
 
-export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested a crypto withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -321,11 +302,8 @@ export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt) {
 	};
 }
 
-export async function createFiatWithdrawalOtpTemplate(otp, expiresAt) {
-	const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-	});
+export async function createFiatWithdrawalOtpTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
 	const message = `You requested a fiat withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
@@ -366,11 +344,11 @@ export async function createFiatWithdrawalOtpTemplate(otp, expiresAt) {
 }
 
 export async function createPurchaseNotificationTemplate(userEmail, purchaseDetails) {
-    const { amountToken, totalCost, paymentMethod, transactionId, date } = purchaseDetails;
+	const { amountToken, totalCost, paymentMethod, transactionId, date } = purchaseDetails;
 
-    const subject = `You’ve Purchased ${amountToken} PUSD Token`;
+	const subject = `You’ve Purchased ${amountToken} PUSD Token`;
 
-    const textBody = `Hello,
+	const textBody = `Hello,
 
 You have successfully purchased ${amountToken} PUSD token(s) using ${paymentMethod}. 
 
@@ -382,7 +360,7 @@ If you did not make this transaction, please contact our support immediately.
 
 Thank you for using Prospera!`;
 
-    const htmlBody = `
+	const htmlBody = `
     <!DOCTYPE html>
     <html>
     <head>
@@ -413,15 +391,15 @@ Thank you for using Prospera!`;
     </html>
     `;
 
-    return { subject, textBody, htmlBody };
+	return { subject, textBody, htmlBody };
 }
 
 export async function createFiatPurchaseNotificationTemplate(userEmail, purchaseDetails) {
-    const { amountToken, totalCost, paymentMethod, referenceId, date } = purchaseDetails;
+	const { amountToken, totalCost, paymentMethod, referenceId, date } = purchaseDetails;
 
-    const subject = `You’ve Purchased ${amountToken} PUSD Token`;
+	const subject = `You’ve Purchased ${amountToken} PUSD Token`;
 
-    const textBody = `Hello,
+	const textBody = `Hello,
 
 You have successfully purchased ${amountToken} PUSD token(s) using ${paymentMethod}. 
 
@@ -433,7 +411,7 @@ If you did not make this transaction, please contact our support immediately.
 
 Thank you for using Prospera!`;
 
-    const htmlBody = `
+	const htmlBody = `
     <!DOCTYPE html>
     <html>
     <head>
@@ -464,7 +442,7 @@ Thank you for using Prospera!`;
     </html>
     `;
 
-    return { subject, textBody, htmlBody };
+	return { subject, textBody, htmlBody };
 }
 
 export async function createEarlyWithdrawalTemplate(otp, expiresAt) {

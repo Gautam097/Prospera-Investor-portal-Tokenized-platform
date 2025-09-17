@@ -43,14 +43,17 @@ export default async function userAuth(req, res, next) {
 
         // Verify token properly
         const verified = jwt.verify(token, process.env.JWT_SECRET);
-        const { userId } = verified;
+        const { userId, sessionId } = verified;
 
         const user = await prisma.user.findUnique({ where: { id: userId } });
         if (!user) {
             return sendError(res, null, 'User not found', 401);
         }
 
-        req.user = verified;
+        // 2. Set the current session to true and update lastActive
+        
+
+        req.user = decoded;
         next();
     } catch (error) {
         logger.error('Authentication error:', error);

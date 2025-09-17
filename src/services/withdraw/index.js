@@ -32,20 +32,28 @@ export async function withdrawalRequestHandler(res, withdrawalRequest, event) {
                 status: "COMPLETED",
             },
         });
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId },
+            orderBy: { lastActive: 'desc' },
+        });
 
-        // 3. Create a transaction record
-        await createTransaction({
-            userId,
-            vaultId: userwallet.userVaultId,
-            tokenNetworkId,
-            type: "WITHDRAWAL",
-            status: "COMPLETED",
-            amount,
-            sourceAddress: event.data.sourceAddress,
-            destinationAddress: event.data.destinationAddress,
-            fee: event.data.feeInfo.networkFee,
-            txHash: event.data.txHash,
-            metadata: { webhookEvent: event },
+        const latestSesion = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+
+        await prisma.cryptoTransaction.update({
+            where: {
+                id: withdrawalRequest.transactionId,
+            },
+            data: {
+                type: "WITHDRAWAL",
+                status: "COMPLETED",
+                sourceAddress: event.data.sourceAddress,
+                destinationAddress: event.data.destinationAddress,
+                fee: event.data.feeInfo.networkFee,
+                txHash: event.data.txHash,
+                metadata: { webhookEvent: event },
+                sessionId: currentSession,
+            }
         });
 
         return sendSuccess(res, null, "Withdrawal processed successfully");

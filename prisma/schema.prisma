@@ -212,6 +212,7 @@ enum WithdrawalStatus {
   REJECTED
   COMPLETED
   FAILED
+  CANCELLED
 }
 
 enum WithdrawalRequestType {

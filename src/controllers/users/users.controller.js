@@ -11,6 +11,7 @@ import { createEmailChangeNotificationTemplate } from '../../services/email/temp
 import { sendEmail } from '../../services/email/index.js';
 import pkg from 'phone';
 import { sendMessage } from '../../services/twilio/twilio.js';
+import { getTimezone } from '../../utils/index.js';
 const phone = pkg.default;
 
 /**
@@ -119,8 +120,9 @@ export async function resetPassword(req, res) {
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'PASSWORD_RESET');
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'PASSWORD_RESET', timezone);
+        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'PASSWORD_RESET', timezone);
 
         if (!resultEmail.success && !resultSms.success) {
             return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
@@ -558,7 +560,8 @@ export async function sendMfaOtp(req, res) {
             },
         });
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'MFA_UPDATE');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'MFA_UPDATE', timezone);
 
         if (!resultEmail.success) {
             return sendError(res, 'Failed to send OTP', 'Email Error', 500);
@@ -1044,7 +1047,8 @@ export async function initiateNewEmailOtp(req, res) {
             },
         });
 
-        const resultEmail = await sendOTPByEmail(newEmail, otp, expiresAt, 'EMAIL_UPDATE');
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(newEmail, otp, expiresAt, 'EMAIL_UPDATE', timezone);
         if (!resultEmail.success) {
             return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
         }

@@ -212,11 +212,11 @@ export async function initiateProsperaTransfer(req, res) {
             });
 
             const sessions = await prisma.userSession.findMany({
-                where: { userId: userId},
+                where: { userId: userId },
                 orderBy: { lastActive: 'desc' },
             });
 
-            const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+            const latestSesion = sessions.length > 0 ? sessions[0] : null;
             const currentSession = latestSesion ? latestSesion.id : null;
 
             const transaction = await createTransaction({
@@ -1208,11 +1208,11 @@ export async function approveProsperaTransferRequest(req, res) {
             });
 
             const sessions = await prisma.userSession.findMany({
-                where: { userId: userId},
+                where: { userId: userId },
                 orderBy: { lastActive: 'desc' },
             });
 
-            const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+            const latestSesion = sessions.length > 0 ? sessions[0] : null;
             const currentSession = latestSesion ? latestSesion.id : null;
 
             await createTransaction({
@@ -1588,6 +1588,213 @@ export async function approveCryptoWithdrawalRequest(req, res) {
     } catch (error) {
         console.error(error.response || error);
         return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /withdraw/crypto/request-cancel:
+ *   post:
+ *     summary: Cancel a crypto withdrawal request
+ *     description: Cancel a pending crypto withdrawal request initiated by the authenticated user. Only requests in **PENDING_VERIFICATION** can be cancelled by the requester.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the crypto withdrawal request to cancel
+ *                 example: "cmf0wp4on0005bm4hg5mpiwc3"
+ *     responses:
+ *       200:
+ *         description: Withdrawal request cancelled successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal Request Cancelled
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalId:
+ *                       type: string
+ *                       example: "cmf0wp4on0005bm4hg5mpiwc3"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       description: The related internal transaction that was cancelled (if any)
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmerdr3ow0004bmd731lnczgc"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         type:
+ *                           type: string
+ *                           example: "TRANSFER"
+ *                         status:
+ *                           type: string
+ *                           example: "CANCELLED"
+ *                         amount:
+ *                           type: string
+ *                           example: "10"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-08-25T17:17:29.072Z"
+ *       400:
+ *         description: Bad request (missing or invalid input, or request in invalid state)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Invalid Request
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal must be in PENDING_VERIFICATION state. Current state PROCESSING
+ *       401:
+ *         description: Unauthorized - missing or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *       403:
+ *         description: Forbidden - user not allowed to cancel this withdrawal
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized to cancel this withdrawal
+ *                 message:
+ *                   type: string
+ *                   example: You are not allowed to cancel this withdrawal
+ *       404:
+ *         description: Withdrawal request not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Withdrawal not found
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal not found
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Something went wrong
+ */
+export async function cancelCryptoWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        if (withdrawal.userId !== userId) {
+            return sendError(res, "Unauthorized to cancel this withdrawal", "Unauthorized", 403);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "PENDING_VERIFICATION") {
+            return sendError(
+                res,
+                `Withdrawal must be in PENDING_VERIFICATION state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
+                400
+            );
+        }
+
+        let transaction;
+        await prisma.$transaction(async (tx) => {
+            await tx.cryptoWithdrawalRequest.update({
+                where: { id: withdrawal.id },
+                data: {
+                    status: "CANCELLED",
+                    updatedAt: new Date(),
+                },
+            });
+
+            if (withdrawal.transactionId) {
+                transaction = await tx.cryptoTransaction.update({
+                    where: { id: withdrawal.transactionId },
+                    data: {
+                        status: "CANCELLED",
+                        updatedAt: new Date(),
+                    },
+                });
+            }
+        });
+
+        return sendSuccess(res, { withdrawalId: withdrawal.id, transaction }, "Withdrawal Request Cancelled");
+    } catch (error) {
+        logger.error("Error in cancelCryptoWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -2274,11 +2481,11 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
         });
 
         const sessions = await prisma.userSession.findMany({
-            where: { userId: userId},
+            where: { userId: userId },
             orderBy: { lastActive: 'desc' },
         });
 
-        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const latestSesion = sessions.length > 0 ? sessions[0] : null;
         const currentSession = latestSesion ? latestSesion.id : null;
 
         const transaction = await createFiatTransaction({
@@ -3294,11 +3501,11 @@ export async function initiateFiatWithdrawalCard(req, res) {
         });
 
         const sessions = await prisma.userSession.findMany({
-            where: { userId: userId},
+            where: { userId: userId },
             orderBy: { lastActive: 'desc' },
         });
 
-        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const latestSesion = sessions.length > 0 ? sessions[0] : null;
         const currentSession = latestSesion ? latestSesion.id : null;
 
         const transaction = await createFiatTransaction({

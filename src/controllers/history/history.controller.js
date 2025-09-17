@@ -657,26 +657,6 @@ export async function logout(req, res) {
       return sendError(res, "Unauthorized", "User not logged in", 401);
     }
 
-    // // Current request IP and User-Agent
-    // const currentIp = req.ip || req.headers["x-forwarded-for"] || req.connection.remoteAddress;
-    // const parser = new UAParser(req.headers["user-agent"]);
-    // const ua = parser.getResult();
-    // const currentBrowser = ua.browser.name || "Unknown";
-
-    // // Find the current active session
-    // const currentSession = await prisma.userSession.findFirst({
-    //   where: {
-    //     userId,
-    //     ipAddress: currentIp,
-    //     browser: currentBrowser,
-    //     isCurrent: true,
-    //   },
-    //   orderBy: { lastActive: "desc" },
-    // });
-
-    // if (!currentSession) {
-    //   return sendError(res, "Session not found", "No active session found", 404);
-    // }
     let currentRefreshToken;
 
     const authHeader = req.headers.authorization;

@@ -211,6 +211,14 @@ export async function initiateProsperaTransfer(req, res) {
                 },
             });
 
+            const sessions = await prisma.userSession.findMany({
+                where: { userId: userId},
+                orderBy: { lastActive: 'desc' },
+            });
+
+            const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+            const currentSession = latestSesion ? latestSesion.id : null;
+
             const transaction = await createTransaction({
                 userId,
                 vaultId: senderVault.id,
@@ -224,6 +232,7 @@ export async function initiateProsperaTransfer(req, res) {
                     withdrawalRequestId: withdrawalRequest.id,
                     role: "SENDER",
                 },
+                sessionId: currentSession,
             });
 
             await tx.cryptoWithdrawalRequest.update({
@@ -1198,6 +1207,14 @@ export async function approveProsperaTransferRequest(req, res) {
                 },
             });
 
+            const sessions = await prisma.userSession.findMany({
+                where: { userId: userId},
+                orderBy: { lastActive: 'desc' },
+            });
+
+            const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+            const currentSession = latestSesion ? latestSesion.id : null;
+
             await createTransaction({
                 userId: recipientId,
                 vaultId: recipientVault.id,
@@ -1210,6 +1227,7 @@ export async function approveProsperaTransferRequest(req, res) {
                     role: "RECIPIENT",
                     approvedBy: "ADMIN",
                 },
+                sessionId: currentSession,
             });
         }, {
             maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
@@ -2255,6 +2273,14 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             },
         });
 
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId},
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+
         const transaction = await createFiatTransaction({
             userId: withdrawal.userId,
             vaultId: fiatVault.id,
@@ -2266,6 +2292,7 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             metadata: {
                 description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`
             },
+            sessionId: currentSession,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -3266,6 +3293,14 @@ export async function initiateFiatWithdrawalCard(req, res) {
             },
         });
 
+        const sessions = await prisma.userSession.findMany({
+            where: { userId: userId},
+            orderBy: { lastActive: 'desc' },
+        });
+
+        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+        const currentSession = latestSesion ? latestSesion.id : null;
+
         const transaction = await createFiatTransaction({
             userId: withdrawal.userId,
             vaultId: fiatVault.id,
@@ -3277,6 +3312,7 @@ export async function initiateFiatWithdrawalCard(req, res) {
             metadata: {
                 description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Card'}`,
             },
+            sessionId: currentSession,
         });
 
         await prisma.fiatWithdrawalRequest.update({

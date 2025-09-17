@@ -12,6 +12,8 @@ import { uploadFile, generatePresignedUrl, getObjectCdnUrl } from "../../service
 import { getGraphInformation } from '../../utils/stake.utils.js';
 import speakeasy from 'speakeasy';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
+import { getTimezone } from '../../utils/index.js';
+import { getUserLatestSession } from '../../models/user.models.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
@@ -802,10 +804,11 @@ export async function proceedWithEarlyWithdrawalStart(req, res) {
         }
 
         // Generate OTP for email verification
+        const timezone = getTimezone(req);
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'EARLY_WITHDRAWAL');
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'EARLY_WITHDRAWAL', timezone);
         if (!resultEmail.success) {
             return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }

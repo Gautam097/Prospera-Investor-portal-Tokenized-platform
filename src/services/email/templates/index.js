@@ -445,18 +445,15 @@ Thank you for using Prospera!`;
 	return { subject, textBody, htmlBody };
 }
 
-export async function createEarlyWithdrawalTemplate(otp, expiresAt) {
-    const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
+export async function createEarlyWithdrawalTemplate(otp, expiresAt, timezone) {
+	const formattedExpiry = convertUTCToTimezone(expiresAt, timezone);
 
-    const message = `You requested to proceed with an early withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
+	const message = `You requested to proceed with an early withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
 
-    return {
-        subject: 'Verify Your Early Withdrawal',
-        textBody: message,
-        htmlBody: `
+	return {
+		subject: 'Verify Your Early Withdrawal',
+		textBody: message,
+		htmlBody: `
         <!DOCTYPE html>
         <html>
             <head>
@@ -486,6 +483,6 @@ export async function createEarlyWithdrawalTemplate(otp, expiresAt) {
                 </div>
             </body>
         </html>`,
-    };
+	};
 }
 

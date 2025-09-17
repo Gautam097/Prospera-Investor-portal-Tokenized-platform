@@ -10,6 +10,8 @@ import path from "path";
 import PDFDocument from 'pdfkit';
 import { uploadFile, generatePresignedUrl, getObjectCdnUrl } from "../../services/aws/s3.js";
 import { getGraphInformation } from '../../utils/stake.utils.js';
+import speakeasy from 'speakeasy';
+import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
@@ -778,6 +780,333 @@ export async function exportStakeData(req, res) {
     }
 }
 
+export async function proceedWithEarlyWithdrawalStart(req, res) {
+    try {
+        const { userId } = req.user;
+        const { stakeId } = req.params;
+
+        const stake = await prisma.staking.findFirst({
+            where: { id: stakeId, userId, status: "ACTIVE" }
+        });
+        if (!stake) {
+            return sendError(res, null, 'Active stake not found', 404);
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true }
+        });
+        if (!user || !user.email) {
+            return sendError(res, null, 'Email not set', 400);
+        }
+
+        // Generate OTP for email verification
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'EARLY_WITHDRAWAL');
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        // Store OTP in userOtp
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'EARLY_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: 'EARLY_WITHDRAWAL',
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+        });
+
+        // Create or reset early withdrawal session
+        const session = await prisma.earlyWithdrawalSession.upsert({
+            where: {
+                userId_stakeId_unique: {
+                    userId,
+                    stakeId,
+                },
+            },
+            update: {
+                emailVerified: false,
+                mfaVerified: false,
+                updatedAt: new Date(),
+            },
+            create: {
+                userId,
+                stakeId,
+                emailVerified: false,
+                mfaVerified: false,
+            },
+        });
+
+        return sendSuccess(res, { sessionId: session.id }, "OTP sent to email. Verify to proceed.");
+    } catch (error) {
+        console.error('proceedWithEarlyWithdrawalStart error:', error);
+        return sendError(res, error, 'Failed to start withdrawal');
+    }
+
+}
+
+export async function verifyEarlyWithdrawalEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { sessionId, otp } = req.body;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+
+        if (!sessionId || !otp) {
+            return sendError(res, "Missing fields", "sessionId and otp are required", 400);
+        }
+
+        // Fetch the Early Withdrawal Session
+        const session = await prisma.earlyWithdrawalSession.findUnique({
+            where: { id: sessionId },
+        });
+
+        if (!session || session.userId !== userId) {
+            return sendError(res, "Not Found", "Session not found", 404);
+        }
+
+        if (session.emailVerified) {
+            return sendError(res, "Already Verified", "Email OTP already verified", 400);
+        }
+
+        // Fetch user to get email and phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true, phoneNumber: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        // Find OTP record
+        const record = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: 'EARLY_WITHDRAWAL',
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!record) {
+            return sendError(res, "OTP not found", "No OTP found for early withdrawal", 401);
+        }
+
+        if (new Date(record.expiresAt) < new Date()) {
+            await prisma.userOtp.delete({ where: { id: record.id } });
+            return sendError(res, "OTP expired", "Unauthorized", 401);
+        }
+
+        if (record.code !== otp) {
+            return sendError(res, "Invalid OTP", "The provided OTP is incorrect", 400);
+        }
+
+        // Update session: mark email as verified
+        const updatedSession = await prisma.earlyWithdrawalSession.update({
+            where: { id: sessionId },
+            data: { emailVerified: true },
+        });
+
+        // Consume OTP (delete after verification)
+        await prisma.userOtp.delete({ where: { id: record.id } });
+
+        // Prepare response message
+        let message;
+        if (updatedSession.emailVerified && updatedSession.mfaVerified) {
+            message = "Email and MFA both verified. Proceed with early withdrawal.";
+        } else {
+            message = updatedSession.mfaVerified
+                ? "Email verified successfully. MFA already verified."
+                : "Email verified successfully. MFA verification pending.";
+        }
+
+        return sendSuccess(
+            res,
+            {
+                sessionId: updatedSession.id,
+                emailVerified: updatedSession.emailVerified,
+                mfaVerified: updatedSession.mfaVerified
+            },
+            message
+        );
+
+    } catch (error) {
+        console.error("verifyEarlyWithdrawalEmailOtp error:", error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function verifyEarlyWithdrawalMfa(req, res) {
+    try {
+        const { userId } = req.user;
+        const { sessionId, mfaCode } = req.body;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+
+        if (!sessionId || !mfaCode) {
+            return sendError(res, "Missing fields", "sessionId and mfaCode are required", 400);
+        }
+
+        // Fetch early withdrawal session
+        const session = await prisma.earlyWithdrawalSession.findUnique({
+            where: { id: sessionId },
+        });
+
+        if (!session || session.userId !== userId) {
+            return sendError(res, "Not Found", "Early withdrawal session not found", 404);
+        }
+
+        if (session.mfaVerified) {
+            return sendError(res, "Already Verified", "MFA already verified", 400);
+        }
+
+        // Fetch user MFA secret
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { mfaSecret: true },
+        });
+
+        if (!user || !user.mfaSecret) {
+            return sendError(res, "MFA Not Enabled", "MFA not set up for this user", 400);
+        }
+
+        // Verify MFA Code using speakeasy
+        const verified = speakeasy.totp.verify({
+            secret: user.mfaSecret,
+            encoding: "base32",
+            token: mfaCode,
+            window: 1, // allow small time drift
+        });
+
+        if (!verified) {
+            return sendError(res, "Invalid Code", "MFA code is incorrect", 401);
+        }
+
+        // Mark MFA as verified
+        const updatedSession = await prisma.earlyWithdrawalSession.update({
+            where: { id: sessionId },
+            data: {
+                mfaVerified: true,
+            },
+        });
+
+        // Prepare response based on email verification status
+        let message;
+        if (updatedSession.emailVerified && updatedSession.mfaVerified) {
+            message = "Email and MFA both verified. Proceed with early withdrawal.";
+        } else {
+            message = updatedSession.emailVerified
+                ? "MFA verified successfully. Email already verified."
+                : "MFA verified successfully. Email verification pending.";
+        }
+
+        return sendSuccess(
+            res,
+            {
+                sessionId: updatedSession.id,
+                emailVerified: updatedSession.emailVerified,
+                mfaVerified: updatedSession.mfaVerified,
+            },
+            message
+        );
+
+    } catch (error) {
+        console.error("verifyEarlyWithdrawalMfa error:", error);
+        return sendError(res, "Server Error", "Something went wrong", 500);
+    }
+}
+
+export async function resendEarlyWithdrawalEmailOtp(req, res) {
+    try {
+        const { userId } = req.user;
+        const { sessionId } = req.body;
+
+        if (!userId) {
+            return sendError(res, "Unauthorized", "Unauthorized", 401);
+        }
+
+        if (!sessionId) {
+            return sendError(res, "Missing fields", "sessionId is required", 400);
+        }
+
+        // Fetch early withdrawal session
+        const session = await prisma.earlyWithdrawalSession.findUnique({
+            where: { id: sessionId },
+            include: { user: true },
+        });
+
+        if (!session || session.userId !== userId) {
+            return sendError(res, "Not Found", "Early withdrawal session not found", 404);
+        }
+
+        const user = session.user;
+
+        if (!user.email) {
+            return sendError(res, "Missing email", "User does not have an email address", 400);
+        }
+
+        // Generate new OTP
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes expiry
+
+        // Send OTP email
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, "EARLY_WITHDRAWAL");
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        }
+
+        // Save OTP to DB (upsert so existing record is replaced)
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: "EARLY_WITHDRAWAL",
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: "EARLY_WITHDRAWAL",
+            },
+        });
+
+        return sendSuccess(res, { email: user.email, sessionId }, "Early withdrawal OTP resent successfully");
+    } catch (error) {
+        console.error("Error in resendEarlyWithdrawalEmailOtp:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
 /**
  * @swagger
  * /stake/earlyWithdrawal/{stakeId}:
@@ -879,17 +1208,30 @@ export async function exportStakeData(req, res) {
 export async function proceedWithEarlyWithdrawal(req, res) {
     try {
         const { userId } = req.user;
-        const { stakeId } = req.params; // /staking/:stakeId
+        const { sessionId, stakeId } = req.body;
 
         if (!userId) {
             return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
-        if (!stakeId) {
-            return sendError(res, null, 'Stake ID is required', 400);
+        if (!stakeId || !sessionId) {
+            return sendError(res, null, 'Missig required Fields', 400);
         }
 
-        // 1. Find the stake
+        // 1. Validate Early Withdrawal Session
+        const session = await prisma.earlyWithdrawalSession.findUnique({
+            where: { id: sessionId },
+        });
+
+        if (!session || session.userId !== userId || session.stakeId !== stakeId) {
+            return sendError(res, 'Session not found', 'Invalid session', 404);
+        }
+
+        if (!session.emailVerified || !session.mfaVerified) {
+            return sendError(res, 'Verification pending', 'Please complete email and MFA verification before proceeding', 400);
+        }
+
+        // 2. Find the stake
         const stake = await prisma.staking.findFirst({
             where: { id: stakeId, userId, status: "ACTIVE" }
         });
@@ -900,7 +1242,7 @@ export async function proceedWithEarlyWithdrawal(req, res) {
 
         const now = new Date();
 
-        // 2. Check if early or normal redemption
+        // 3. Check if early or normal redemption
         const isEarlyWithdrawal = now < stake.stakeEndDate;
 
         let earlyWithdrawalAmount = parseFloat(stake.amountToStake);
@@ -908,17 +1250,14 @@ export async function proceedWithEarlyWithdrawal(req, res) {
         let netWithdrawable = 0;
 
         if (isEarlyWithdrawal) {
-            // EARLY WITHDRAWAL
             penalty = parseFloat((earlyWithdrawalAmount * 0.02).toFixed(3));
             netWithdrawable = parseFloat((earlyWithdrawalAmount - penalty).toFixed(3));
         } else {
-            // NORMAL REDEMPTION (end date reached)
             penalty = 0;
-            // Full principal + estimated interest
             netWithdrawable = parseFloat((earlyWithdrawalAmount + parseFloat(stake.estimatedInterests)).toFixed(3));
         }
 
-        // 3. Transaction: update Staking + TokenHoldings
+        // 4. Transaction: update Staking + TokenHoldings
         const result = await prisma.$transaction(async (tx) => {
             const updatedStake = await tx.staking.update({
                 where: { id: stake.id },
@@ -940,7 +1279,6 @@ export async function proceedWithEarlyWithdrawal(req, res) {
             return { updatedStake, updatedHoldings };
         });
 
-        // 4. Response
         return sendSuccess(
             res,
             {
@@ -957,6 +1295,7 @@ export async function proceedWithEarlyWithdrawal(req, res) {
                 ? "Early withdrawal processed successfully"
                 : "Stake redeemed successfully"
         );
+
     } catch (error) {
         logger.error('proceedWithEarlyWithdrawal error:', error);
         return sendError(res, error, 'Error processing withdrawal');

@@ -467,3 +467,47 @@ Thank you for using Prospera!`;
     return { subject, textBody, htmlBody };
 }
 
+export async function createEarlyWithdrawalTemplate(otp, expiresAt) {
+    const formattedExpiry = new Date(expiresAt).toLocaleString('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    });
+
+    const message = `You requested to proceed with an early withdrawal. Use the OTP: ${otp}. It is valid until ${formattedExpiry}.`;
+
+    return {
+        subject: 'Verify Your Early Withdrawal',
+        textBody: message,
+        htmlBody: `
+        <!DOCTYPE html>
+        <html>
+            <head>
+                <meta charset="UTF-8" />
+                <title>Verify Early Withdrawal</title>
+            </head>
+            <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
+                <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                    <h2 style="color: #2c3e50;">Verify Your Early Withdrawal</h2>
+                    <p style="font-size: 16px; color: #333;">
+                        Use the following OTP to confirm your early withdrawal request:
+                    </p>
+                    <p style="font-size: 28px; font-weight: bold; color: #28a745; margin: 20px 0;">
+                        ${otp}
+                    </p>
+                    <p style="font-size: 14px; color: #555;">
+                        This OTP is valid until <strong>${formattedExpiry}</strong>. Please do not share it with anyone.
+                    </p>
+                    <hr style="margin: 30px 0;" />
+                    <p style="font-size: 14px; color: #999;">
+                        If you did not request this early withdrawal, please ignore this message or contact support immediately.
+                    </p>
+                    <p style="font-size: 14px; margin-top: 30px;">
+                        Best regards,<br />
+                        <strong>The Prospera Team</strong>
+                    </p>
+                </div>
+            </body>
+        </html>`,
+    };
+}
+

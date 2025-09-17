@@ -54,7 +54,7 @@ export async function tokenPurchaseHandler(res, tokenPurchase, event) {
             const updatedPurchase = await tx.tokenPurchase.update({
                 where: { id: tokenPurchase.id },
                 data: {
-                    status: "SUCCESS",
+                    status: "COMPLETED",
                     cryptoTransactionId: cryptoTx.id,
                 },
             });

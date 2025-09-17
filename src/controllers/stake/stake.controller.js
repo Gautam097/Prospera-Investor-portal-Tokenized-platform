@@ -150,10 +150,11 @@ export const createStakingForUser = async (req, res) => {
         // Check token holdings
         const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
         if (!tokenHoldings) {
-            return sendError(res, null, 'Token holdings not found for user', 400);
+        return sendError(res, 'Token holdings not found for user', null, 400);
         }
+
         if (new Decimal(tokenHoldings.liquidTokens).lessThan(amountToStake)) {
-            return sendError(res, null, 'Insufficient liquid tokens for staking', 400);
+        return sendError(res, 'Insufficient liquid tokens for staking', null, 400);
         }
 
         const stakeId = await generateUniqueStakeId();
@@ -197,19 +198,19 @@ export const simulateStakingForUser = async (req, res) => {
         const { userId } = req.user;
         const { assetName, lockUpPeriod, amountToStake, rewardClaiming, interestPeriod } = req.body;
 
-        // Basic validation
+         // Basic validation
         if (!assetName || !lockUpPeriod || !amountToStake || !interestPeriod) {
-            return sendError(res, null, 'Missing required staking fields', 400);
+            return sendError(res, 'Missing required staking fields', null, 400);
         }
 
         // Fetch user's token holdings
         const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
         if (!tokenHoldings) {
-            return sendError(res, null, 'Token holdings not found for user', 400);
+            return sendError(res, 'Token holdings not found for user', null, 400);
         }
 
         if (new Decimal(tokenHoldings.liquidTokens).lessThan(amountToStake)) {
-            return sendError(res, null, 'Insufficient liquid tokens for staking', 400);
+            return sendError(res, 'Insufficient liquid tokens for staking', null, 400);
         }
 
         // Determine months and estAPY based on lockUpPeriod

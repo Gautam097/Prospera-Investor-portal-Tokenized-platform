@@ -10,6 +10,7 @@ router.route('/list').post(userAuth, UserController.getHistorylimit);
 router.route('/details/:historyId').get(userAuth, UserController.getUserHistoryDetail);
 router.route('/download').get(userAuth, UserController.exportTransactionData);
 router.route('/browser').get(userAuth, UserController.getDevice);
+router.route('/logout').get(userAuth, UserController.logout);
 
 
 export default router;

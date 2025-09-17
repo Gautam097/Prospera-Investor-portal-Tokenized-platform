@@ -7,6 +7,7 @@ import path from "path";
 import { uploadFile, getObjectCdnUrl } from "../../services/aws/s3.js";
 import bcrypt from 'bcrypt';
 import { UAParser } from 'ua-parser-js';
+import { verifyRefreshToken } from '../../utils/auth.utils.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // // GET current settings
@@ -597,13 +598,13 @@ export async function getDevice(req, res) {
     // Identify current session using IP + Browser
     sessions = sessions.map(s => ({
       ...s,
-      isCurrent:
+      isCurrentLogin:
         s.ipAddress === currentIp &&
         s.browser === currentBrowser,
     }));
 
     // Put current session on top
-    sessions.sort((a, b) => (b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0));
+    sessions.sort((a, b) => (b.isCurrentLogin ? 1 : 0) - (a.isCurrentLogin ? 1 : 0));
 
     // Fetch latest 5 transactions per session
     const sessionsWithTransactions = [];
@@ -647,3 +648,84 @@ export async function getDevice(req, res) {
     return sendError(res, err.message, "Failed to fetch devices and transactions", 500);
   }
 }
+
+
+export async function logout(req, res) {
+  try {
+    const { userId } = req.user;
+    if (!userId) {
+      return sendError(res, "Unauthorized", "User not logged in", 401);
+    }
+
+    // // Current request IP and User-Agent
+    // const currentIp = req.ip || req.headers["x-forwarded-for"] || req.connection.remoteAddress;
+    // const parser = new UAParser(req.headers["user-agent"]);
+    // const ua = parser.getResult();
+    // const currentBrowser = ua.browser.name || "Unknown";
+
+    // // Find the current active session
+    // const currentSession = await prisma.userSession.findFirst({
+    //   where: {
+    //     userId,
+    //     ipAddress: currentIp,
+    //     browser: currentBrowser,
+    //     isCurrent: true,
+    //   },
+    //   orderBy: { lastActive: "desc" },
+    // });
+
+    // if (!currentSession) {
+    //   return sendError(res, "Session not found", "No active session found", 404);
+    // }
+    let currentRefreshToken;
+
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+        currentRefreshToken = authHeader.split(' ')[1];
+    } else if (req.cookies && req.cookies.refreshToken) {
+        currentRefreshToken = req.cookies.refreshToken;
+    }
+
+    if (!currentRefreshToken) {
+        return sendError(res, 'No refresh token found', 'Unauthorized', 401);
+    }
+    console.log(currentRefreshToken);
+
+    // const payload = verifyRefreshToken(currentRefreshToken);
+    // if (!payload || payload.userId !== userId) {
+    //     return sendError(res, 'Invalid refresh token', 'Unauthorized', 401);
+    // }
+
+    // Fetch all user sessions
+    const allSessions = await prisma.userSession.findMany({
+        where: { userId },
+    });
+
+    // Identify current session (using refresh token match)
+    let currentSession = null;
+    for (const session of allSessions) {
+        const isMatch = await bcrypt.compare(currentRefreshToken, session.refreshToken);
+        if (isMatch) {
+            currentSession = session;
+            break;
+        }
+    }
+
+    if (!currentSession) {
+        return sendError(res, 'Current session not found', 'Unauthorized', 401);
+    }
+
+
+    // Update current session isCurrent -> false
+    await prisma.userSession.update({
+      where: { id: currentSession.id },
+      data: { isCurrent: false },
+    });
+
+    return sendSuccess(res, { message: "Logged out successfully" }, "Logout successful");
+  } catch (err) {
+    console.error("logout error:", err);
+    return sendError(res, err.message, "Failed to logout", 500);
+  }
+}
+

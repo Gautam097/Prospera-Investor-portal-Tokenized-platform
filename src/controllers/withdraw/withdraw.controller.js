@@ -478,7 +478,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
         if (!withdrawalRequestId || !otp) {
-            return sendError(res, "Missing fields", "withdrawalRequestId and otp are required", 400);
+            return sendError(res, "withdrawalRequestId and otp are required", "Missing fields", 400);
         }
 
         // Fetch withdrawal request
@@ -487,11 +487,11 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         });
 
         if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
-            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+            return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
         if (withdrawalRequest.emailVerified) {
-            return sendError(res, "Already Verified", "Email OTP already verified", 400);
+            return sendError(res, "Email OTP already verified", "Already Verified", 400);
         }
 
         const user = await prisma.user.findUnique({
@@ -510,7 +510,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         });
 
         if (!record) {
-            return sendError(res, 'OTP not found", "No OTP found for withdrawal', 401);
+            return sendError(res, "No OTP found for withdrawal", "OTP not found", 401);
         }
 
         if (new Date(record.expiresAt) < new Date()) {
@@ -519,7 +519,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         }
 
         if (record.code !== otp) {
-            return sendError(res, "Invalid OTP", "The provided OTP is incorrect", 400);
+            return sendError(res, "The provided OTP is incorrect", "Invalid OTP", 400);
         }
 
         // Mark emailVerified = true
@@ -918,7 +918,7 @@ export async function verifyWithdrawalMfa(req, res) {
         if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
         if (!withdrawalRequestId || !mfaCode) {
-            return sendError(res, "Missing fields", "withdrawalRequestId and mfaCode are required", 400);
+            return sendError(res, "withdrawalRequestId and mfaCode are required", "Missing fields", 400);
         }
 
         // Fetch withdrawal request
@@ -927,11 +927,11 @@ export async function verifyWithdrawalMfa(req, res) {
         });
 
         if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
-            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+            return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
         if (withdrawalRequest.mfaVerified) {
-            return sendError(res, "Already Verified", "MFA already verified", 400);
+            return sendError(res, "MFA already verified", "Already Verified", 400);
         }
 
         // Fetch user MFA secret
@@ -941,7 +941,7 @@ export async function verifyWithdrawalMfa(req, res) {
         });
 
         if (!user || !user.mfaSecret) {
-            return sendError(res, "MFA Not Enabled", "MFA not set up for this user", 400);
+            return sendError(res, "MFA not set up for this user", "MFA Not Enabled", 400);
         }
 
         // Verify MFA Code using speakeasy
@@ -953,7 +953,7 @@ export async function verifyWithdrawalMfa(req, res) {
         });
 
         if (!verified) {
-            return sendError(res, "Invalid Code", "MFA code is incorrect", 401);
+            return sendError(res, "MFA code is incorrect", "Invalid Code", 401);
         }
 
         // Mark MFA as verified
@@ -999,7 +999,7 @@ export async function verifyWithdrawalMfa(req, res) {
         );
     } catch (error) {
         console.error(error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -1062,13 +1062,10 @@ export async function approveProsperaTransferRequest(req, res) {
     try {
         const { userId } = req.user;
         const { withdrawalRequestId } = req.body;
-        if (!withdrawalRequestId) {
-            return sendError(res, "Missing fields", "withdrawalRequestId is required", 400);
-        }
 
         if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
         if (!withdrawalRequestId) {
-            return sendError(res, "Missing fields", "withdrawalRequestId is required", 400);
+            return sendError(res, "withdrawalRequestId is required", "Missing fields", 400);
         }
 
         // Load request
@@ -1077,29 +1074,29 @@ export async function approveProsperaTransferRequest(req, res) {
         });
 
         if (!withdrawalRequest) {
-            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+            return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
         if (withdrawalRequest.requestType !== "TRANSFER") {
-            return sendError(res, "Invalid Request", "Only TRANSFER type withdrawals can be approved here", 400);
+            return sendError(res, "Only TRANSFER type withdrawals can be approved here", "Invalid Request", 400);
         }
 
         // Ensure it's ready for admin approval
         if (withdrawalRequest.status !== "AWAITING_ADMIN_APPROVAL") {
             return sendError(
                 res,
-                "Invalid Request",
                 `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawalRequest.status}`,
+                "Invalid Request",
                 400
             );
         }
 
         if (!withdrawalRequest.emailVerified) {
-            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+            return sendError(res, "Email OTP not verified", "Not Verified", 400);
         }
 
         if (!withdrawalRequest.mfaVerified) {
-            return sendError(res, "Not Verified", "MFA not verified", 400);
+            return sendError(res, "MFA not verified", "Not Verified", 400);
         }
 
         const senderUser = await prisma.user.findUnique({
@@ -1548,18 +1545,18 @@ export async function approveCryptoWithdrawalRequest(req, res) {
         if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
             return sendError(
                 res,
-                "Invalid Request",
                 `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
                 400
             );
         }
 
         if (!withdrawal.emailVerified) {
-            return sendError(res, "Not Verified", "Email OTP not verified", 400);
+            return sendError(res, "Email OTP not verified", "Not Verified", 400);
         }
 
         if (!withdrawal.mfaVerified) {
-            return sendError(res, "Not Verified", "MFA not verified", 400);
+            return sendError(res, "MFA not verified", "Not Verified", 400);
         }
 
         const tokenNetwork = await prisma.tokenNetwork.findUnique({
@@ -2719,7 +2716,7 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
         if (!withdrawalRequestId || !otp) {
-            return sendError(res, "Missing fields", "withdrawalRequestId and otp are required", 400);
+            return sendError(res, "withdrawalRequestId and otp are required", "Missing fields", 400);
         }
 
         // Fetch withdrawal request
@@ -2728,11 +2725,11 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         });
 
         if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
-            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+            return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
         if (withdrawalRequest.emailVerified) {
-            return sendError(res, "Already Verified", "Email OTP already verified", 400);
+            return sendError(res, "Email OTP already verified", "Already Verified", 400);
         }
 
         const user = await prisma.user.findUnique({
@@ -2751,7 +2748,7 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         });
 
         if (!record) {
-            return sendError(res, 'OTP not found", "No OTP found for withdrawal', 401);
+            return sendError(res, "No OTP found for withdrawal", "OTP not found", 401);
         }
 
         if (new Date(record.expiresAt) < new Date()) {
@@ -2760,7 +2757,7 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         }
 
         if (record.code !== otp) {
-            return sendError(res, "Invalid OTP", "The provided OTP is incorrect", 400);
+            return sendError(res, "The provided OTP is incorrect", "Invalid OTP", 400);
         }
 
         // Mark emailVerified = true
@@ -2788,9 +2785,18 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
                 where: { id: updatedWithdrawal.transactionId },
             });
 
-            extraData = {
-                transaction,
-            };
+            if (transaction.paymentMethod === "BANK_TRANSFER") {
+                const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
+                extraData.bankAccount = bankAccount;
+
+            }
+            else if(transaction.paymentMethod === "CARD") {
+                const userCard = await getDecryptedCard(updatedWithdrawal?.destinationCardId, userId);
+                extraData.userCard = userCard;
+
+            }
+
+            extraData.transaction = transaction;
 
             message = "Email and MFA both verified. Ready for admin approval.";
         } else {
@@ -2806,7 +2812,7 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         );
     } catch (error) {
         console.error(error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 
@@ -3048,7 +3054,7 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
 
         if (!withdrawalRequestId || !mfaCode) {
-            return sendError(res, "Missing fields", "withdrawalRequestId and mfaCode are required", 400);
+            return sendError(res, "withdrawalRequestId and mfaCode are required", "Missing fields", 400);
         }
 
         // Fetch withdrawal request
@@ -3057,11 +3063,11 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         });
 
         if (!withdrawalRequest || withdrawalRequest.userId !== userId) {
-            return sendError(res, "Not Found", "Withdrawal request not found", 404);
+            return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
         if (withdrawalRequest.mfaVerified) {
-            return sendError(res, "Already Verified", "MFA already verified", 400);
+            return sendError(res, "MFA already verified", "Already Verified", 400);
         }
 
         // Fetch user MFA secret
@@ -3071,7 +3077,7 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         });
 
         if (!user || !user.mfaSecret) {
-            return sendError(res, "MFA Not Enabled", "MFA not set up for this user", 400);
+            return sendError(res, "MFA not set up for this user", "MFA Not Enabled", 400);
         }
 
         // Verify MFA Code using speakeasy
@@ -3083,7 +3089,7 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         });
 
         if (!verified) {
-            return sendError(res, "Invalid Code", "MFA code is incorrect", 401);
+            return sendError(res, "MFA code is incorrect", "Invalid Code", 401);
         }
 
         // Update MFA verified first
@@ -3108,9 +3114,19 @@ export async function verifyFiatWithdrawalMfa(req, res) {
                 where: { id: updatedWithdrawal.transactionId },
             });
 
-            extraData = {
-                transaction,
-            };
+
+            if (transaction.paymentMethod === "BANK_TRANSFER") {
+                const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
+                extraData.bankAccount = bankAccount;
+
+            }
+            else if(transaction.paymentMethod === "CARD") {
+                const userCard = await getDecryptedCard(updatedWithdrawal?.destinationCardId, userId);
+                extraData.userCard = userCard;
+
+            }
+
+            extraData.transaction = transaction;
 
             message = "Email and MFA both verified. Ready for admin approval.";
         } else {
@@ -3125,8 +3141,8 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             message
         );
     } catch (error) {
-        console.error(error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        logger.error("Error in verifyFiatWithdrawalMfa:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
 

@@ -51,7 +51,14 @@ export default async function userAuth(req, res, next) {
         }
 
         // 2. Set the current session to true and update lastActive
-        
+        await prisma.userSession.update({
+            where: {
+                id: sessionId,
+            },
+            data: {
+                lastActive: new Date()
+            },
+        })
 
         req.user = decoded;
         next();

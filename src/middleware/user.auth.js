@@ -50,31 +50,8 @@ export default async function userAuth(req, res, next) {
             return sendError(res, null, 'User not found', 401);
         }
 
-        await prisma.$transaction([
-            // 1. Set all other sessions to false
-            prisma.userSession.updateMany({
-                where: {
-                    userId,
-                    NOT: {
-                        id: sessionId,
-                    },
-                },
-                data: {
-                    isCurrent: false,
-                },
-            }),
-
-            // 2. Set the current session to true and update lastActive
-            prisma.userSession.update({
-                where: {
-                    id: sessionId,
-                },
-                data: {
-                    lastActive: new Date(),
-                    isCurrent: true,
-                },
-            }),
-        ]);
+        // 2. Set the current session to true and update lastActive
+        
 
         req.user = decoded;
         next();

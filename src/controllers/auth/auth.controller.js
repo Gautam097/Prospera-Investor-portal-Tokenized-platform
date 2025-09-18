@@ -2443,7 +2443,7 @@ export async function refreshAccessToken(req, res) {
         const token = await handleRefreshToken(req, res);
         return sendSuccess(res, token, 'Token refreshed', 200);
     } catch (error) {
-        logger.error('getSecurityQuestionsForRegisteration Error:', error);
+        logger.error('refreshAccessToken Error:', error);
         return sendError(res, error.message, 'Internal Server Error', 500);
     }
 }

@@ -542,7 +542,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
                 select: { id: true, name: true, email: true, prosperaId: true },
             });
 
-            const transaction = await prisma.fiatTransaction.findUnique({
+            const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 

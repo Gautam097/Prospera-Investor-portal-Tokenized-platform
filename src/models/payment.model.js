@@ -132,6 +132,29 @@ export async function getDecryptedCard(cardId, userId) {
     };
 }
 
+export async function getEncryptedCardById(cardId, userId) {
+    const card = await prisma.userCard.findFirst({
+        where: {
+            id: cardId,
+            userId,
+            isActive: true,
+        },
+    });
+
+    if (!card) return null;
+
+    return {
+        id: card.id,
+        cardNumber: `**** **** **** ${card.lastFourDigits}`,
+        cardHolderName: card.cardHolderName,
+        expiryMonth: card.expiryMonth,
+        expiryYear: card.expiryYear,
+        cardType: card.cardType,
+        seonSecurityScore: card.seonSecurityScore,
+        isVerified: card.isVerified,
+    };
+}
+
 export async function checkDuplicateAccount(userId, accountNumber, hashedRouting) {
     // Note: This is challenging with encrypted account numbers
     // You might need to decrypt existing accounts or use a different approach

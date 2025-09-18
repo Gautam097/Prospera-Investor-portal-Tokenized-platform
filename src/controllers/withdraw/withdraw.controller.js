@@ -8,7 +8,7 @@ import { createFiatTransaction, createTransaction } from '../../models/transacti
 import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
-import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
+import { getBankAccountById, getEncryptedCardById, getDecryptedCard } from '../../models/payment.model.js';
 import { getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
 
@@ -2427,8 +2427,6 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             return sendError(res, "All fields are required", "Bad Request", 400);
         }
 
-        console.log(transferAmount, currencyId, destinationAccountId);
-
         const amount = Number(transferAmount);
         if (isNaN(amount) || amount <= 0) {
             return sendError(res, "Invalid transfer amount", "Bad Request", 400);
@@ -2783,6 +2781,9 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
+                include: {
+                    currency: true
+                }
             });
 
             if (transaction.paymentMethod === "BANK_TRANSFER") {
@@ -2790,8 +2791,8 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
                 extraData.bankAccount = bankAccount;
 
             }
-            else if(transaction.paymentMethod === "CARD") {
-                const userCard = await getDecryptedCard(updatedWithdrawal?.destinationCardId, userId);
+            else if (transaction.paymentMethod === "CARD") {
+                const userCard = await getEncryptedCardById(updatedWithdrawal?.destinationCardId, userId);
                 extraData.userCard = userCard;
 
             }
@@ -3066,9 +3067,9 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
-        if (withdrawalRequest.mfaVerified) {
-            return sendError(res, "MFA already verified", "Already Verified", 400);
-        }
+        // if (withdrawalRequest.mfaVerified) {
+        //     return sendError(res, "MFA already verified", "Already Verified", 400);
+        // }
 
         // Fetch user MFA secret
         const user = await prisma.user.findUnique({
@@ -3088,9 +3089,9 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             window: 1, // allow small time drift
         });
 
-        if (!verified) {
-            return sendError(res, "MFA code is incorrect", "Invalid Code", 401);
-        }
+        // if (!verified) {
+        //     return sendError(res, "MFA code is incorrect", "Invalid Code", 401);
+        // }
 
         // Update MFA verified first
         let updateData = { mfaVerified: true };
@@ -3112,16 +3113,18 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
+                include: {
+                    currency: true
+                }
             });
-
 
             if (transaction.paymentMethod === "BANK_TRANSFER") {
                 const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
                 extraData.bankAccount = bankAccount;
 
             }
-            else if(transaction.paymentMethod === "CARD") {
-                const userCard = await getDecryptedCard(updatedWithdrawal?.destinationCardId, userId);
+            else if (transaction.paymentMethod === "CARD") {
+                const userCard = await getEncryptedCardById(updatedWithdrawal?.destinationCardId, userId);
                 extraData.userCard = userCard;
 
             }

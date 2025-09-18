@@ -2229,7 +2229,7 @@ export async function verifyMfaAndLogin(req, res) {
             },
         });
 
-        if (activeSessions.length >= 3) {
+        if (activeSessions.length > 7) {
             const oldestSession = activeSessions[0];
             await prisma.userSession.delete({
                 where: {

@@ -2223,14 +2223,13 @@ export async function verifyMfaAndLogin(req, res) {
         const activeSessions = await prisma.userSession.findMany({
             where: {
                 userId: user.id,
-                isCurrent: true,
             },
             orderBy: {
                 createdAt: 'asc',
             },
         });
 
-        if (activeSessions.length >= 3) {
+        if (activeSessions.length > 7) {
             const oldestSession = activeSessions[0];
             await prisma.userSession.delete({
                 where: {

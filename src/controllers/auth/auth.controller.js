@@ -2223,7 +2223,6 @@ export async function verifyMfaAndLogin(req, res) {
         const activeSessions = await prisma.userSession.findMany({
             where: {
                 userId: user.id,
-                isCurrent: true,
             },
             orderBy: {
                 createdAt: 'asc',

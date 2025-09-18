@@ -584,16 +584,16 @@ export async function getDevice(req, res) {
     });
 
     // Deduplicate by browser + IP combo
-    const uniqueSessions = [];
-    const seenKeys = new Set();
-    for (const s of sessions) {
-      const key = `${s.browser}-${s.ipAddress}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        uniqueSessions.push(s);
-      }
-    }
-    sessions = uniqueSessions.slice(skip, skip + limit);
+    // const uniqueSessions = [];
+    // const seenKeys = new Set();
+    // for (const s of sessions) {
+    //   const key = `${s.browser}-${s.ipAddress}`;
+    //   if (!seenKeys.has(key)) {
+    //     seenKeys.add(key);
+    //     uniqueSessions.push(s);
+    //   }
+    // }
+    // sessions = uniqueSessions.slice(skip, skip + limit);
 
     // Identify current session using IP + Browser
     sessions = sessions.map(s => ({

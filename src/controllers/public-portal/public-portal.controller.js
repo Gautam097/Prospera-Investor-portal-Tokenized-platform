@@ -22,7 +22,7 @@ export const getZohoAccessToken = async (req, res) => {
         const data = await response.json();
 
         // Return Zoho access token response
-        return sendSuccess(res, data, 'Zoho access token fetched successfully',  200);
+        return sendSuccess(res, data, 'Zoho access token fetched successfully', 200);
     } catch (err) {
         logger.error('Zoho Auth Error:', err);
         return sendError(res, 'Failed to fetch Zoho access token', 'Server Error', 500);
@@ -39,7 +39,7 @@ export const getZohoArticles = async (req, res) => {
 
         const token = authHeader.split(' ')[1];
 
-        // 2. Fetch Zoho Articles
+        // 2. Fetch Zoho Articles list
         const articlesResponse = await fetch(`https://desk.zoho.in/api/v1/articles`, {
             method: "GET",
             headers: {
@@ -55,8 +55,33 @@ export const getZohoArticles = async (req, res) => {
 
         const articlesData = await articlesResponse.json();
 
-        // 3. Return Articles
-        return sendSuccess(res, articlesData, 'Zoho articles fetched successfully', 200);
+        // 3. Fetch full details for each article
+        const fullArticles = await Promise.all(
+            articlesData.data.map(async (article) => {
+                const detailResp = await fetch(`https://desk.zoho.in/api/v1/articles/${article.id}`, {
+                    method: "GET",
+                    headers: {
+                        "Authorization": `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                });
+
+                if (detailResp.ok) {
+                    const detailData = await detailResp.json();
+                    return {
+                        ...article,
+                        content: detailData.answer,       // full HTML content
+                    };
+                }
+
+                // fallback: return the truncated version if detail call fails
+                return article;
+            })
+        );
+
+        // 4. Return full articles
+        return sendSuccess(res, { data: fullArticles }, 'Zoho articles fetched successfully', 200);
+
     } catch (err) {
         logger.error("Zoho Articles Fetch Error:", err);
         return sendError(res, 'Failed to fetch Zoho articles', 'Server Error', 500);

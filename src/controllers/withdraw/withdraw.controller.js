@@ -542,7 +542,7 @@ export async function verifyWithdrawalEmailOtp(req, res) {
                 select: { id: true, name: true, email: true, prosperaId: true },
             });
 
-            const transaction = await prisma.fiatTransaction.findUnique({
+            const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 
@@ -3067,9 +3067,9 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             return sendError(res, "Withdrawal request not found", "Not Found", 404);
         }
 
-        // if (withdrawalRequest.mfaVerified) {
-        //     return sendError(res, "MFA already verified", "Already Verified", 400);
-        // }
+        if (withdrawalRequest.mfaVerified) {
+            return sendError(res, "MFA already verified", "Already Verified", 400);
+        }
 
         // Fetch user MFA secret
         const user = await prisma.user.findUnique({
@@ -3089,9 +3089,9 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             window: 1, // allow small time drift
         });
 
-        // if (!verified) {
-        //     return sendError(res, "MFA code is incorrect", "Invalid Code", 401);
-        // }
+        if (!verified) {
+            return sendError(res, "MFA code is incorrect", "Invalid Code", 401);
+        }
 
         // Update MFA verified first
         let updateData = { mfaVerified: true };

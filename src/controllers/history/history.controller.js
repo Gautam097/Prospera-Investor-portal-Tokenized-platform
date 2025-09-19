@@ -581,7 +581,25 @@ export async function getDevice(req, res) {
       where: { userId },
       orderBy: { lastActive: "desc" }, // latest first
       take: 7,
-    });
+    }); 
+
+    // let refreshToken = req.cookies?.refreshToken;
+
+    // if (!refreshToken && req.headers.authorization) {
+    //     const authHeader = req.headers.authorization;
+    //     if (authHeader.startsWith('Bearer ')) {
+    //         refreshToken = authHeader.split(' ')[1];
+    //     }
+    // }
+
+    // if (!refreshToken) {
+    //     throw new Error('No refresh token provided');
+    // }
+
+    // const decoded = verifyRefreshToken(refreshToken);
+    // if (!decoded) {
+    //     throw new Error('Invalid or expired refresh token');
+    // }
 
     // Deduplicate by browser + IP combo
     // const uniqueSessions = [];

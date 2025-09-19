@@ -60,6 +60,7 @@ export default async function userAuth(req, res, next) {
             },
         })
 
+
         req.user = decoded;
         next();
     } catch (error) {

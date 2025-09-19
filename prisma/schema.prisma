@@ -816,6 +816,7 @@ model CryptoTransaction {
   type                CryptoTransactionType
   status              CryptoTransactionStatus
 
+  fromAmount          Decimal?     @db.Decimal(36, 18)
   amount              Decimal      @db.Decimal(36, 18)
   fee                 Decimal?     @db.Decimal(36, 18)
 
@@ -928,6 +929,7 @@ model FiatTransaction {
   type              FiatTransactionType   // DEPOSIT, WITHDRAWAL, PURCHASE, REFUND
   status            FiatTransactionStatus // PENDING, SUCCESS, FAILED, CANCELLED
 
+  fromAmount        Decimal?    @db.Decimal(36, 18)  // Fiat amount
   amount            Decimal     @db.Decimal(18, 2)  // Fiat amount
   currencyId        String
   currency          SupportedCurrency @relation(fields: [currencyId], references: [id])

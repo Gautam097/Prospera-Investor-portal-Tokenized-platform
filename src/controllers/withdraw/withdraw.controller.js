@@ -285,6 +285,126 @@ export async function initiateProsperaTransfer(req, res) {
     }
 }
 
+async function executeProsperaTransferTransaction({ withdrawalRequestId, userId }) {
+    return prisma.$transaction(
+        async (tx) => {
+            // Re-read withdrawal request
+            const wr = await tx.cryptoWithdrawalRequest.findUnique({
+                where: { id: withdrawalRequestId },
+                include: { transaction: true },
+            });
+
+            if (!wr) throw new Error("Withdrawal request not found");
+
+            const transferAmount = wr.amount;
+            const senderId = wr.userId;
+
+            // Ensure sender holdings exist
+            const sender = await tx.tokenHoldings.findUnique({
+                where: { userId: senderId },
+                select: { liquidTokens: true },
+            });
+
+            if (!sender) {
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Sender token account not found");
+            }
+
+            if (sender.liquidTokens.lt(transferAmount)) {
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Insufficient balance");
+            }
+
+            // 🔹 Fetch recipient user by prosperaId
+            const recipientUser = await tx.user.findUnique({
+                where: { prosperaId: wr.destination },
+                select: { id: true },
+            });
+            if (!recipientUser) {
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Recipient account not found");
+            }
+
+            // 🔹 Fetch recipient vault
+            const recipientVault = await tx.userVault.findFirst({
+                where: { userId: recipientUser.id },
+            });
+            if (!recipientVault) {
+                await tx.cryptoWithdrawalRequest.update({
+                    where: { id: wr.id },
+                    data: { status: "FAILED", processedAt: new Date() },
+                });
+                throw new Error("Recipient vault not found");
+            }
+
+            // Deduct from sender
+            await tx.tokenHoldings.update({
+                where: { userId: senderId },
+                data: { liquidTokens: { decrement: transferAmount } },
+            });
+
+            // Credit recipient
+            await tx.tokenHoldings.upsert({
+                where: { userId: recipientUser.id },
+                update: { liquidTokens: { increment: transferAmount } },
+                create: { userId: recipientUser.id, liquidTokens: transferAmount },
+            });
+
+            // Mark withdrawal request completed
+            await tx.cryptoWithdrawalRequest.update({
+                where: { id: wr.id },
+                data: {
+                    status: "COMPLETED",
+                    updatedAt: new Date(),
+                },
+            });
+
+            // Update related transaction
+            await tx.cryptoTransaction.update({
+                where: { id: wr.transactionId },
+                data: {
+                    status: "COMPLETED",
+                    updatedAt: new Date(),
+                    metadata: {
+                        ...(wr.transaction?.metadata ?? {})
+                    },
+                },
+            });
+
+            // Get latest admin session
+            const latestSessions = await getUserLatestSession(userId);
+
+            // Create mirrored recipient transaction
+            await createTransaction({
+                userId: recipientUser.id,
+                vaultId: recipientVault.id,
+                tokenNetworkId: wr.tokenNetworkId,
+                type: "TRANSFER",
+                status: "COMPLETED",
+                amount: transferAmount,
+                sessionId: latestSessions.id,
+                metadata: {
+                    withdrawalRequestId: wr.id,
+                    role: "RECIPIENT",
+                },
+            });
+        },
+        {
+            maxWait: 10000,
+            timeout: 20000,
+        }
+    );
+}
+
 /**
  * @swagger
  * /withdraw/verify-email:
@@ -525,7 +645,12 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         // Mark emailVerified = true
         const updatedWithdrawal = await prisma.cryptoWithdrawalRequest.update({
             where: { id: withdrawalRequestId },
-            data: { emailVerified: true },
+            data: {
+                emailVerified: true,
+                status: withdrawalRequest.mfaVerified
+                    ? "PROCESSING"
+                    : "PENDING_VERIFICATION",
+            },
         });
 
         // Consume OTP (delete after success)
@@ -536,6 +661,11 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            await executeProsperaTransferTransaction({
+                withdrawalRequestId,
+                userId,
+            });
+
             // Fetch receiver user + transaction
             const receiverUser = await prisma.user.findUnique({
                 where: { prosperaId: updatedWithdrawal.destination },
@@ -551,11 +681,9 @@ export async function verifyWithdrawalEmailOtp(req, res) {
                 transaction,
             };
 
-            message = "Email and MFA both verified. Ready for admin approval.";
+            message = "Email + MFA verified. Transfer executed successfully.";
         } else {
-            message = updatedWithdrawal.mfaVerified
-                ? "Email verified successfully. MFA already verified."
-                : "Email verified successfully. MFA is still pending.";
+            message = 'MFA verified successfully. Email OTP still pending.';
         }
 
         return sendSuccess(
@@ -944,7 +1072,7 @@ export async function verifyWithdrawalMfa(req, res) {
             return sendError(res, "MFA not set up for this user", "MFA Not Enabled", 400);
         }
 
-        // Verify MFA Code using speakeasy
+        // Verify MFA Code
         const verified = speakeasy.totp.verify({
             secret: user.mfaSecret,
             encoding: "base32",
@@ -961,16 +1089,21 @@ export async function verifyWithdrawalMfa(req, res) {
             where: { id: withdrawalRequestId },
             data: {
                 mfaVerified: true,
-                status: 'AWAITING_ADMIN_APPROVAL'
+                status: withdrawalRequest.emailVerified
+                    ? "PROCESSING"
+                    : "PENDING_VERIFICATION",
             },
         });
 
-        // Response depends on email verification status
         let extraData = {};
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
-            // Fetch receiver user + transaction
+            await executeProsperaTransferTransaction({
+                withdrawalRequestId,
+                userId,
+            });
+
             const receiverUser = await prisma.user.findUnique({
                 where: { prosperaId: updatedWithdrawal.destination },
                 select: { id: true, name: true, email: true, prosperaId: true },
@@ -980,16 +1113,10 @@ export async function verifyWithdrawalMfa(req, res) {
                 where: { id: updatedWithdrawal.transactionId },
             });
 
-            extraData = {
-                receiverUser,
-                transaction,
-            };
-
-            message = "Email and MFA both verified. Ready for admin approval.";
+            extraData = { receiverUser, transaction };
+            message = "Email + MFA verified. Transfer executed successfully.";
         } else {
-            message = updatedWithdrawal.emailVerified
-                ? "MFA verified successfully. Email OTP already verified."
-                : "MFA verified successfully. Email OTP is still pending.";
+            message = 'MFA verified successfully. Email OTP still pending.';
         }
 
         return sendSuccess(
@@ -1539,6 +1666,10 @@ export async function approveCryptoWithdrawalRequest(req, res) {
 
         if (!withdrawal) {
             return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        if (withdrawal.requestType !== "WITHDRAW") {
+            return sendError(res, "Only WITHDRAW type withdrawals can be approved here", "Invalid Request", 400);
         }
 
         // Ensure it's ready for admin approval
@@ -2267,6 +2398,10 @@ export async function approveCryptoConvertRequest(req, res) {
 
         if (!withdrawal) {
             return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        if (withdrawal.requestType !== "CONVERT") {
+            return sendError(res, "Only CONVERT type withdrawals can be approved here", "Invalid Request", 400);
         }
 
         // Ensure it's ready for admin approval

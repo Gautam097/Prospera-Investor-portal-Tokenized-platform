@@ -2318,9 +2318,9 @@ export async function getUserWithdrawRequests(req, res) {
 export async function initiateCryptoConvertRequest(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
-        const { fromTokenId, fromNetworkId, toTokenId, toNetworkId, amount } = req.body;
+        const { toTokenId, toNetworkId, amount } = req.body;
 
-        if (!fromTokenId || !fromNetworkId || !toTokenId || !toNetworkId || !amount) {
+        if (!toTokenId || !toNetworkId || !amount) {
             return sendError(res, "All fields are required", "Bad Request", 400);
         }
 
@@ -2328,7 +2328,7 @@ export async function initiateCryptoConvertRequest(req, res) {
             return sendError(res, "Invalid conversion amount", "Bad Request", 400);
         }
 
-        const fromTokenNetwork = await getTokenNetwork(fromTokenId, fromNetworkId);
+        const fromTokenNetwork = await getPusdTokenNetworkId();
         if (!fromTokenNetwork) {
             return sendError(res, "Invalid from token or network", "Bad Request", 400);
         }
@@ -2377,7 +2377,29 @@ export async function initiateCryptoConvertRequest(req, res) {
             },
         });
 
-        return sendSuccess(res, conversion, "Conversion request initiated", 201);
+        const latestSesion = await getUserLatestSession(userId);
+
+        const transaction = await createTransaction({
+            userId,
+            vaultId: userVault.id,
+            tokenNetworkId: toTokenNetwork.id,
+            type: "CONVERT",
+            status: "PENDING",
+            amount: new Decimal(amount),
+            destinationAddress: destination,
+            sessionId: latestSesion?.id,
+        });
+
+        await prisma.cryptoWithdrawalRequest.update({
+            whrere: {
+                id: conversion.id
+            },
+            data: {
+                transactionId: transaction.id
+            }
+        })
+
+        return sendSuccess(res, { conversion, transaction }, "Conversion request initiated", 201);
     } catch (error) {
         console.error(error);
         return sendError(res, "Server Error", "Something went wrong", 500);
@@ -2412,8 +2434,8 @@ export async function approveCryptoConvertRequest(req, res) {
         if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
             return sendError(
                 res,
-                "Invalid Request",
                 `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
                 400
             );
         }
@@ -2440,18 +2462,28 @@ export async function approveCryptoConvertRequest(req, res) {
             return sendError(res, "Token network not found", "Bad Request", 400);
         }
 
-        const adminVaultId = await getAdminVaultId();
+        const vault = await prisma.userVault.findUnique({
+            where: { userId }
+        });
 
-        // 2. Initiate Fireblocks transfer
+        const pusdHolding = await prisma.tokenHoldings.findUnique({
+            where: { userId }
+        });
 
+        if (pusdHolding.liquidTokens.lt(withdrawal.amount)) {
+            return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
 
-        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
-        // const updated = await prisma.cryptoWithdrawalRequest.update({
-        //     where: { id: withdrawalId },
-        //     data: {
-        //         status: "PROCESSING",
-        //     },
-        // });
+        const receivingWallet = await prisma.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: vault.id,
+                    tokenNetworkId: toTokenNetwork.id,
+                },
+            }
+        });
+
+        
 
         return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
     } catch (error) {

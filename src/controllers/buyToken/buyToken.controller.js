@@ -505,70 +505,98 @@ export async function initiateBuyToken(req, res) {
     const { userId } = req.user;
     const { tokenId, networkId, amountToken } = req.body;
 
+    // 1. Validate input
     if (!tokenId || !networkId || !amountToken) {
-      return sendError(res, "Missing fields", "Bad Request", 400);
+      return sendError(res, "All fields are required", "Bad Request", 400);
     }
 
     if (isNaN(amountToken) || parseFloat(amountToken) <= 0) {
-      return sendError(res, "Invalid amount", "Bad Request", 400);
+      return sendError(res, "Invalid purchase amount", "Bad Request", 400);
     }
 
-    // 1. Validate tokenNetwork
-    const tokenNetwork = await prisma.tokenNetwork.findUnique({
-      where: { tokenId_networkId: { tokenId: tokenId, networkId: networkId } },
-      include: { token: true, network: true },
-    });
-    console.log("tokenNetwork =====>>>>>", tokenNetwork)
-
+    // 2. Get tokenNetwork
+    const tokenNetwork = await getTokenNetwork(tokenId, networkId);
     if (!tokenNetwork) {
-      throw new Error(`TokenNetwork not found for id: ${tokenId}`);
+      return sendError(res, "Invalid token or network", "Bad Request", 400);
     }
 
-    // 2. Get user vault
+    // 3. Get user vault
     const userVault = await prisma.userVault.findUnique({
       where: { userId },
+      select: { id: true },
     });
+
     if (!userVault) {
-      throw new Error("User vault not found for this user");
+      return sendError(res, "User vault not found", "Not Found", 404);
     }
 
-    console.log("user vault 712 ====>>", userVault);
-    // 3. Create Fireblocks deposit address (unique for this purchase)
-    const fbDeposit = await fireblocks.generateNewAddress(
-      userVault.fireblocksId,
-      tokenNetwork.fireblocksAssetId,
-      `Deposit address for token purchase`,
-      `buy-${userId}-${Date.now()}`
-    );
+    // 4. Check balance
+    const wallet = await prisma.wallet.findUnique({
+      where: {
+        userVaultId_tokenNetworkId: {
+          userVaultId: userVault.id,
+          tokenNetworkId: tokenNetwork.id,
+        },
+      },
+    });
 
-    console.log("Generated address:", fbDeposit);
-
-    if (!fbDeposit?.address) {
-      return sendError(res, "Failed to create deposit address", "Fireblocks Error", 500);
+    if (!wallet || wallet.amount.lt(amountToken)) {
+      return sendError(res, "Insufficient balance", "Bad Request", 400);
     }
 
-    // 4. Create pending purchase record
+    // 5. Create pending token purchase record
     const purchase = await prisma.tokenPurchase.create({
       data: {
         userId,
         tokenNetworkId: tokenNetwork.id,
         amountToken: new Decimal(amountToken),
         status: "PENDING",
-        depositAddress: fbDeposit.address,
       },
     });
 
-    return sendSuccess(res, {
-      purchaseId: purchase.id,
-      depositAddress: fbDeposit.address,
-      assetId: tokenNetwork.fireblocksAssetId,
-      amountToken,
-    }, "Buy token request created. Please transfer funds to the deposit address.");
+    // Fireblocks transaction payload
+    const txPayload = {
+      assetId: tokenNetwork.fireblocksAssetId, // token being spent
+      source: {
+        type: "VAULT_ACCOUNT",
+        id: userVault.id, // user's vault ID
+      },
+      destination: {
+        type: "VAULT_ACCOUNT",
+        id: process.env.SYSTEM_PUSD_VAULT_ID, // 🔑 system vault where PUSD is held
+      },
+      amount: amountToken.toString(),
+      extraParameters: {
+        customerRefId: purchase.id, // track this in webhook
+      },
+    };
+
+    const fireblocksTx = await fireblocks.createTransaction(txPayload);
+
+    // 6. Save fireblocksTx ID for reference
+    await prisma.tokenPurchase.update({
+      where: { id: purchase.id },
+      data: {
+        fireblocksTransactionId: fireblocksTx.id,
+      },
+    });
+
+    return sendSuccess(
+      res,
+      {
+        purchaseId: purchase.id,
+        fireblocksTransactionId: fireblocksTx.id,
+        assetId: tokenNetwork.fireblocksAssetId,
+        amountToken,
+      },
+      "Buy token request initiated successfully"
+    );
   } catch (error) {
     console.error("initiateBuyToken error:", error);
     return sendError(res, "Server Error", "Failed to initiate buy token", 500);
   }
 }
+
 
 export async function buyTokenFiat(req, res) {
   try {
@@ -653,11 +681,11 @@ export async function buyTokenFiat(req, res) {
     }
 
     const sessions = await prisma.userSession.findMany({
-        where: { userId: userId},
-        orderBy: { lastActive: 'desc' },
+      where: { userId: userId },
+      orderBy: { lastActive: 'desc' },
     });
 
-    const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+    const latestSesion = sessions.length > 0 ? sessions[0] : null;
     const currentSession = latestSesion ? latestSesion.id : null;
 
     // Execute within a transaction
@@ -668,8 +696,8 @@ export async function buyTokenFiat(req, res) {
         vaultId: vault.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount,
-        fromAmount: amountToken,
+        amount: usdValue, //  store converted USD value
+        fromAmount: amount, // actual fiat spent
         currencyId: supportedCurrency.id,
         paymentMethod: "BANK_TRANSFER",
         referenceId,
@@ -853,11 +881,11 @@ export async function buyTokenCrypto(req, res) {
       });
 
       const sessions = await prisma.userSession.findMany({
-          where: { userId: userId},
-          orderBy: { lastActive: 'desc' },
+        where: { userId: userId },
+        orderBy: { lastActive: 'desc' },
       });
 
-      const latestSesion  = sessions.length > 0 ? sessions[0] : null;
+      const latestSesion = sessions.length > 0 ? sessions[0] : null;
       const currentSession = latestSesion ? latestSesion.id : null;
       console.log(currentSession);
 
@@ -867,8 +895,8 @@ export async function buyTokenCrypto(req, res) {
         tokenNetworkId: tokenNetwork.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: totalCost,
-        fromAmount : amountToken,
+        amount: usdValue.toFixed(8),     //  USD value of the crypto spent
+        fromAmount: totalCost.toFixed(8), //  actual crypto spent (ETH/BTC/etc.)
         txHash,
         metadata,
         sessionId: currentSession,

@@ -661,10 +661,12 @@ export async function verifyWithdrawalEmailOtp(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
-            await executeProsperaTransferTransaction({
-                withdrawalRequestId,
-                userId,
-            });
+            if (updatedWithdrawal.requestType === 'TRANSFER') {
+                await executeProsperaTransferTransaction({
+                    withdrawalRequestId,
+                    userId,
+                });
+            }
 
             // Fetch receiver user + transaction
             const receiverUser = await prisma.user.findUnique({
@@ -1099,10 +1101,12 @@ export async function verifyWithdrawalMfa(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
-            await executeProsperaTransferTransaction({
-                withdrawalRequestId,
-                userId,
-            });
+            if (updatedWithdrawal.requestType === 'TRANSFER') {
+                await executeProsperaTransferTransaction({
+                    withdrawalRequestId,
+                    userId,
+                });
+            }
 
             const receiverUser = await prisma.user.findUnique({
                 where: { prosperaId: updatedWithdrawal.destination },

@@ -2212,7 +2212,7 @@ export async function fireblockCryptoWebhook(req, res) {
                     id: event.data.extraParameters.customerRefId
                 }
             });
-            if (withdrawalRequest) {
+            if (withdrawalRequest && withdrawalRequest.requestType === 'WITHDRAW') {
                 return withdrawalRequestHandler(res, withdrawalRequest, event);
             }
         }

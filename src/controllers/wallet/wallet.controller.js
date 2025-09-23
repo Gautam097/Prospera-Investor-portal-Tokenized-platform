@@ -523,8 +523,8 @@ export async function getUserWalletDetails(req, res) {
  *           example: "DEPOSIT,WITHDRAWAL"
  *         description: |
  *           Comma-separated list of transaction types.
- *           - For crypto: DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE
- *           - For fiat: DEPOSIT, WITHDRAWAL, PURCHASE, REFUND
+ *           - For crypto: DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE, CONVERT, PURCHASE
+ *           - For fiat: DEPOSIT, WITHDRAWAL, PURCHASE, REFUND, CONVERT
  *       - in: query
  *         name: status
  *         schema:
@@ -754,7 +754,8 @@ export async function getUserRecentWalletTransactions(req, res) {
             // Crypto-specific filters
             const typeFilter = req.query.type
                 ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
-                : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE"];
+
+                : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE", "CONVERT", "PURCHASE"];
 
             const statusFilter = req.query.status
                 ? req.query.status.toUpperCase()
@@ -787,7 +788,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             ]);
 
             const cleanTransactions = transactions.map((tx) => {
-                const { ...rest } = tx;
+                const { metadata, ...rest } = tx;
                 return rest;
             });
 
@@ -804,7 +805,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             // Fiat-specific filters
             const typeFilter = req.query.type
                 ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
-                : ["DEPOSIT", "WITHDRAWAL", "PURCHASE", "REFUND"];
+                : ["DEPOSIT", "WITHDRAWAL", "PURCHASE", "REFUND", "CONVERT"];
 
             const statusFilter = req.query.status
                 ? req.query.status.toUpperCase()
@@ -831,7 +832,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             ]);
 
             const cleanTransactions = transactions.map((tx) => {
-                const { ...rest } = tx;
+                const { metadata, ...rest } = tx;
                 return rest;
             });
 

@@ -3,32 +3,63 @@ import { createZohoContactCreatedTemplate } from "../email/templates/index.js";
 import api from "./client.js";
 
 export async function findContactByEmail(email) {
-    const resp = await api.get("/contacts/search", { params: { email } });
-    return resp.data?.data?.[0] || null;
+    try {
+        const resp = await api.get("/contacts/search", { params: { email } });
+        return resp.data?.data?.[0] || null;
+    } catch (err) {
+        logger.error("Zoho findContactByEmail error:", err.response?.data || err.message);
+        throw new Error("Failed to search Zoho contact by email");
+    }
 }
 
 export async function zohoAccountCreation({ name, firstName, lastName, email, phone }) {
-    let contactDetails = await findContactByEmail(email);
-    if (!contactDetails) {
-        const newContact = await api.post("/contacts", {
-            firstName,
-            lastName,
-            email,
-            phone,
-        });
-        contactDetails = newContact.data;
+    try {
+        // Step 1: Check if contact exists
+        let contactDetails = await findContactByEmail(email);
+
+        // Step 2: Create if not exists
+        if (!contactDetails) {
+            try {
+                const newContact = await api.post("/contacts", {
+                    firstName,
+                    lastName,
+                    email,
+                    phone,
+                });
+                contactDetails = newContact.data;
+            } catch (err) {
+                logger.error("Zoho createContact error:", err.response?.data || err.message);
+                return { success: false, error: "Failed to create Zoho contact" };
+            }
+        }
+
+        // Step 3: Generate template
+        let template;
+        try {
+            template = await createZohoContactCreatedTemplate(name, contactDetails);
+        } catch (err) {
+            logger.error("Zoho template generation error:", err.message);
+            return { success: false, error: "Failed to create Zoho contact template" };
+        }
+
+        // Step 4: Send email
+        try {
+            await sendEmail({
+                to: email,
+                subject: template.subject,
+                textBody: template.textBody,
+                htmlBody: template.htmlBody,
+            });
+        } catch (err) {
+            logger.error("Zoho contact email send error:", err.message);
+            return { success: false, error: "Failed to send Zoho contact email" };
+        }
+
+        return { success: true, contactDetails };
+    } catch (err) {
+        logger.error("zohoAccountCreation unexpected error:", err.message);
+        return { success: false, error: "Zoho account creation failed due to unexpected error" };
     }
-
-    const template = await createZohoContactCreatedTemplate(name, contactDetails);
-
-    await sendEmail({
-        to: email,
-        subject: template.subject,
-        textBody: template.textBody,
-        htmlBody: template.htmlBody
-    });
-
-    return { success: true, contactDetails };
 }
 
 export async function createTicket({ subject, departmentId, contactId, description, priority = "High", status = "Open" }) {

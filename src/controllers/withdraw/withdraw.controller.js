@@ -5,7 +5,7 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { Prisma } from '@prisma/client';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
-import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
+import { getCryptoExchangeRate, getProsperaTokenprice, getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getEncryptedCardById, getDecryptedCard } from '../../models/payment.model.js';
@@ -405,6 +405,85 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
     );
 }
 
+async function executeCryptoConversion({ withdrawal }) {
+    return prisma.$transaction(async (tx) => {
+        // Deduct from PUSD holdings
+        await tx.tokenHoldings.update({
+            where: { userId: withdrawal.userId },
+            data: {
+                liquidTokens: { decrement: withdrawal.amount },
+            },
+        });
+
+        // Fetch linked transaction
+        const transaction = await tx.cryptoTransaction.findUnique({
+            where: { id: withdrawal.transactionId },
+        });
+
+        if (!transaction) {
+            throw new Error("Transaction not found for withdrawal");
+        }
+
+        // Fetch receiving wallet (based on userVault + destination network)
+        const vault = await tx.userVault.findUnique({
+            where: { userId: withdrawal.userId },
+        });
+
+        if (!vault) {
+            throw new Error("User vault not found");
+        }
+
+        const receivingWallet = await tx.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: vault.id,
+                    tokenNetworkId: withdrawal.destination, // destination is tokenNetworkId
+                },
+            },
+        });
+
+        if (!receivingWallet) {
+            throw new Error("Receiving wallet not found");
+        }
+
+        // Credit converted token to receiving wallet
+        await tx.wallet.update({
+            where: { id: receivingWallet.id },
+            data: {
+                amount: { increment: transaction.amount },
+            },
+        });
+
+        // Mark withdrawal as completed
+        const updatedWithdrawal = await tx.cryptoWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: {
+                status: "COMPLETED",
+                updatedAt: new Date(),
+            },
+        });
+
+        // Mark transaction as completed
+        await tx.cryptoTransaction.update({
+            where: { id: withdrawal.transactionId },
+            data: {
+                status: "COMPLETED",
+                updatedAt: new Date(),
+            },
+        });
+
+        return {
+            updatedWithdrawal,
+            receivingWalletId: receivingWallet.id,
+        };
+    },
+        {
+            maxWait: 10000,
+            timeout: 20000,
+        }
+    );
+}
+
 /**
  * @swagger
  * /withdraw/verify-email:
@@ -666,26 +745,27 @@ export async function verifyWithdrawalEmailOtp(req, res) {
                     withdrawalRequestId,
                     userId,
                 });
-            }
+                // Fetch receiver user + transaction
+                const receiverUser = await prisma.user.findUnique({
+                    where: { prosperaId: updatedWithdrawal.destination },
+                    select: { id: true, name: true, email: true, prosperaId: true },
+                });
 
-            // Fetch receiver user + transaction
-            const receiverUser = await prisma.user.findUnique({
-                where: { prosperaId: updatedWithdrawal.destination },
-                select: { id: true, name: true, email: true, prosperaId: true },
-            });
+                extraData.receiverUser = receiverUser;
+            }
+            else if (updatedWithdrawal.requestType === 'CONVERT') {
+                await executeCryptoConversion({ withdrawal: updatedWithdrawal })
+            }
 
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 
-            extraData = {
-                receiverUser,
-                transaction,
-            };
+            extraData.transaction = transaction;
 
-            message = "Email + MFA verified. Transfer executed successfully.";
+            message = "Email + MFA verified. Transaction executed successfully.";
         } else {
-            message = 'MFA verified successfully. Email OTP still pending.';
+            message = 'Email verified successfully. MFA still pending.';
         }
 
         return sendSuccess(
@@ -1106,19 +1186,24 @@ export async function verifyWithdrawalMfa(req, res) {
                     withdrawalRequestId,
                     userId,
                 });
-            }
+                // Fetch receiver user + transaction
+                const receiverUser = await prisma.user.findUnique({
+                    where: { prosperaId: updatedWithdrawal.destination },
+                    select: { id: true, name: true, email: true, prosperaId: true },
+                });
 
-            const receiverUser = await prisma.user.findUnique({
-                where: { prosperaId: updatedWithdrawal.destination },
-                select: { id: true, name: true, email: true, prosperaId: true },
-            });
+                extraData.receiverUser = receiverUser;
+            }
+            else if (updatedWithdrawal.requestType === 'CONVERT') {
+                await executeCryptoConversion({ withdrawal: updatedWithdrawal })
+            }
 
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
             });
 
-            extraData = { receiverUser, transaction };
-            message = "Email + MFA verified. Transfer executed successfully.";
+            extraData.transaction = transaction;
+            message = "Email + MFA verified. Transaction executed successfully.";
         } else {
             message = 'MFA verified successfully. Email OTP still pending.';
         }
@@ -2314,7 +2399,195 @@ export async function getUserWithdrawRequests(req, res) {
     }
 }
 
-// START crypto conversion request
+/**
+ * @swagger
+ * /withdraw/crypto/convert/request:
+ *   post:
+ *     summary: Initiate a crypto conversion request
+ *     description: Convert **PUSD** into another supported crypto token. The request creates a `CONVERT` withdrawal record, transaction entry, and sends an OTP for verification.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - toTokenId
+ *               - toNetworkId
+ *               - amount
+ *             properties:
+ *               toTokenId:
+ *                 type: string
+ *                 description: ID of the target token
+ *                 example: "cmer4ln2j00hpbm3y1m3krww1"
+ *               toNetworkId:
+ *                 type: string
+ *                 description: ID of the target token's network
+ *                 example: "cmer4ln2j00hpbm3y1m3krww1"
+ *               amount:
+ *                 type: number
+ *                 format: decimal
+ *                 description: Amount of PUSD to convert
+ *                 example: 1
+ *     responses:
+ *       201:
+ *         description: Conversion request initiated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Conversion request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     conversion:
+ *                       type: object
+ *                       description: The created conversion request
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfw1ihyt0002bmnoe8m1brhq"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         amount:
+ *                           type: string
+ *                           example: "1"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmett49kg0003bmyc1l283q8d"
+ *                         destination:
+ *                           type: string
+ *                           example: "cmer4ln2j00hpbm3y1m3krww1"
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING_VERIFICATION"
+ *                         requestType:
+ *                           type: string
+ *                           example: "CONVERT"
+ *                         transactionId:
+ *                           type: string
+ *                           nullable: true
+ *                         emailVerified:
+ *                           type: boolean
+ *                           example: false
+ *                         mfaVerified:
+ *                           type: boolean
+ *                           example: false
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-23T04:13:25.493Z"
+ *                     transaction:
+ *                       type: object
+ *                       description: The transaction record linked to this conversion
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfw1ijs30004bmnojqu8bwe9"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         vaultId:
+ *                           type: string
+ *                           example: "cmer14diu000ibm0a5nu7zez0"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmer4ln2j00hpbm3y1m3krww1"
+ *                         type:
+ *                           type: string
+ *                           example: "CONVERT"
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING"
+ *                         fromAmount:
+ *                           type: string
+ *                           example: "1"
+ *                         amount:
+ *                           type: string
+ *                           example: "1.001294380547881077"
+ *                         sessionId:
+ *                           type: string
+ *                           example: "cmfph3jx900206u070bknqrwy"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-23T04:13:27.844Z"
+ *       400:
+ *         description: Bad request (invalid input or balance/price error)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Bad Request
+ *                 message:
+ *                   type: string
+ *                   example: Insufficient balance
+ *       401:
+ *         description: Unauthorized (invalid/missing token or user not found)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       404:
+ *         description: User vault not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: User vault not found
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
+ */
 export async function initiateCryptoConvertRequest(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
@@ -2328,6 +2601,16 @@ export async function initiateCryptoConvertRequest(req, res) {
             return sendError(res, "Invalid conversion amount", "Bad Request", 400);
         }
 
+        // fetch sender user for email/phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true, prosperaId: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
         const fromTokenNetwork = await getPusdTokenNetworkId();
         if (!fromTokenNetwork) {
             return sendError(res, "Invalid from token or network", "Bad Request", 400);
@@ -2338,7 +2621,7 @@ export async function initiateCryptoConvertRequest(req, res) {
             return sendError(res, "Invalid to token or network", "Bad Request", 400);
         }
 
-        if (fromTokenNetwork.id === toTokenNetwork.id) {
+        if (fromTokenNetwork === toTokenNetwork.id) {
             return sendError(res, "From and To token networks must be different", "Bad Request", 400);
         }
 
@@ -2353,24 +2636,39 @@ export async function initiateCryptoConvertRequest(req, res) {
         }
 
         // 3. Get wallet inside that vault
-        const wallet = await prisma.wallet.findUnique({
+        const tokenHolding = await prisma.tokenHoldings.findUnique({
             where: {
-                userVaultId_tokenNetworkId: {
-                    userVaultId: userVault.id,
-                    tokenNetworkId: fromTokenNetwork.id,
-                },
+                userId
             },
         });
 
-        if (!wallet || wallet.amount.lt(amount)) {
+        if (!tokenHolding || tokenHolding.liquidTokens.lt(new Decimal(amount))) {
             return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        const pusdUsdValue = await getProsperaTokenprice();
+        const convertingTokenValue = await getCryptoExchangeRate(toTokenNetwork.tokenId);
+
+        if (!pusdUsdValue.price || isNaN(pusdUsdValue.price) || pusdUsdValue.price <= 0) {
+            return sendError(res, "Invalid PUSD price", "Bad Request", 400);
+        }
+
+        if (!convertingTokenValue || isNaN(convertingTokenValue) || convertingTokenValue <= 0) {
+            return sendError(res, "Invalid target token price", "Bad Request", 400);
+        }
+
+        const usdValue = new Decimal(amount).mul(new Decimal(pusdUsdValue.price));
+        const convertedAmount = usdValue.div(new Decimal(convertingTokenValue));
+
+        if (convertedAmount.lte(0) || !convertedAmount.isFinite()) {
+            return sendError(res, "Invalid conversion calculation", "Bad Request", 400);
         }
 
         // 3. Create conversion request
         const conversion = await prisma.cryptoWithdrawalRequest.create({
             data: {
                 userId,
-                tokenNetworkId: fromTokenNetwork.id,
+                tokenNetworkId: fromTokenNetwork,
                 destination: toTokenNetwork.id,
                 amount: new Decimal(amount),
                 requestType: 'CONVERT',
@@ -2385,13 +2683,13 @@ export async function initiateCryptoConvertRequest(req, res) {
             tokenNetworkId: toTokenNetwork.id,
             type: "CONVERT",
             status: "PENDING",
-            amount: new Decimal(amount),
-            destinationAddress: destination,
+            fromAmount: new Decimal(amount),
+            amount: convertedAmount,
             sessionId: latestSesion?.id,
         });
 
         await prisma.cryptoWithdrawalRequest.update({
-            whrere: {
+            where: {
                 id: conversion.id
             },
             data: {
@@ -2399,98 +2697,44 @@ export async function initiateCryptoConvertRequest(req, res) {
             }
         })
 
-        return sendSuccess(res, { conversion, transaction }, "Conversion request initiated", 201);
-    } catch (error) {
-        console.error(error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
-    }
-}
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-export async function approveCryptoConvertRequest(req, res) {
-    try {
-        const { userId } = req.user;
-        const { withdrawalId } = req.body;
-        if (!withdrawalId) {
-            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
 
-        // 1. Fetch withdrawal
-        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
-            where: { id: withdrawalId },
-            include: {
-                user: true,
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'CRYPTO_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'CRYPTO_WITHDRAWAL',
             },
         });
 
-        if (!withdrawal) {
-            return sendError(res, "Withdrawal not found", "Not Found", 404);
-        }
-
-        if (withdrawal.requestType !== "CONVERT") {
-            return sendError(res, "Only CONVERT type withdrawals can be approved here", "Invalid Request", 400);
-        }
-
-        // Ensure it's ready for admin approval
-        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
-            return sendError(
-                res,
-                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
-                "Invalid Request",
-                400
-            );
-        }
-
-        if (!withdrawal.emailVerified) {
-            return sendError(res, "Not Verified", "Email OTP not verified", 400);
-        }
-
-        if (!withdrawal.mfaVerified) {
-            return sendError(res, "Not Verified", "MFA not verified", 400);
-        }
-
-        const toTokenNetwork = await prisma.tokenNetwork.findUnique({
-            where: { id: withdrawal.tokenNetworkId },
-        });
-        if (!toTokenNetwork) {
-            return sendError(res, "Token network not found", "Bad Request", 400);
-        }
-
-        const fromTokenNetwork = await prisma.tokenNetwork.findUnique({
-            where: { id: withdrawal.destination },
-        });
-        if (!fromTokenNetwork) {
-            return sendError(res, "Token network not found", "Bad Request", 400);
-        }
-
-        const vault = await prisma.userVault.findUnique({
-            where: { userId }
-        });
-
-        const pusdHolding = await prisma.tokenHoldings.findUnique({
-            where: { userId }
-        });
-
-        if (pusdHolding.liquidTokens.lt(withdrawal.amount)) {
-            return sendError(res, "Insufficient balance", "Bad Request", 400);
-        }
-
-        const receivingWallet = await prisma.wallet.findUnique({
-            where: {
-                userVaultId_tokenNetworkId: {
-                    userVaultId: vault.id,
-                    tokenNetworkId: toTokenNetwork.id,
-                },
-            }
-        });
-
-        
-
-        return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
+        return sendSuccess(res, { conversion, transaction }, "Conversion request initiated", 201);
     } catch (error) {
-        console.error(error.response || error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        console.error(error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
+
 // END crypto conversion request
 
 /**

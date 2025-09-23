@@ -181,6 +181,7 @@ enum CryptoTransactionType {
   TRANSFER
   EXCHANGE
   PURCHASE
+  CONVERT
 }
 
 enum CryptoTransactionStatus {
@@ -895,6 +896,7 @@ enum FiatTransactionType {
   WITHDRAWAL
   PURCHASE   // user buys PST or other tokens
   REFUND
+  CONVERT
 }
 
 enum FiatTransactionStatus {

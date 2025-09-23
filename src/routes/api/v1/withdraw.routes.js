@@ -15,6 +15,8 @@ router.route('/prospera-trns/request-complete').post(userAuth, WithdrawControlle
 router.route('/crypto/request').post(userAuth, WithdrawController.initiateCryptoWithdrawal);
 router.route('/crypto/request-complete').post(userAuth, WithdrawController.approveCryptoWithdrawalRequest);
 
+router.route('/crypto/convert/request').post(userAuth, WithdrawController.initiateCryptoConvertRequest);
+
 router.route('/crypto/request-cancel').post(userAuth, WithdrawController.cancelCryptoWithdrawalRequest);
 
 router.route('/fiat/bank-transfer/request').post(userAuth, WithdrawController.initiateFiatWithdrawalBankTransfer);

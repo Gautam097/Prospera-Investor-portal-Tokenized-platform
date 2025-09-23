@@ -32,13 +32,13 @@ export async function getTokenNetwork(tokenId, networkId) {
         });
 
         if (!tokenNetwork) {
-            throw new Error('Token network not found');
+            throw new Error('Invalid token or network');
         }
 
         return tokenNetwork;
     } catch (error) {
-        console.error('Error fetching token network ID:', error);
-        throw new Error('Failed to fetch token network ID');
+        console.error('Invalid token or network:', error);
+        throw new Error('Invalid token or network');
     }
 }
 

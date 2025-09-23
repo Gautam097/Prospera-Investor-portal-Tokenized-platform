@@ -9,6 +9,12 @@ const env = {
     JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
     DATABASE_URL: process.env.DATABASE_URL,
     REDIS_URL: process.env.REDIS_URL,
+    ZOHO_REFRESH_TOKEN: process.env.ZOHO_REFRESH_TOKEN,
+    ZOHO_CLIENT_ID: process.env.ZOHO_CLIENT_ID,
+    ZOHO_CLIENT_SECRET: process.env.ZOHO_CLIENT_SECRET,
+    ZOHO_ACCESS_TOKEN: process.env.ZOHO_ACCESS_TOKEN,
+    ZOHO_ORG_ID: process.env.ZOHO_ORG_ID,
+    ZOHO_DESK_BASE_URL: process.env.ZOHO_DESK_BASE_URL,
 };
 
 export default env;

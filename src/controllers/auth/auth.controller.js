@@ -23,6 +23,7 @@ import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
 import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
+import { zohoAccountCreation } from '../../services/zoho/contacts.js';
 const phone = pkg.default;
 
 /**
@@ -869,6 +870,20 @@ export async function verifyRegisterPhoneOtp(req, res) {
 
         if (!otpRecord) {
             return sendError(res, 'Invalid or expired Phone OTP', 'Unauthorized', 401);
+        }
+
+
+        const [firstName, lastName = "Missing"] = pending.name.split(" ");
+        const zoho = await zohoAccountCreation({
+            name: pending.name,
+            firstName: firstName,
+            lastName: lastName,
+            email: email,
+            phone: pending.phoneNumber,
+        });
+
+        if(!zoho.success){
+            return sendError(res, 'Zoho Account Creation failed', 'Unauthorized', 400);
         }
 
         // Remove OTP so it can’t be reused

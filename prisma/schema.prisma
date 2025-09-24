@@ -252,6 +252,8 @@ model User {
   lastLogin              DateTime?
   mfaSecret              String?
   prosperaId             String?                @unique
+  zohoAccountId          String?
+  seonRegisterScore      Decimal?               @db.Decimal(5, 2)
 
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
@@ -390,6 +392,8 @@ model PendingUserRegistration {
 
   securityQuestions  Json?
   mfaSecret          String?
+  zohoAccountId      String?
+  seonRegisterScore  Decimal?     @db.Decimal(5, 2)
 
   userType           UserType     @default(INDIVIDUAL)
   investorType       InvestorType @default(RETAIL_INVESTOR)

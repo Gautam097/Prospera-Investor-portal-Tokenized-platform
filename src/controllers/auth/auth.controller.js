@@ -23,6 +23,8 @@ import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
 import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
+import { zohoAccountCreation } from '../../services/zoho/contacts.js';
+import { checkFraud } from '../../services/seon/checks.js';
 const phone = pkg.default;
 
 /**
@@ -871,6 +873,30 @@ export async function verifyRegisterPhoneOtp(req, res) {
             return sendError(res, 'Invalid or expired Phone OTP', 'Unauthorized', 401);
         }
 
+
+        const [firstName, lastName = "N/A"] = pending.name.split(" ");
+        const zoho = await zohoAccountCreation({
+            name: pending.name,
+            firstName: firstName,
+            lastName: lastName,
+            email: email,
+            phone: pending.phoneNumber,
+        });
+
+        if (!zoho.success) {
+            return sendError(res, 'Zoho Account Creation failed', 'Unauthorized', 400);
+        }
+
+        const seonCheck = await checkFraud({
+            email,
+            phone: pending.phoneNumber,
+            ip: req.ip,
+            zohoAccountId: zoho.contactDetails.id
+        });
+        if (!seonCheck.success) {
+            return sendError(res, seonCheck.message, seonCheck.action, 400);
+        }
+
         // Remove OTP so it can’t be reused
         await prisma.userOtp.delete({ where: { id: otpRecord.id } });
 
@@ -882,12 +908,16 @@ export async function verifyRegisterPhoneOtp(req, res) {
 
         await prisma.pendingUserRegistration.update({
             where: { email },
-            data: { currentStep: nextStep },
+            data: {
+                currentStep: nextStep,
+                zohoAccountId: zoho.contactDetails.id,
+                seonRegisterScore: seonCheck.fraudScore
+            },
         });
 
         return sendSuccess(
             res,
-            null,
+            seonCheck,
             nextStep === 'OTP_VERIFIED'
                 ? 'Both OTPs verified. Proceed to security questions.'
                 : 'Phone OTP verified. Please verify your email.'
@@ -1373,6 +1403,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 investorType: pending.investorType,
                 preferredCurrencyId: defaultCurrency.id,
                 prosperaId: await generateProsperaId(pending.name),
+                zohoAccountId: pending.zohoAccountId,
+                seonRegisterScore: pending.seonRegisterScore,
                 profile: {
                     create: {
                         dob: pending.dob,

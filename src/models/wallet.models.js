@@ -1,3 +1,5 @@
+import { Decimal } from '@prisma/client/runtime/library';
+import env from '../config/env.js';
 import prisma from '../lib/prisma.js';
 import logger from '../utils/winston.logger.js';
 
@@ -141,12 +143,12 @@ export async function getUserWallet(userId, tokenNetworkId) {
         console.error('Error fetching user wallet:', error);
         throw new Error('Failed to fetch user wallet');
     }
-}   
+}
 
 export async function getExchangeRate(currencyId, referenceCurrencyId) {
     try {
         let defaultCurrency;
-        if(!referenceCurrencyId) {
+        if (!referenceCurrencyId) {
             defaultCurrency = await prisma.supportedCurrency.findFirst({
                 where: { code: 'USD', isActive: true },
             });
@@ -179,13 +181,13 @@ export async function getExchangeRate(currencyId, referenceCurrencyId) {
     } catch (error) {
         console.error('Error fetching exchange rate:', error);
         throw new Error('Failed to fetch exchange rate');
-    }    
+    }
 }
 
 export async function getCryptoExchangeRate(tokenId, referenceCurrencyId) {
     try {
         let defaultCurrency;
-        if(!referenceCurrencyId) {
+        if (!referenceCurrencyId) {
             defaultCurrency = await prisma.supportedCurrency.findFirst({
                 where: { code: 'USD', isActive: true },
             });
@@ -215,5 +217,56 @@ export async function getCryptoExchangeRate(tokenId, referenceCurrencyId) {
     } catch (error) {
         console.error('Error fetching exchange rate:', error);
         throw new Error('Failed to fetch exchange rate');
-    }  
+    }
+}
+
+export async function getProsperaToken() {
+    try {
+        // fetch token
+        const token = await prisma.supportedToken.findUnique({
+            where: { code: env.PROSPERA_TOKEN_CODE }
+        });
+
+        if (!token) {
+            throw new Error("PUSD token not found");
+        }
+
+        // fetch network
+        const network = await prisma.supportedNetwork.findUnique({
+            where: { code: env.PROSPERA_NETWORK_CODE }
+        });
+
+        if (!network) {
+            throw new Error("PUSD network not found");
+        }
+
+        return { token, network };
+    } catch (error) {
+        logger.error("Error fetching PUSD TokenNetworkId:", error);
+        throw error;
+    }
+}
+
+export async function convertToken({ fromTokenId, amount, toTokenId }) {
+    if (!fromTokenId || !toTokenId || !amount || isNaN(amount) || parseFloat(amount) <= 0) {
+        throw new Error("Invalid conversion parameters");
+    }
+
+    // 1. Get token prices
+    const fromTokenPrice = await getCryptoExchangeRate(fromTokenId);
+
+    const toTokenPrice = await getCryptoExchangeRate(toTokenId);
+
+    if (!fromTokenPrice || isNaN(fromTokenPrice || fromTokenPrice <= 0)) throw new Error("Invalid source token price");
+    if (!toTokenPrice || isNaN(toTokenPrice) || toTokenPrice <= 0) throw new Error("Invalid target token price");
+
+    // 2. Convert
+    const usdValue = new Decimal(amount).mul(new Decimal(fromTokenPrice));
+    const convertedAmount = usdValue.div(new Decimal(toTokenPrice));
+
+    if (convertedAmount.lte(0) || !convertedAmount.isFinite()) {
+        throw new Error("Conversion calculation failed");
+    }
+
+    return { convertedAmount: convertedAmount.toFixed(4), fromUsdValue: usdValue };
 }

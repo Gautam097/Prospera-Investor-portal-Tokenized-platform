@@ -84,7 +84,7 @@ jobs:
           echo "${{ secrets.KUBECONFIG_CONTENT }}" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
 
-      # 🔹 Fix Helm ownership conflicts (namespace + resources)
+      # 🔹 Namespace + Helm ownership fixes
       - name: Prepare namespace and fix Helm ownership
         run: |
           kubectl create namespace investor-portal-backend --dry-run=client -o yaml | kubectl apply -f -
@@ -113,13 +113,12 @@ jobs:
         run: |
           helm upgrade --install investor-portal-backend-blue ./devops/modules/portals \
             --namespace investor-portal-backend \
-            --create-namespace \
+            -f ./devops/modules/portals/investor-backend-values/values.yaml \
             --set portal.name=investor-portal-backend \
             --set portal.color=blue \
             --set portal.isPrimary=true \
-            --set image.tag=$IMAGE_TAG \
             --set ingress.nameOverride=investor-portal-backend-ingress-blue \
-            -f ./devops/modules/portals/investor-backend-values/values.yaml \
+            --set image.tag=$IMAGE_TAG \
             --atomic --timeout 5m --force
 
       - name: Smoke Test backend

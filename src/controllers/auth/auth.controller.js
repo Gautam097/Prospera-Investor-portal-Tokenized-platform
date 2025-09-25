@@ -1637,7 +1637,6 @@ export async function startKycRedirect(req, res) {
 export async function handleSumsubWebhook(req, res) {
     try {
         const event = req.body;
-        console.log("webhook triggered", event);
 
         const {
             externalUserId,

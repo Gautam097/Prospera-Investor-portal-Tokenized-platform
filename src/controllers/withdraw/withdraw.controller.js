@@ -759,6 +759,14 @@ export async function verifyWithdrawalEmailOtp(req, res) {
 
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
+                include: {
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
+                },
             });
 
             extraData.transaction = transaction;
@@ -1200,6 +1208,14 @@ export async function verifyWithdrawalMfa(req, res) {
 
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
+                include: {
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
+                },
             });
 
             extraData.transaction = transaction;

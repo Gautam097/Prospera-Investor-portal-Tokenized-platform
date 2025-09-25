@@ -20,6 +20,8 @@ const env = {
     },
     SEON_API_KEY: process.env.SEON_API_KEY,
     SEON_API_URL: "https://api.us-east-1-main.seon.io/SeonRestService",
+    PROSPERA_TOKEN_CODE: "PUSD",
+    PROSPERA_NETWORK_CODE: "PUSD",
 };
 
 export default env;

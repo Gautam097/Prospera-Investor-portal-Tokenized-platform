@@ -31,7 +31,7 @@ async function getWebSDKLink(levelName, userId) {
 
     // Body with return URLs
     const body = JSON.stringify({
-        successUrl: `${process.env.CLIENT_BASE_URL}/Home`,
+        successUrl: `${process.env.CLIENT_BASE_URL}/dashboard`,
         errorUrl: `${process.env.CLIENT_BASE_URL}/kyc-failed`
     });
 

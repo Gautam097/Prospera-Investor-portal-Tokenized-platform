@@ -1,6 +1,0 @@
--- AlterTable
-ALTER TABLE "NotificationSetting" ADD COLUMN     "push" TEXT NOT NULL DEFAULT 'on',
-ALTER COLUMN "email" SET DEFAULT 'on',
-ALTER COLUMN "email" SET DATA TYPE TEXT,
-ALTER COLUMN "phone" SET DEFAULT 'on',
-ALTER COLUMN "phone" SET DATA TYPE TEXT;

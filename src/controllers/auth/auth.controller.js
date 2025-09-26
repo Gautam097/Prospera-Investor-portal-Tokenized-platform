@@ -25,6 +25,7 @@ import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
 import { zohoAccountCreation } from '../../services/zoho/contacts.js';
 import { checkFraud } from '../../services/seon/checks.js';
+import { validateUsername } from '../../models/user.models.js';
 const phone = pkg.default;
 
 /**
@@ -158,13 +159,14 @@ const phone = pkg.default;
  */
 export async function registerInit(req, res) {
     try {
-        const { name, email, phoneNumber, password, userType, investorType } = req.body;
+        const { name, email, phoneNumber, password, userType, investorType, username } = req.body;
 
         if (
             !name ||
             !email ||
             !phoneNumber ||
             !password ||
+            !username ||
             !userType ||
             !investorType
         ) {
@@ -194,6 +196,10 @@ export async function registerInit(req, res) {
             );
         }
 
+        if (await validateUsername(username)) {
+            return sendError(res, 'UserName already exists', 'Conflict', 409);
+        }
+
         const phoneResult = phone(phoneNumber);
         if (!phoneResult.isValid) {
             return sendError(res, 'Invalid phone number format', 'Bad Request', 400);
@@ -210,6 +216,7 @@ export async function registerInit(req, res) {
                 name,
                 phoneNumber,
                 password: hashedPassword,
+                username: username.toLowerCase(),
                 userType,
                 investorType,
                 securityQuestions: null,
@@ -219,6 +226,7 @@ export async function registerInit(req, res) {
             create: {
                 email,
                 name,
+                username: username.toLowerCase(),
                 phoneNumber,
                 password: hashedPassword,
                 userType,
@@ -412,7 +420,23 @@ export async function registerInitContactinfo(req, res) {
     }
 }
 
+export async function checkUsername(req, res) {
+    try {
+        const { username } = req.params;
 
+        if (!username) {
+            return sendError(res, "Missing required fields!", "Bad Request", 400);
+        }
+
+        const exists = await validateUsername(username);
+        const message = exists ? "Username already exists" : "Username available";
+
+        return sendSuccess(res, { exists }, message);
+    } catch (err) {
+        logger.error("checkUsername error:", err);
+        return sendError(res, err.message || "Unexpected error", "Failed to check username", 500);
+    }
+}
 
 /**
  * @swagger
@@ -893,7 +917,28 @@ export async function verifyRegisterPhoneOtp(req, res) {
             ip: req.ip,
             zohoAccountId: zoho.contactDetails.id
         });
-        if (!seonCheck.success) {
+
+        if (seonCheck.success && seonCheck.action === 'need_review') {
+            await prisma.pendingUserRegistration.update({
+                where: { email },
+                data: {
+                    zohoAccountId: zoho.contactDetails.id,
+                    seonResponse: seonCheck.result.data,
+                    seonRegisterScore: seonCheck.fraudScore,
+                    userStatus: 'REVIEW'
+                },
+            });
+        }
+        else if (!seonCheck.success && seonCheck.action === 'blocked') {
+            await prisma.pendingUserRegistration.update({
+                where: { email },
+                data: {
+                    zohoAccountId: zoho.contactDetails.id,
+                    seonResponse: seonCheck.result.data,
+                    seonRegisterScore: seonCheck.fraudScore,
+                    userStatus: 'REJECTED'
+                },
+            });
             return sendError(res, seonCheck.message, seonCheck.action, 400);
         }
 
@@ -911,6 +956,8 @@ export async function verifyRegisterPhoneOtp(req, res) {
             data: {
                 currentStep: nextStep,
                 zohoAccountId: zoho.contactDetails.id,
+                seonResponse: seonCheck.result.data,
+                userStatus: 'ACTIVE',
                 seonRegisterScore: seonCheck.fraudScore
             },
         });
@@ -1402,9 +1449,12 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 userType: pending.userType,
                 investorType: pending.investorType,
                 preferredCurrencyId: defaultCurrency.id,
-                prosperaId: await generateProsperaId(pending.name),
+                username: pending.username.toLowerCase(),
+                prosperaId: await generateProsperaId(pending.username.toLowerCase()),
                 zohoAccountId: pending.zohoAccountId,
                 seonRegisterScore: pending.seonRegisterScore,
+                seonResponse: pending.seonResponse,
+                userStatus: pending.userStatus,
                 profile: {
                     create: {
                         dob: pending.dob,

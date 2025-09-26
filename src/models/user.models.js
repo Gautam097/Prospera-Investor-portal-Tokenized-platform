@@ -31,3 +31,25 @@ export async function getUserLatestSession(userId) {
 
     return latestSesion
 }
+
+export async function validateUsername(username) {
+    try {
+        if (!username) return false; // guard
+        username = username.toLowerCase();
+
+        const existingUser = await prisma.user.findUnique({
+            where: { username },
+            select: { id: true },
+        });
+
+        const existingPending = await prisma.pendingUserRegistration.findUnique({
+            where: { username },
+            select: { email: true },
+        });
+
+        return !!(existingUser || existingPending);
+    } catch (error) {
+        console.error("Error validating username:", error);
+        throw error; // keep original error
+    }
+}

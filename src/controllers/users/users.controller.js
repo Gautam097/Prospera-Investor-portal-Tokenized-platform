@@ -1541,16 +1541,16 @@ export async function confirmNewPhoneNumber(req, res) {
         const oldPhoneNumber = user.phoneNumber;
 
         //  Fetch notification settings for user
-        const notificationSetting = await prisma.notificationSetting.findUnique({
-            where: { userId },
-            select: { phone: true },
-        });
+        // const notificationSetting = await prisma.notificationSetting.findUnique({
+        //     where: { userId },
+        //     select: { phone: true },
+        // });
 
-        if (!notificationSetting) {
-        return sendError(res, "Not Found", "User notification not found", 404);
-        }
+        // if (!notificationSetting) {
+        // return sendError(res, "Not Found", "User notification not found", 404);
+        // }
 
-        if (notificationSetting?.phone === "on") {
+        // if (notificationSetting?.phone === "on") {
             const [resultOld, resultNew] = await Promise.all([
                 oldPhoneNumber
                     ? sendMessage({
@@ -1564,10 +1564,10 @@ export async function confirmNewPhoneNumber(req, res) {
                 }),
             ]);
 
-            if (!resultOld.success || !resultNew.success) {
+            if (!resultOld.success && !resultNew.success) {
                 return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
             }
-        }
+        // }
 
         await prisma.user.update({
             where: { id: userId },

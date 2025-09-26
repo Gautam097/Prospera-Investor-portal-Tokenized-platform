@@ -38,6 +38,8 @@ model User {
   seonRegisterScore       Decimal?                  @db.Decimal(5, 2)
   seonResponse            Json?
   zohoAccountId           String?
+  username                String?                   @unique
+  userStatus              UserStatus?               @default(ACTIVE)
   AdminActionLog          AdminActionLog[]
   cryptoWithdrawalRequest CryptoWithdrawalRequest[]
   depositAddresses        DepositAddress[]
@@ -158,6 +160,8 @@ model PendingUserRegistration {
   country           String?
   seonRegisterScore Decimal?         @db.Decimal(5, 2)
   seonResponse      Json?
+  userStatus        UserStatus?      @default(ACTIVE)
+  username          String?          @unique
   zohoAccountId     String?
 }
 
@@ -800,6 +804,15 @@ enum OtpPurpose {
   CRYPTO_WITHDRAWAL
   FIAT_WITHDRAWAL
   EARLY_WITHDRAWAL
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPEND
+  REVIEW
+  REJECTED
+  FREEZE
 }
 
 enum RegistrationStep {

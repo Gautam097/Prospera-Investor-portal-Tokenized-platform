@@ -14,9 +14,8 @@ export async function checkFraud({ email, phone, ip, zohoAccountId }) {
             ip: safeIp
         });
 
-        if(!result.success){
+        if (!result.success) {
             throw new Error("Seon Fraud Check Failed!");
-            
         }
 
         const fraudScore = result?.data?.fraud_score || 0;
@@ -30,7 +29,7 @@ export async function checkFraud({ email, phone, ip, zohoAccountId }) {
 
         if (fraudScore <= 20) {
             // ✅ Safe, allow user to continue
-            return { success: true, action: "continue", fraudScore };
+            return { success: true, action: "continue", fraudScore, result };
         } else if (fraudScore > 20 && fraudScore <= 50) {
             // ⚠️ Medium risk, allow but create ticket
             // await createSeonVerificationTicket({
@@ -41,13 +40,14 @@ export async function checkFraud({ email, phone, ip, zohoAccountId }) {
             //     zohoAccountId
             // });
 
-            return { success: true, action: "need_review", fraudScore };
+            return { success: true, action: "need_review", fraudScore, result };
         } else {
             // 🚫 High risk, block user
             return {
                 success: false,
                 action: "blocked",
                 fraudScore,
+                result,
                 message: "High fraud score. Access denied."
             };
         }
@@ -72,7 +72,7 @@ async function createSeonVerificationTicket({ email, phone, ip, fraudScore, zoho
     const departmentId = await getOrCreateDepartment("Tech Support", "Handles technical issues");
 
     console.log(departmentId);
-    
+
     // TODO: integrate with Zoho Desk or internal ticket system
     await createTicket({
         subject: "User Registeration Seon Score required review",

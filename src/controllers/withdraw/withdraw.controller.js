@@ -129,11 +129,15 @@ import { validateCardTrnxData } from '../../utils/card.encryption.js';
  */
 export async function initiateProsperaTransfer(req, res) {
     try {
-        const { userId } = req.user;
+        const { userId, sessionId } = req.user;
         const { transferAmount, prosperaId } = req.body;
 
         if (!transferAmount || !prosperaId) {
             return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         // Validate amount
@@ -214,14 +218,6 @@ export async function initiateProsperaTransfer(req, res) {
                 },
             });
 
-            const sessions = await prisma.userSession.findMany({
-                where: { userId: userId },
-                orderBy: { lastActive: 'desc' },
-            });
-
-            const latestSesion = sessions.length > 0 ? sessions[0] : null;
-            const currentSession = latestSesion ? latestSesion.id : null;
-
             const transaction = await createTransaction({
                 userId,
                 vaultId: senderVault.id,
@@ -235,7 +231,7 @@ export async function initiateProsperaTransfer(req, res) {
                     withdrawalRequestId: withdrawalRequest.id,
                     role: "SENDER",
                 },
-                sessionId: currentSession,
+                sessionId: sessionId,
             });
 
             await tx.cryptoWithdrawalRequest.update({
@@ -382,9 +378,6 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 },
             });
 
-            // Get latest admin session
-            const latestSessions = await getUserLatestSession(userId);
-
             // Create mirrored recipient transaction
             await createTransaction({
                 userId: recipientUser.id,
@@ -393,7 +386,6 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 type: "TRANSFER",
                 status: "COMPLETED",
                 amount: transferAmount,
-                sessionId: latestSessions.id,
                 metadata: {
                     withdrawalRequestId: wr.id,
                     role: "RECIPIENT",
@@ -1439,14 +1431,6 @@ export async function approveProsperaTransferRequest(req, res) {
                 },
             });
 
-            const sessions = await prisma.userSession.findMany({
-                where: { userId: userId },
-                orderBy: { lastActive: 'desc' },
-            });
-
-            const latestSesion = sessions.length > 0 ? sessions[0] : null;
-            const currentSession = latestSesion ? latestSesion.id : null;
-
             await createTransaction({
                 userId: recipientId,
                 vaultId: recipientVault.id,
@@ -1459,7 +1443,6 @@ export async function approveProsperaTransferRequest(req, res) {
                     role: "RECIPIENT",
                     approvedBy: "ADMIN",
                 },
-                sessionId: currentSession,
             });
         }, {
             maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
@@ -1559,8 +1542,12 @@ export async function approveProsperaTransferRequest(req, res) {
  */
 export async function initiateCryptoWithdrawal(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
+        const { userId, sessionId } = req.user; // coming from auth middleware
         const { destination, tokenId, networkId, amount } = req.body;
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        }
 
         // fetch sender user for email/phone
         const user = await prisma.user.findUnique({
@@ -1628,7 +1615,6 @@ export async function initiateCryptoWithdrawal(req, res) {
             },
         });
 
-        const latestSesion = await getUserLatestSession(userId);
         const transaction = await createTransaction({
             userId,
             vaultId: userVault.id,
@@ -1637,7 +1623,7 @@ export async function initiateCryptoWithdrawal(req, res) {
             status: "PENDING",
             amount: new Decimal(amount),
             destinationAddress: destination,
-            sessionId: latestSesion?.id,
+            sessionId: sessionId,
         });
 
         await prisma.cryptoWithdrawalRequest.update({
@@ -2608,11 +2594,15 @@ export async function getUserWithdrawRequests(req, res) {
  */
 export async function initiateCryptoConvertRequest(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
+        const { userId, sessionId } = req.user; // coming from auth middleware
         const { toTokenId, toNetworkId, amount } = req.body;
 
         if (!toTokenId || !toNetworkId || !amount) {
             return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         if (isNaN(amount) || parseFloat(amount) <= 0) {
@@ -2693,8 +2683,6 @@ export async function initiateCryptoConvertRequest(req, res) {
             },
         });
 
-        const latestSesion = await getUserLatestSession(userId);
-
         const transaction = await createTransaction({
             userId,
             vaultId: userVault.id,
@@ -2703,7 +2691,7 @@ export async function initiateCryptoConvertRequest(req, res) {
             status: "PENDING",
             fromAmount: new Decimal(amount),
             amount: convertedAmount,
-            sessionId: latestSesion?.id,
+            sessionId: sessionId,
         });
 
         await prisma.cryptoWithdrawalRequest.update({
@@ -2854,8 +2842,12 @@ export async function initiateCryptoConvertRequest(req, res) {
  */
 export async function initiateFiatWithdrawalBankTransfer(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
+        const { userId, sessionId } = req.user; // coming from auth middleware
         const { transferAmount, currencyId, destinationAccountId, bankAccount } = req.body;
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        }
 
         if (!transferAmount || !currencyId || (!destinationAccountId && !bankAccount)) {
             return sendError(res, "transferAmount, currencyId, and either destinationAccountId or bankAccount are required", "Bad Request", 400);
@@ -3000,6 +2992,7 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             amount: withdrawal.amount,
             currencyId,
             paymentMethod: 'BANK_TRANSFER',
+            sessionId: sessionId,
             metadata: {
                 description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer`,
                 ...destinationBankMeta, // stored in txn but filtered in response
@@ -3985,11 +3978,15 @@ export async function approveFiatWithdrawalRequest(req, res) {
  */
 export async function initiateFiatWithdrawalCard(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
+        const { userId, sessionId } = req.user; // coming from auth middleware
         const { transferAmount, currencyId, destinationCardId, card } = req.body;
 
         if (!transferAmount || !currencyId || (!destinationCardId && !card)) {
             return sendError(res, "transferAmount, currencyId, and either destinationCardId or card are required", "Bad Request", 400);
+        }
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         const amount = Number(transferAmount);
@@ -4098,6 +4095,7 @@ export async function initiateFiatWithdrawalCard(req, res) {
             amount: withdrawal.amount,
             currencyId,
             paymentMethod: 'CARD',
+            sessionId: sessionId,
             metadata: cardMeta,
         });
 

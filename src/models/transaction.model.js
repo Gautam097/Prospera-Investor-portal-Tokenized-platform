@@ -20,6 +20,18 @@ export async function createTransaction(data) {
     } = data;
 
     try {
+        let finalSessionId = sessionId;
+
+        // only use fallback if no sessionId was passed
+        if (!finalSessionId) {
+            const sessions = await prisma.userSession.findMany({
+                where: { userId },
+                orderBy: { lastActive: 'desc' },
+                take: 1,
+            });
+            finalSessionId = sessions.length > 0 ? sessions[0].id : null;
+        }
+
         const transaction = await prisma.cryptoTransaction.create({
             data: {
                 userId,
@@ -35,10 +47,9 @@ export async function createTransaction(data) {
                 sourceAddress,
                 destinationAddress,
                 metadata,
-                sessionId,
+                sessionId: finalSessionId,
             },
         });
-
 
         return transaction;
     } catch (error) {
@@ -58,15 +69,22 @@ export async function createFiatTransaction(data) {
         paymentMethod,
         referenceId = null,
         metadata = {},
+        sessionId,
     } = data;
 
     try {
-        const sessions = await prisma.userSession.findMany({
-            where: { userId },
-            orderBy: { lastActive: 'desc' },
-            take: 1,
-        });
-        const currentSession = sessions.length > 0 ? sessions[0].id : null;
+        let finalSessionId = sessionId;
+
+        // only use fallback if no sessionId was passed
+        if (!finalSessionId) {
+            const sessions = await prisma.userSession.findMany({
+                where: { userId },
+                orderBy: { lastActive: 'desc' },
+                take: 1,
+            });
+            finalSessionId = sessions.length > 0 ? sessions[0].id : null;
+        }
+
 
         const transaction = await prisma.fiatTransaction.create({
             data: {
@@ -79,7 +97,7 @@ export async function createFiatTransaction(data) {
                 paymentMethod,
                 referenceId,
                 metadata,
-                sessionId: currentSession,
+                sessionId: finalSessionId,
             },
         });
 

@@ -12,6 +12,7 @@ import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
+import { validateCardTrnxData } from '../../utils/card.encryption.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -1676,8 +1677,10 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  * @swagger
  * /wallet/fiat/card:
  *   post:
- *     summary: Add fiat money using a saved card
- *     description: Initiates a deposit into the user's wallet using a saved card. A pending transaction is created until the card payment is confirmed externally.
+ *     summary: Add fiat money using a card (saved or new)
+ *     description: |
+ *       Initiates a deposit into the user's wallet using a saved card (`cardId`) or raw card details (`card` object).  
+ *       A pending transaction is created until the payment is confirmed externally.
  *     tags:
  *       - wallet
  *     security:
@@ -1691,7 +1694,6 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *             required:
  *               - currencyId
  *               - amount
- *               - cardId
  *             properties:
  *               currencyId:
  *                 type: string
@@ -1704,7 +1706,29 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *               cardId:
  *                 type: string
  *                 example: "card_abc123"
- *                 description: ID of the saved card.
+ *                 description: ID of the saved card. Required if `card` object is not provided.
+ *               card:
+ *                 type: object
+ *                 description: Raw card details (only required if no `cardId` is provided).
+ *                 properties:
+ *                   cardNumber:
+ *                     type: string
+ *                     example: "4111111111111111"
+ *                   cvv:
+ *                     type: string
+ *                     example: "234"
+ *                   cardHolderName:
+ *                     type: string
+ *                     example: "John Doe"
+ *                   expiryMonth:
+ *                     type: integer
+ *                     example: 12
+ *                   expiryYear:
+ *                     type: integer
+ *                     example: 2028
+ *                   cardType:
+ *                     type: string
+ *                     example: "VISA"
  *     responses:
  *       200:
  *         description: Card deposit initiated successfully
@@ -1734,9 +1758,36 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *                     currency:
  *                       type: string
  *                       example: "USD"
+ *                     method:
+ *                       type: string
+ *                       example: "Card"
+ *                     transactionStatus:
+ *                       type: string
+ *                       example: "Pending"
+ *                     estimatedProcessingTime:
+ *                       type: string
+ *                       example: "Instant to 1 Business Day"
+ *                     card:
+ *                       type: object
+ *                       properties:
+ *                         cardType:
+ *                           type: string
+ *                           example: "VISA"
+ *                         cardHolderName:
+ *                           type: string
+ *                           example: "John Doe"
+ *                         last4Digits:
+ *                           type: string
+ *                           example: "1111"
+ *                         expiryMonth:
+ *                           type: integer
+ *                           example: 12
+ *                         expiryYear:
+ *                           type: integer
+ *                           example: 2028
  *                     message:
  *                       type: string
- *                       example: Card payment initiated. Please wait for confirmation.
+ *                       example: "Card deposit initiated. Please wait for processing."
  *       400:
  *         description: Invalid input or unsupported currency/card
  *         content:
@@ -1752,7 +1803,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *                   example: "Invalid input"
  *                 message:
  *                   type: string
- *                   example: "currencyId, amount, and cardId are required"
+ *                   example: "currencyId, amount, and cardId or card object are required"
  *       401:
  *         description: Unauthorized (missing or invalid JWT)
  *       500:
@@ -1761,14 +1812,10 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
 export async function addFiatMoneyFromCard(req, res) {
     try {
         const userId = req.user?.userId;
-        const {
-            currencyId,
-            amount,
-            cardId,
-        } = req.body;
+        const { currencyId, amount, cardId, card } = req.body;
 
-        if (!currencyId || !amount || !cardId) {
-            return sendError(res, 'Invalid input', 'currencyId, amount, and cardId are required', 400);
+        if (!currencyId || !amount) {
+            return sendError(res, 'currencyId and amount are required', 'Invalid input', 400);
         }
 
         if (!userId) {
@@ -1787,29 +1834,80 @@ export async function addFiatMoneyFromCard(req, res) {
             return sendError(res, 'Unsupported currency', 'Currency not found', 400);
         }
 
-        const userCard = await getDecryptedCard(cardId, userId);
-        if (!userCard) {
-            return sendError(res, 'Card not found', 'Invalid Card', 400);
+        let cardMeta = {};
+
+        if (cardId) {
+            // Case 1: Existing saved card
+            const savedCard = await getDecryptedCard(cardId, userId);
+            if (!savedCard) {
+                return sendError(res, "Card not found", "Invalid Card", 400);
+            }
+
+            if (savedCard.seonSecurityScore < 80) {
+                return sendError(
+                    res,
+                    "Please verify your card before proceeding",
+                    "Card not verified",
+                    400
+                );
+            }
+
+            cardMeta = {
+                cardId: savedCard.id,
+                cardNumber: savedCard.cardNumber,
+                cvv: savedCard.cvv,
+                cardHolderName: savedCard.cardHolderName,
+                expiryMonth: savedCard.expiryMonth,
+                expiryYear: savedCard.expiryYear,
+                cardType: savedCard.cardType,
+            };
+        } else {
+            // Case 2: Frontend passed raw card details
+            if (!card) {
+                return sendError(
+                    res,
+                    "If no cardId is provided, card object is required",
+                    "Invalid input",
+                    400
+                );
+            }
+
+            const validation = await validateCardTrnxData(card);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Card Validation failed", 400);
+            }
+
+            const {
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            } = card;
+
+            cardMeta = {
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            };
         }
 
-        if (userCard.seonSecurityScore < 80) {
-            return sendError(res, 'Card Seon verification Score low', 'Please verify your Card before proceeding', 400);
-        }
-
+        // Ensure user has a Fiat Vault
         let fiatVault = await prisma.userFiatVault.findUnique({
             where: { userId },
         });
 
         if (!fiatVault) {
-            fiatVault = await prisma.userFiatVault.create({
-                data: { userId },
-            });
+            fiatVault = await prisma.userFiatVault.create({ data: { userId } });
         }
 
-
-        // Fetch all current sessions
+        // Optional: get current session for fraud-tracking
         const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
+            where: { userId },
             orderBy: { lastActive: 'desc' },
         });
         const latestSession = sessions.length > 0 ? sessions[0] : null;
@@ -1824,35 +1922,33 @@ export async function addFiatMoneyFromCard(req, res) {
             amount: new Prisma.Decimal(amount),
             currencyId: currency.id,
             paymentMethod: 'CARD',
-            metadata: {
-                cardId: userCard.id,
-                cardType: userCard.cardType,
-                cardHolderName: userCard.cardHolderName,
-                cardNumber: userCard.cardNumber,
-            },
+            metadata: cardMeta,
             sessionId: currentSession,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
         // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
 
-        return sendSuccess(
-            res,
-            {
-                transactionId: transaction.id,
-                status: transaction.status,
-                amount: transaction.amount.toString(),
-                currency: currency.code,
-                method: 'Card',
-                cardType: userCard.cardType,
-                cardHolderName: userCard.cardHolderName,
-                last4Digits: userCard.cardNumber?.slice(-4),
-                transactionStatus: 'Pending',
-                estimatedProcessingTime: 'Instant to 1 Business Day',
-                message: 'Card deposit initiated. Please wait for processing.',
-            },
-            'Card deposit initiated'
-        );
+        const responsePayload = {
+            transactionId: transaction.id,
+            status: transaction.status,
+            currency: currency.code,
+            amount: transaction.amount.toString(),
+            method: 'Card',
+            transactionStatus: 'Pending',
+            estimatedProcessingTime: 'Instant to 1 Business Day',
+            message: 'Card deposit initiated. Please wait for processing.',
+            card: {
+                cardType: cardMeta.cardType,
+                cardHolderName: cardMeta.cardHolderName,
+                last4Digits: cardMeta.last4Digits,
+                expiryMonth: cardMeta.expiryMonth,
+                expiryYear: cardMeta.expiryYear,
+            }
+        };
+
+
+        return sendSuccess(res, responsePayload, 'Card deposit initiated');
     } catch (error) {
         logger.error('addFiatMoneyFromCard error:', error);
         return sendError(

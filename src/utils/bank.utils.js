@@ -170,3 +170,48 @@ export async function validateBankAccountData(data) {
 
     return true;
 }
+
+export async function validateBankAccountTrnxData(data) {
+    if (!data) return false;
+
+    const requiredBaseFields = [
+        "bankName",
+        "accountType",
+        "accountHolderName",
+        "accountNumber",
+        "bankCountry",
+        "bankAddress"
+    ];
+
+    if (!validateAccountNumber(data.accountNumber, data.accountType)) {
+        return false;
+    }
+
+    // Check required base fields
+    for (const field of requiredBaseFields) {
+        if (!data[field] || String(data[field]).trim() === "") {
+            return { valid: false, message: `${field} is required` };
+        }
+    }
+
+    // If nostro account is true → require nostro details
+    if (data.isNostroAccount) {
+        const requiredNostroFields = [
+            "nostroBankName",
+            "nostroBankAccountNumber",
+            "nostroAccountNumber",
+            "nostroBankswiftCode",
+            "nostroBankswiftFee",
+            "nostroBankCountry",
+            "nostroBankAddress"
+        ];
+
+        for (const field of requiredNostroFields) {
+            if (!data[field] || String(data[field]).trim() === "") {
+                return { valid: false, message: `${field} is required for nostro account` };
+            }
+        }
+    }
+
+    return { valid: true };
+}

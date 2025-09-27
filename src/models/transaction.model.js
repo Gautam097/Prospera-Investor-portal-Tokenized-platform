@@ -58,10 +58,16 @@ export async function createFiatTransaction(data) {
         paymentMethod,
         referenceId = null,
         metadata = {},
-        sessionId,
     } = data;
 
     try {
+        const sessions = await prisma.userSession.findMany({
+            where: { userId },
+            orderBy: { lastActive: 'desc' },
+            take: 1,
+        });
+        const currentSession = sessions.length > 0 ? sessions[0].id : null;
+
         const transaction = await prisma.fiatTransaction.create({
             data: {
                 userId,
@@ -73,7 +79,7 @@ export async function createFiatTransaction(data) {
                 paymentMethod,
                 referenceId,
                 metadata,
-                sessionId,
+                sessionId: currentSession,
             },
         });
 

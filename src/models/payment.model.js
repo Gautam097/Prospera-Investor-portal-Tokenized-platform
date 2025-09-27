@@ -119,10 +119,12 @@ export async function getDecryptedCard(cardId, userId) {
 
     // Decrypt card number only when needed for payment
     const decryptedCardNumber = await decryptCardNumber(card.cardNumber);
-
+    const decryptedcvv = await decryptCardNumber(card.cvv);
+    
     return {
         id: card.id,
         cardNumber: decryptedCardNumber,
+        cvv: decryptedcvv,
         cardHolderName: card.cardHolderName,
         expiryMonth: card.expiryMonth,
         expiryYear: card.expiryYear,

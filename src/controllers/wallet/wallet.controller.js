@@ -11,7 +11,7 @@ import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice, getToken
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
-import { validateBankAccountData } from '../../utils/bank.utils.js';
+import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -1578,13 +1578,9 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
                 );
             }
 
-            if (!validateBankAccountData(bankAccount)) {
-                return sendError(
-                    res,
-                    'Invalid bank account data',
-                    'Invalid input',
-                    400
-                );
+            const validation = await validateBankAccountTrnxData(bankAccount);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Bank Account Validation failed", 400);
             }
 
             const {

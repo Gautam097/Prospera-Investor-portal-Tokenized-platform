@@ -16,10 +16,15 @@ export async function createTransaction(data) {
         destinationAddress = null,
         fee = null,
         metadata = {},
-        sessionId,
     } = data;
 
     try {
+        const sessions = await prisma.userSession.findMany({
+            where: { userId },
+            orderBy: { lastActive: 'desc' },
+            take: 1,
+        });
+        const currentSession = sessions.length > 0 ? sessions[0].id : null;
         const transaction = await prisma.cryptoTransaction.create({
             data: {
                 userId,
@@ -35,7 +40,7 @@ export async function createTransaction(data) {
                 sourceAddress,
                 destinationAddress,
                 metadata,
-                sessionId,
+                sessionId: currentSession,
             },
         });
 

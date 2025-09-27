@@ -559,10 +559,11 @@ export async function exportTransactionData(req, res) {
 
 export async function getDevice(req, res) {
   try {
-    const { userId } = req.user;
+    const { userId, sessionId } = req.user;
+
     // const  userId  = "cmf10tluo001p5t08wx2i5ik9";
-    if (!userId) {
-      return sendError(res, "Unauthorized", "User not logged in", 401);
+    if (!userId || !sessionId) {
+      return sendError(res, 'Unauthorized', 'Unauthorized', 401);
     }
 
     // Pagination setup
@@ -579,50 +580,19 @@ export async function getDevice(req, res) {
     // Fetch all user sessions
     let sessions = await prisma.userSession.findMany({
       where: { userId },
-      orderBy: { lastActive: "desc" }, // latest first
-      take: 7,
-    }); 
-
-    // let refreshToken = req.cookies?.refreshToken;
-
-    // if (!refreshToken && req.headers.authorization) {
-    //     const authHeader = req.headers.authorization;
-    //     if (authHeader.startsWith('Bearer ')) {
-    //         refreshToken = authHeader.split(' ')[1];
-    //     }
-    // }
-
-    // if (!refreshToken) {
-    //     throw new Error('No refresh token provided');
-    // }
-
-    // const decoded = verifyRefreshToken(refreshToken);
-    // if (!decoded) {
-    //     throw new Error('Invalid or expired refresh token');
-    // }
-
-    // Deduplicate by browser + IP combo
-    // const uniqueSessions = [];
-    // const seenKeys = new Set();
-    // for (const s of sessions) {
-    //   const key = `${s.browser}-${s.ipAddress}`;
-    //   if (!seenKeys.has(key)) {
-    //     seenKeys.add(key);
-    //     uniqueSessions.push(s);
-    //   }
-    // }
-    // sessions = uniqueSessions.slice(skip, skip + limit);
+      orderBy: { lastActive: "desc" },
+      skip,
+      take: limit,
+    });
 
     // Identify current session using IP + Browser
     sessions = sessions.map(s => ({
       ...s,
-      isCurrentLogin:
-        s.ipAddress === currentIp &&
-        s.browser === currentBrowser,
+      isCurrentLogin: s.id === sessionId,
     }));
 
     // Put current session on top
-    sessions.sort((a, b) => (b.isCurrentLogin ? 1 : 0) - (a.isCurrentLogin ? 1 : 0));
+    sessions.sort((a, b) => (a.isCurrentLogin === b.isCurrentLogin ? 0 : a.isCurrentLogin ? -1 : 1));
 
     // Fetch latest 5 transactions per session
     const sessionsWithTransactions = [];

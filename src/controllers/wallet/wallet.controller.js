@@ -1505,7 +1505,7 @@ export async function getFiatTransactionDetailsById(req, res) {
  */
 export async function addFiatMoneyFromBankTransfer(req, res) {
     try {
-        const userId = req.user?.userId;
+        const { userId, sessionId } = req.user;
         const {
             currencyId,
             amount,
@@ -1517,8 +1517,8 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             return sendError(res, 'currencyId and amount are required', 'Invalid input', 400);
         }
 
-        if (!userId) {
-            return sendError(res, 'Missing user ID', 'Unauthorized', 401);
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         if (isNaN(amount) || Number(amount) <= 0) {
@@ -1642,6 +1642,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             amount: new Prisma.Decimal(amount),
             currencyId: currency.id,
             paymentMethod: 'BANK_TRANSFER',
+            sessionId: sessionId,
             metadata: bankAccountMeta,
         });
 
@@ -1811,15 +1812,15 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  */
 export async function addFiatMoneyFromCard(req, res) {
     try {
-        const userId = req.user?.userId;
+        const { userId, sessionId } = req.user;
         const { currencyId, amount, cardId, card } = req.body;
 
         if (!currencyId || !amount) {
             return sendError(res, 'currencyId and amount are required', 'Invalid input', 400);
         }
 
-        if (!userId) {
-            return sendError(res, 'Unauthorized', 'Missing user ID', 401);
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         if (isNaN(amount) || Number(amount) <= 0) {
@@ -1914,6 +1915,7 @@ export async function addFiatMoneyFromCard(req, res) {
             amount: new Prisma.Decimal(amount),
             currencyId: currency.id,
             paymentMethod: 'CARD',
+            sessionId: sessionId,
             metadata: cardMeta,
         });
 
@@ -2489,17 +2491,6 @@ export async function fireblockCryptoWebhook(req, res) {
             return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
         }
 
-
-        // Fetch all current sessions
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userWallet.userVault.userId },
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
-        // console.log(currentSession);
-
         const userTx = await createTransaction({
             userId: userWallet.userVault.userId,
             vaultId: userWallet.userVault.id,
@@ -2512,7 +2503,6 @@ export async function fireblockCryptoWebhook(req, res) {
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
-            sessionId: currentSession,
         });
 
         // Step 5: Update Wallet balance
@@ -2663,16 +2653,6 @@ async function handleGenericDeposit(data, event, res) {
         return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
     }
 
-    // Fetch all current sessions
-    const sessions = await prisma.userSession.findMany({
-        where: { userId: userWallet.userVault.userId },
-        orderBy: { lastActive: 'desc' },
-    });
-
-    const latestSession = sessions.length > 0 ? sessions[0] : null;
-    const currentSession = latestSession ? latestSession.id : null;
-    console.log("Current Session ID:", currentSession);
-
     const userTx = await createTransaction({
         userId: userWallet.userVault.userId,
         vaultId: userWallet.userVault.id,
@@ -2685,7 +2665,6 @@ async function handleGenericDeposit(data, event, res) {
         sourceAddress,
         destinationAddress,
         metadata: { webhookEvent: event },
-        sessionId: currentSession,
     });
 
     await prisma.wallet.update({

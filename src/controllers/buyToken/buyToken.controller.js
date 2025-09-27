@@ -572,11 +572,15 @@ export async function initiateBuyToken(req, res) {
 
 export async function buyTokenFiat(req, res) {
   try {
-    const { userId } = req.user;
+    const { userId, sessionId } = req.user;
     let { paymentMethod, amount, currencyCode, referenceId, metadata } = req.body;
 
-    if (!userId || !paymentMethod || !amount || !currencyCode) {
+    if (!paymentMethod || !amount || !currencyCode) {
       return sendError(res, null, "Missing required fields", 400);
+    }
+
+    if (!userId || !sessionId) {
+      return sendError(res, 'Unauthorized', 'Unauthorized', 401);
     }
 
     const user = await prisma.user.findUnique({
@@ -652,14 +656,6 @@ export async function buyTokenFiat(req, res) {
       referenceId = 'REF' + uuidv4();
     }
 
-    const sessions = await prisma.userSession.findMany({
-        where: { userId: userId},
-        orderBy: { lastActive: 'desc' },
-    });
-
-    const latestSesion  = sessions.length > 0 ? sessions[0] : null;
-    const currentSession = latestSesion ? latestSesion.id : null;
-
     // Execute within a transaction
     const result = await prisma.$transaction(async (tx) => {
       // Create fiat transaction using transaction-aware function
@@ -673,7 +669,7 @@ export async function buyTokenFiat(req, res) {
         paymentMethod: "BANK_TRANSFER",
         referenceId,
         metadata,
-        sessionId: currentSession,
+        sessionId: sessionId,
       });
 
       // Decrement user's fiat balance
@@ -755,11 +751,15 @@ export async function buyTokenFiat(req, res) {
 }
 
 export async function buyTokenCrypto(req, res) {
-  const { userId } = req.user;
+  const { userId, sessionId } = req.user;
   let { paymentMethod, amount, tokenId, networkId, txHash, metadata } = req.body;
 
-  if (!userId || !paymentMethod || !amount || !tokenId || !networkId) {
+  if (!paymentMethod || !amount || !tokenId || !networkId) {
     return sendError(res, null, "Missing required fields", 400);
+  }
+
+  if (!userId || !sessionId) {
+    return sendError(res, 'Unauthorized', 'Unauthorized', 401);
   }
 
   const user = await prisma.user.findUnique({
@@ -851,15 +851,6 @@ export async function buyTokenCrypto(req, res) {
         data: { amount: newWalletAmount.toFixed(8) }
       });
 
-      const sessions = await prisma.userSession.findMany({
-          where: { userId: userId},
-          orderBy: { lastActive: 'desc' },
-      });
-
-      const latestSesion  = sessions.length > 0 ? sessions[0] : null;
-      const currentSession = latestSesion ? latestSesion.id : null;
-      console.log(currentSession);
-
       const cryptoTransaction = await createTransaction({
         userId,
         vaultId: vault.id,
@@ -869,7 +860,7 @@ export async function buyTokenCrypto(req, res) {
         amount: totalCost,
         txHash,
         metadata,
-        sessionId: currentSession,
+        sessionId: sessionId,
       });
 
       const tokenPurchase = await tx.tokenPurchase.create({

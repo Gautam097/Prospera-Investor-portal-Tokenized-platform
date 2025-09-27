@@ -1905,14 +1905,6 @@ export async function addFiatMoneyFromCard(req, res) {
             fiatVault = await prisma.userFiatVault.create({ data: { userId } });
         }
 
-        // Optional: get current session for fraud-tracking
-        const sessions = await prisma.userSession.findMany({
-            where: { userId },
-            orderBy: { lastActive: 'desc' },
-        });
-        const latestSession = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSession ? latestSession.id : null;
-
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
             userId,
@@ -1923,7 +1915,6 @@ export async function addFiatMoneyFromCard(req, res) {
             currencyId: currency.id,
             paymentMethod: 'CARD',
             metadata: cardMeta,
-            sessionId: currentSession,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API

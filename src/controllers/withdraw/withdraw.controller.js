@@ -11,6 +11,8 @@ import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getEncryptedCardById, getDecryptedCard } from '../../models/payment.model.js';
 import { getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
+import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
+import { validateCardTrnxData } from '../../utils/card.encryption.js';
 
 /**
  * @swagger
@@ -2853,9 +2855,10 @@ export async function initiateCryptoConvertRequest(req, res) {
 export async function initiateFiatWithdrawalBankTransfer(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
-        const { transferAmount, currencyId, destinationAccountId } = req.body;
-        if (!transferAmount || !currencyId || !destinationAccountId) {
-            return sendError(res, "All fields are required", "Bad Request", 400);
+        const { transferAmount, currencyId, destinationAccountId, bankAccount } = req.body;
+
+        if (!transferAmount || !currencyId || (!destinationAccountId && !bankAccount)) {
+            return sendError(res, "transferAmount, currencyId, and either destinationAccountId or bankAccount are required", "Bad Request", 400);
         }
 
         const amount = Number(transferAmount);
@@ -2877,7 +2880,6 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             where: { id: userId },
             select: { id: true, email: true, phoneNumber: true },
         });
-
         if (!user) {
             return sendError(res, "User not found", "Unauthorized", 401);
         }
@@ -2889,7 +2891,7 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
         });
 
         if (!fiatVault) {
-            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+            return sendError(res, "Fiat vault not found", "Not Found", 404);
         }
 
         const fiatHolding = await prisma.fiatHolding.findUnique({
@@ -2900,37 +2902,95 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
                 },
             },
         });
-
         if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
             return sendError(res, "Insufficient balance", "Bad Request", 400);
         }
 
-        // Validate destination bank account
-        const bankAccount = await getBankAccountById(destinationAccountId, userId);
-        if (!bankAccount) {
-            return sendError(res, "Bank account not found", "Bad Request", 400);
+        let destinationBankMeta = {};
+
+        if (destinationAccountId) {
+            // Flow 1: Use saved bank account
+            const savedBankAccount = await getBankAccountById(destinationAccountId, userId);
+            if (!savedBankAccount) {
+                return sendError(res, "Bank account not found", "Bad Request", 400);
+            }
+            destinationBankMeta = {
+                bankAccountId: savedBankAccount.id,
+                bankName: savedBankAccount.bankName,
+                accountHolderName: savedBankAccount.accountHolderName,
+                accountNumber: savedBankAccount.maskedAccountNumber,
+                swiftCode: savedBankAccount.swiftCode,
+                beneficiaryName: savedBankAccount.accountHolderName,
+                beneficiaryAddress: savedBankAccount.bankAddress,
+                isNostroAccount: savedBankAccount.isNostroAccount,
+                nostroBankName: savedBankAccount.nostroBankName,
+                nostroBankAccountNumber: savedBankAccount.nostroBankAccountNumber,
+                nostroAccountNumber: savedBankAccount.nostroAccountNumber,
+                nostroBankswiftCode: savedBankAccount.nostroBankswiftCode,
+                nostroBankswiftFee: savedBankAccount.nostroBankswiftFee,
+                nostroBankCountry: savedBankAccount.nostroBankCountry,
+                nostroBankAddress: savedBankAccount.nostroBankAddress,
+            };
+        } else {
+            // Flow 2: Use raw bank account details
+            const validation = await validateBankAccountTrnxData(bankAccount);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Bank Account Validation failed", 400);
+            }
+
+            const {
+                bankName,
+                accountType,
+                accountNumber,
+                accountHolderName,
+                bankCountry,
+                swiftCode,
+                bankAddress,
+                isNostroAccount,
+                nostroBankName,
+                nostroBankAccountNumber,
+                nostroAccountNumber,
+                nostroBankswiftCode,
+                nostroBankswiftFee,
+                nostroBankCountry,
+                nostroBankAddress,
+            } = bankAccount;
+
+            // Save raw details as metadata (not returned to client)
+            destinationBankMeta = {
+                bankName,
+                accountType,
+                accountHolderName,
+                accountNumber,
+                bankCountry,
+                swiftCode: swiftCode || null,
+                beneficiaryName: accountHolderName,
+                beneficiaryAddress: bankAddress,
+                isNostroAccount: isNostroAccount || false,
+                nostroBankName: nostroBankName || null,
+                nostroBankAccountNumber: nostroBankAccountNumber || null,
+                nostroAccountNumber: nostroAccountNumber || null,
+                nostroBankswiftCode: nostroBankswiftCode || null,
+                nostroBankswiftFee: nostroBankswiftFee || null,
+                nostroBankCountry: nostroBankCountry || null,
+                nostroBankAddress: nostroBankAddress || null,
+            };
         }
 
-        // 3. Create withdrawal request
+        // Create withdrawal request
         const withdrawal = await prisma.fiatWithdrawalRequest.create({
             data: {
                 userId,
                 currencyId,
-                destinationAccountId: bankAccount.id,
+                destinationAccountId: destinationAccountId || null,
                 amount: new Decimal(amount),
+                paymentMethod: "BANK_TRANSFER",
+                metadata: destinationBankMeta,
             },
             include: {
                 currency: true,
             },
         });
-
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
 
         const transaction = await createFiatTransaction({
             userId: withdrawal.userId,
@@ -2938,12 +2998,12 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             type: 'WITHDRAWAL',
             status: 'PENDING',
             amount: withdrawal.amount,
-            currencyId: currencyId,
+            currencyId,
             paymentMethod: 'BANK_TRANSFER',
             metadata: {
-                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`
+                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer`,
+                ...destinationBankMeta, // stored in txn but filtered in response
             },
-            sessionId: currentSession,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -2982,7 +3042,20 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             },
         });
 
-        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+        // Safe response (no sensitive bank details)
+        const responsePayload = {
+            withdrawalId: withdrawal.id,
+            transactionId: transaction.id,
+            status: transaction.status,
+            currency: currency.code,
+            amount: withdrawal.amount.toString(),
+            method: "Bank Transfer",
+            transactionStatus: "Pending",
+            estimatedProcessingTime: "1–3 Business Days",
+            message: "Withdrawal request initiated. Please verify with OTP.",
+        };
+
+        return sendSuccess(res, responsePayload, "Fiat withdrawal request initiated");
     } catch (error) {
         logger.error("Error in initiateFiatWithdrawalBankTransfer:", error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
@@ -3218,14 +3291,22 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
             });
 
             if (transaction.paymentMethod === "BANK_TRANSFER") {
-                const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
-                extraData.bankAccount = bankAccount;
-
+                if (updatedWithdrawal.destinationAccountId) {
+                    // Saved bank account → include formatted version
+                    const bankAccount = await getBankAccountById(updatedWithdrawal.destinationAccountId, userId);
+                    extraData.bankAccount = bankAccount;
+                } else if (updatedWithdrawal.metadata) {
+                    // Raw bank account → send metadata as response
+                    extraData.bankAccount = updatedWithdrawal.metadata;
+                }
             }
             else if (transaction.paymentMethod === "CARD") {
-                const userCard = await getEncryptedCardById(updatedWithdrawal?.destinationCardId, userId);
-                extraData.userCard = userCard;
-
+                if (updatedWithdrawal.destinationCardId) {
+                    const userCard = await getEncryptedCardById(updatedWithdrawal.destinationCardId, userId);
+                    extraData.userCard = userCard;
+                } else if (updatedWithdrawal.metadata) {
+                    extraData.userCard = updatedWithdrawal.metadata;
+                }
             }
 
             extraData.transaction = transaction;
@@ -3550,14 +3631,22 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             });
 
             if (transaction.paymentMethod === "BANK_TRANSFER") {
-                const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
-                extraData.bankAccount = bankAccount;
-
+                if (updatedWithdrawal.destinationAccountId) {
+                    // Saved bank account → include formatted version
+                    const bankAccount = await getBankAccountById(updatedWithdrawal.destinationAccountId, userId);
+                    extraData.bankAccount = bankAccount;
+                } else if (updatedWithdrawal.metadata) {
+                    // Raw bank account → send metadata as response
+                    extraData.bankAccount = updatedWithdrawal.metadata;
+                }
             }
             else if (transaction.paymentMethod === "CARD") {
-                const userCard = await getEncryptedCardById(updatedWithdrawal?.destinationCardId, userId);
-                extraData.userCard = userCard;
-
+                if (updatedWithdrawal.destinationCardId) {
+                    const userCard = await getEncryptedCardById(updatedWithdrawal.destinationCardId, userId);
+                    extraData.userCard = userCard;
+                } else if (updatedWithdrawal.metadata) {
+                    extraData.userCard = updatedWithdrawal.metadata;
+                }
             }
 
             extraData.transaction = transaction;
@@ -3897,97 +3986,119 @@ export async function approveFiatWithdrawalRequest(req, res) {
 export async function initiateFiatWithdrawalCard(req, res) {
     try {
         const { userId } = req.user; // coming from auth middleware
-        const { transferAmount, currencyId, destinationCardId } = req.body;
-        if (!transferAmount || !currencyId || !destinationCardId) {
-            return sendError(res, "All fields are required", "Bad Request", 400);
+        const { transferAmount, currencyId, destinationCardId, card } = req.body;
+
+        if (!transferAmount || !currencyId || (!destinationCardId && !card)) {
+            return sendError(res, "transferAmount, currencyId, and either destinationCardId or card are required", "Bad Request", 400);
         }
 
         const amount = Number(transferAmount);
         if (isNaN(amount) || amount <= 0) {
             return sendError(res, "Invalid transfer amount", "Bad Request", 400);
         }
-        if (amount < 0.01) { // example: min transfer amount
+        if (amount < 0.01) {
             return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
         }
 
-        const currency = await prisma.supportedCurrency.findUnique({
-            where: { id: currencyId },
-        });
-        if (!currency) {
-            return sendError(res, "Invalid currency", "Bad Request", 400);
-        }
+        const currency = await prisma.supportedCurrency.findUnique({ where: { id: currencyId } });
+        if (!currency) return sendError(res, "Invalid currency", "Bad Request", 400);
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
             select: { id: true, email: true, phoneNumber: true },
         });
+        if (!user) return sendError(res, "User not found", "Unauthorized", 401);
 
-        if (!user) {
-            return sendError(res, "User not found", "Unauthorized", 401);
-        }
-
-        const fiatVault = await prisma.userFiatVault.findUnique({
-            where: {
-                userId
-            },
-        });
-
-        if (!fiatVault) {
-            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
-        }
+        const fiatVault = await prisma.userFiatVault.findUnique({ where: { userId } });
+        if (!fiatVault) return sendError(res, "Fiat vault not found", "Not Found", 404);
 
         const fiatHolding = await prisma.fiatHolding.findUnique({
-            where: {
-                vaultId_currencyId: {
-                    vaultId: fiatVault.id,
-                    currencyId: currencyId,
-                },
-            },
+            where: { vaultId_currencyId: { vaultId: fiatVault.id, currencyId } },
         });
 
         if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
             return sendError(res, "Insufficient balance", "Bad Request", 400);
         }
 
-        // Validate destination bank account
-        const userCard = await getDecryptedCard(destinationCardId, userId);
-        if (!userCard) {
-            return sendError(res, "User Card not found", "Bad Request", 400);
+        let cardMeta = {};
+
+        if (destinationCardId) {
+            // Case 1: Existing saved card
+            const savedCard = await getDecryptedCard(destinationCardId, userId);
+            if (!savedCard) {
+                return sendError(res, "Card not found", "Invalid Card", 400);
+            }
+
+            if (savedCard.seonSecurityScore < 80) {
+                return sendError(
+                    res,
+                    "Please verify your card before proceeding",
+                    "Card not verified",
+                    400
+                );
+            }
+
+            cardMeta = {
+                description: `Fiat withdrawal of ${amount} ${currency.code} via saved Card`,
+                cardId: savedCard.id,
+                cardNumber: savedCard.cardNumber,
+                cvv: savedCard.cvv,
+                cardHolderName: savedCard.cardHolderName,
+                expiryMonth: savedCard.expiryMonth,
+                expiryYear: savedCard.expiryYear,
+                cardType: savedCard.cardType,
+            };
+        } else {
+            // Case 2: Raw card details
+            if (!card) return sendError(res, "If no destinationCardId is provided, card object is required", "Bad Request", 400);
+
+            const validation = await validateCardTrnxData(card);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Card Validation failed", 400);
+            }
+
+            const {
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            } = card;
+
+            cardMeta = {
+                description: `Fiat withdrawal of ${amount} ${currency.code} via Card`,
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            };
         }
 
-        // 3. Create withdrawal request
+        // Create withdrawal request
         const withdrawal = await prisma.fiatWithdrawalRequest.create({
             data: {
                 userId,
                 currencyId,
-                destinationCardId: userCard.id,
+                destinationCardId: destinationCardId || null,
                 amount: new Decimal(amount),
+                paymentMethod: 'CARD',
+                metadata: cardMeta,
             },
-            include: {
-                currency: true,
-            },
+            include: { currency: true },
         });
-
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
 
         const transaction = await createFiatTransaction({
-            userId: withdrawal.userId,
+            userId,
             vaultId: fiatVault.id,
             type: 'WITHDRAWAL',
             status: 'PENDING',
             amount: withdrawal.amount,
-            currencyId: currencyId,
+            currencyId,
             paymentMethod: 'CARD',
-            metadata: {
-                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Card'}`,
-            },
-            sessionId: currentSession,
+            metadata: cardMeta,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -4026,7 +4137,17 @@ export async function initiateFiatWithdrawalCard(req, res) {
             },
         });
 
-        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+        const responsePayload = {
+            withdrawalRequestId: withdrawal.id,
+            amount: withdrawal.amount.toString(),
+            currency: currency.code,
+            paymentMethod: withdrawal.paymentMethod,
+            transactionStatus: 'Pending',
+            estimatedProcessingTime: 'Instant to 1 Business Day',
+            message: 'Card withdrawal request initiated. Please verify OTP sent to email.',
+        };
+
+        return sendSuccess(res, responsePayload, 'Card withdrawal request initiated');
     } catch (error) {
         logger.error("Error in initiateFiatWithdrawalCard:", error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);

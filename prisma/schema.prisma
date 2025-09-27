@@ -541,6 +541,8 @@ model FiatWithdrawalRequest {
   destinationAccountId String?
   destinationCardId    String?
   transactionId        String?
+  paymentMethod        FiatPaymentMethod @default(BANK_TRANSFER)
+  metadata             Json?
   status               WithdrawalStatus  @default(PENDING_VERIFICATION)
   emailVerified        Boolean           @default(false)
   mfaVerified          Boolean           @default(false)

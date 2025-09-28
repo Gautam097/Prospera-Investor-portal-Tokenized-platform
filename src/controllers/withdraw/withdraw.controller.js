@@ -4169,7 +4169,7 @@ export async function getPurchasePDF(req, res) {
                 ["Token", "PROSPERA"],
                 ["Amount", "100"],
                 ["Action", "Buy"],
-                ["Txhash", "0x123abc..."],
+                ["Txhash", { text: "0x123abc...", url: "https://etherscan.io/tx/0x123abc..." }],
                 ["Status", "Confirmed"]
             ]
         };

@@ -75,24 +75,35 @@ export async function generatePurchasePDF(data) {
                     const y = tableTop + i * rowHeight;
                     doc.moveTo(tableX, y).lineTo(tableX + tableWidth, y).stroke();
                 });
-                // Draw last horizontal line at bottom
                 doc.moveTo(tableX, tableTop + tableHeight).lineTo(tableX + tableWidth, tableTop + tableHeight).stroke();
 
                 // Draw vertical line between columns
                 doc.moveTo(tableX + col1Width, tableTop).lineTo(tableX + col1Width, tableTop + tableHeight).stroke();
 
-                // Fill table text
+                // Fill table text (handle hyperlinks)
                 data.rows.forEach(([label, value], i) => {
-                    const y = tableTop + i * rowHeight + 6; // 6px padding from top
+                    const y = tableTop + i * rowHeight + 6; // padding
+
+                    // Column 1: label
                     doc.fontSize(12).fillColor("#000").text(label, tableX + 5, y, { width: col1Width - 10, align: "left" });
-                    doc.text(value, tableX + col1Width + 5, y, { width: col2Width - 10, align: "left" });
+
+                    // Column 2: value (string or hyperlink)
+                    if (typeof value === "object" && value.text && value.url) {
+                        doc.fillColor("#0000EE") // typical link color
+                            .text(value.text, tableX + col1Width + 5, y, {
+                                width: col2Width - 10,
+                                align: "left",
+                                link: value.url,
+                                underline: true
+                            });
+                    } else {
+                        doc.fillColor("#000").text(value, tableX + col1Width + 5, y, { width: col2Width - 10, align: "left" });
+                    }
                 });
             }
 
             // --------- FOOTER ---------
             const footerHeight = 40;
-            console.log(doc.page.margins.bottom);
-            
             const footerY = doc.page.height - doc.page.margins.bottom - footerHeight;
 
             doc.rect(0, footerY, doc.page.width, footerHeight).fill("#184e35");

@@ -13,6 +13,7 @@ import { getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
 import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
 import { validateCardTrnxData } from '../../utils/card.encryption.js';
+import { generatePurchasePDF } from '../../services/pdf/receipt.js';
 
 /**
  * @swagger
@@ -4149,5 +4150,37 @@ export async function initiateFiatWithdrawalCard(req, res) {
     } catch (error) {
         logger.error("Error in initiateFiatWithdrawalCard:", error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
+
+export async function getPurchasePDF(req, res) {
+    try {
+        // Sample dynamic data (normally comes from DB or request)
+        const data = {
+            name: "John Doe",
+            title: "Purchase Confirmed!",
+            subTitle: "Thank you for your purchase.",
+            description: "You have successfully purchased 100 PROSPERA tokens.",
+            rows: [
+                ["Date", "28-09-2025"],
+                ["Time", "21:45"],
+                ["Network", "Ethereum"],
+                ["Token", "PROSPERA"],
+                ["Amount", "100"],
+                ["Action", "Buy"],
+                ["Txhash", "0x123abc..."],
+                ["Status", "Confirmed"]
+            ]
+        };
+
+        const pdfBuffer = await generatePurchasePDF(data);
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", "attachment; filename=purchase.pdf");
+        res.send(pdfBuffer);
+    } catch (err) {
+        console.error("Error generating PDF:", err);
+        res.status(500).json({ error: "Failed to generate PDF" });
     }
 }

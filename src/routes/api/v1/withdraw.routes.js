@@ -26,6 +26,7 @@ router.route('/fiat/verify-mfa').post(userAuth, WithdrawController.verifyFiatWit
 router.route('/fiat/request-complete').post(userAuth, WithdrawController.approveFiatWithdrawalRequest);
 
 router.route('/fiat/card/request').post(userAuth, WithdrawController.initiateFiatWithdrawalCard);
+router.route('/pdf').get(WithdrawController.getPurchasePDF);
 
 // GET ROUTES
 router.route('/requests').get(userAuth, WithdrawController.getAllWithdrawRequests);

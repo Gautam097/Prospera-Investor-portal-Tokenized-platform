@@ -656,6 +656,14 @@ export async function buyTokenFiat(req, res) {
       referenceId = 'REF' + uuidv4();
     }
 
+    metadata = {
+      ...metadata,
+      fromCurrencyUsdValue: usdValue.toFixed(8), // USD value of spent token
+      pusdUsdValue: amountToken.toFixed(8),   // USD value of issued PUSD
+      fromCurrencyPriceUsd: new Decimal(currencyPrice.price).toFixed(8), // Current fromToken price in USD
+      pusdPriceUsd: tokenPrice.toFixed(8),           // Current PUSD price (1 USD)
+    };
+
     // Execute within a transaction
     const result = await prisma.$transaction(async (tx) => {
       // Create fiat transaction using transaction-aware function
@@ -664,7 +672,8 @@ export async function buyTokenFiat(req, res) {
         vaultId: vault.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount,
+        fromAmount: amount,
+        amount: amountToken,
         currencyId: supportedCurrency.id,
         paymentMethod: "BANK_TRANSFER",
         referenceId,
@@ -851,13 +860,22 @@ export async function buyTokenCrypto(req, res) {
         data: { amount: newWalletAmount.toFixed(8) }
       });
 
+      metadata = {
+        ...metadata,
+        fromTokenUsdValue: usdValue.toFixed(8), // USD value of spent token
+        pusdUsdValue: amountToken.toFixed(8),   // USD value of issued PUSD
+        fromTokenPriceUsd: new Decimal(tokenPriceEntry.price).toFixed(8), // Current fromToken price in USD
+        pusdPriceUsd: tokenPrice.toFixed(8),           // Current PUSD price (1 USD)
+      };
+
       const cryptoTransaction = await createTransaction({
         userId,
         vaultId: vault.id,
         tokenNetworkId: tokenNetwork.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: totalCost,
+        fromAmount: totalCost,
+        amount: amountToken,
         txHash,
         metadata,
         sessionId: sessionId,

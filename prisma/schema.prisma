@@ -171,6 +171,7 @@ model LoginSession {
   emailVerified Boolean  @default(false)
   otpVerified   Boolean  @default(false)
   mfaVerified   Boolean  @default(false)
+  userAction    Boolean  @default(false) // for freeze/unfreeze verification Admin
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -769,6 +770,23 @@ model logs {
   createdAt DateTime @default(now())
 }
 
+model Bank {
+  id           String   @id @default(cuid())
+  name         String
+  country      String
+  headquarters String
+  branchName   String
+  swiftCode    String?  @unique
+  address      String?
+  openingHours String?
+  telephone    String?
+  email        String?  @unique
+  website      String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 enum Role {
   USER
   ADMIN
@@ -806,6 +824,7 @@ enum OtpPurpose {
   CRYPTO_WITHDRAWAL
   FIAT_WITHDRAWAL
   EARLY_WITHDRAWAL
+  ADMIN_USER_ACTION
 }
 
 enum UserStatus {

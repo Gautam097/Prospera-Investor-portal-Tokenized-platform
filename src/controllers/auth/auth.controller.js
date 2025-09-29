@@ -1502,9 +1502,6 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
         const geo = geoip.lookup(ip);
         const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-        const refreshToken = generateRefreshToken(user.id);
-        const hashedRefreshToken = await hashToken(refreshToken);
-
         const session = await prisma.userSession.create({
             data: {
                 userId: user.id,
@@ -1514,10 +1511,18 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
                 ipAddress: ip,
                 timeZone: timeZone,
-                refreshToken: hashedRefreshToken,
+                refreshToken: '',
                 refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
                 isCurrent: true,
             },
+        });
+
+        const refreshToken = generateRefreshToken(user.id, session.id);
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        await prisma.userSession.update({
+            where: { id: session.id },
+            data: { refreshToken: hashedRefreshToken },
         });
 
         const accessToken = generateAccessToken(user.id, user.role, timeZone, session.id);
@@ -2327,9 +2332,6 @@ export async function verifyMfaAndLogin(req, res) {
         const geo = geoip.lookup(ip);
         const timeZone = geo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-        const refreshToken = generateRefreshToken(user.id);
-        const hashedRefreshToken = await hashToken(refreshToken);
-
         const newSession = await prisma.userSession.create({
             data: {
                 userId: user.id,
@@ -2339,10 +2341,18 @@ export async function verifyMfaAndLogin(req, res) {
                 location: geo ? `${geo.city}, ${geo.country}` : 'Unknown',
                 ipAddress: ip,
                 timeZone: timeZone,
-                refreshToken: hashedRefreshToken,
+                refreshToken: "",
                 refreshTokenExp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
                 isCurrent: true,
             },
+        });
+
+        const refreshToken = generateRefreshToken(user.id, newSession.id);
+        const hashedRefreshToken = await hashToken(refreshToken);
+
+        await prisma.userSession.update({
+            where: { id: newSession.id },
+            data: { refreshToken: hashedRefreshToken },
         });
 
         const accessToken = generateAccessToken(user.id, user.role, timeZone, newSession.id);

@@ -22,7 +22,7 @@ export async function handleRefreshToken(req, res) {
         throw new Error('Invalid or expired refresh token');
     }
 
-    const userId = decoded.userId;
+    const { userId, sessionId } = decoded;
 
     // Get all sessions for the user
     const sessions = await prisma.userSession.findMany({
@@ -33,15 +33,8 @@ export async function handleRefreshToken(req, res) {
         throw new Error('No sessions found');
     }
 
-    // Find the session that matches this refresh token
-    let session = null;
-    for (const sess of sessions) {
-        const isValidToken = await bcrypt.compare(refreshToken, sess.refreshToken);
-        if (isValidToken) {
-            session = sess;
-            break;
-        }
-    }
+    // Find the session
+    const session = await prisma.userSession.findUnique({ where: { id: sessionId } });
 
     if (!session) {
         throw new Error('Session not found');
@@ -67,9 +60,9 @@ export async function handleRefreshToken(req, res) {
     console.log(`Server's default time zone: ${serverDefaultTimeZone}`);
     console.log(`Current time in user's time zone: ${new Date()}`);
 
-    const newRefreshToken = generateRefreshToken(userId);
+    const newRefreshToken = generateRefreshToken(userId, session.id);
     const newHashedRefreshToken = await hashToken(newRefreshToken);
-    
+
     await prisma.userSession.update({
         where: { id: session.id },
         data: {

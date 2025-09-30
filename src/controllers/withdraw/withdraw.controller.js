@@ -2800,6 +2800,60 @@ export async function initiateCryptoConvertRequest(req, res) {
 }
 
 // END crypto conversion request
+async function completeFiatWithdrawal({ userId, withdrawal }) {
+    // 1. Fetch user's fiat vault
+    const fiatVault = await prisma.userFiatVault.findUnique({
+        where: { userId },
+    });
+    if (!fiatVault) throw new Error("Fiat vault not found for the specified user");
+
+    // 2. Fetch fiat holding
+    const fiatHolding = await prisma.fiatHolding.findUnique({
+        where: {
+            vaultId_currencyId: {
+                vaultId: fiatVault.id,
+                currencyId: withdrawal.currencyId,
+            },
+        },
+    });
+    if (!fiatHolding || fiatHolding.amount.lt(new Decimal(withdrawal.amount))) {
+        throw new Error("Insufficient balance");
+    }
+
+    // 3. Perform transactional updates
+    await prisma.$transaction(async (tx) => {
+        await tx.fiatHolding.update({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: withdrawal.currencyId,
+                },
+            },
+            data: { amount: { decrement: withdrawal.amount } },
+        });
+
+        await tx.fiatWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { status: "COMPLETED" },
+        });
+
+        if (withdrawal.transactionId) {
+            await tx.fiatTransaction.update({
+                where: { id: withdrawal.transactionId },
+                data: { status: "COMPLETED" },
+            });
+        }
+    });
+
+    // Return the updated transaction
+    if (withdrawal.transactionId) {
+        return prisma.fiatTransaction.findUnique({
+            where: { id: withdrawal.transactionId },
+        });
+    }
+    return null;
+}
+
 
 /**
  * @swagger
@@ -3326,14 +3380,13 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
             data: updateData,
         });
 
-        // Consume OTP (delete after success)
-        await prisma.userOtp.delete({ where: { id: record.id } });
-
         // Response depends on mfa verification status
         let extraData = {};
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            await completeFiatWithdrawal({ userId, withdrawal: updatedWithdrawal });
+
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
                 include: {
@@ -3368,6 +3421,9 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
                 ? "Email verified successfully. MFA already verified."
                 : "Email verified successfully. MFA is still pending.";
         }
+
+        // Consume OTP (delete after success)
+        await prisma.userOtp.delete({ where: { id: record.id } });
 
         return sendSuccess(
             res,
@@ -3674,6 +3730,8 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            await completeFiatWithdrawal({ userId, withdrawal: updatedWithdrawal });
+
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
                 include: {

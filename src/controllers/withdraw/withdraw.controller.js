@@ -479,6 +479,56 @@ async function executeCryptoConversion({ withdrawal }) {
     );
 }
 
+async function executeCryptoWithdrawal({ withdrawal }) {
+    try {
+        const tokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.tokenNetworkId },
+        });
+        if (!tokenNetwork) {
+            throw new Error("Token network not found");
+        }
+
+        const adminVaultId = await getAdminVaultId();
+
+        // 2. Initiate Fireblocks transfer
+        const txPayload = {
+            assetId: tokenNetwork.fireblocksAssetId,
+            source: {
+                type: "VAULT_ACCOUNT",
+                id: adminVaultId, // user's Fireblocks vault
+            },
+            destination: {
+                type: "ONE_TIME_ADDRESS",
+                oneTimeAddress: {
+                    address: withdrawal.destination,
+                },
+            },
+            amount: withdrawal.amount.toString(),
+            extraParameters: {
+                customerRefId: withdrawal.id,
+            },
+        };
+
+
+        await fireblocks.createTransaction(txPayload);
+
+        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
+        const updated = await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: {
+                status: "PROCESSING",
+            },
+        });
+
+        return {
+            withdrawalRequest: updated
+        }
+    } catch (error) {
+        console.error("executeCryptoWithdrawal error:", error);
+        throw new Error("Error completing crypto Withdrawal.");
+    }
+}
+
 /**
  * @swagger
  * /withdraw/verify-email:
@@ -750,6 +800,9 @@ export async function verifyWithdrawalEmailOtp(req, res) {
             }
             else if (updatedWithdrawal.requestType === 'CONVERT') {
                 await executeCryptoConversion({ withdrawal: updatedWithdrawal })
+            }
+            else if (updatedWithdrawal.requestType === 'WITHDRAW') {
+                await executeCryptoWithdrawal({ withdrawal: updatedWithdrawal });
             }
 
             const transaction = await prisma.cryptoTransaction.findUnique({
@@ -1201,6 +1254,10 @@ export async function verifyWithdrawalMfa(req, res) {
                 await executeCryptoConversion({ withdrawal: updatedWithdrawal })
             }
 
+            else if (updatedWithdrawal.requestType === 'WITHDRAW') {
+                await executeCryptoWithdrawal({ withdrawal: updatedWithdrawal });
+            }
+
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
                 include: {
@@ -1620,7 +1677,7 @@ export async function initiateCryptoWithdrawal(req, res) {
             userId,
             vaultId: userVault.id,
             tokenNetworkId: tokenNetworkId,
-            type: "TRANSFER",
+            type: "WITHDRAWAL",
             status: "PENDING",
             amount: new Decimal(amount),
             destinationAddress: destination,

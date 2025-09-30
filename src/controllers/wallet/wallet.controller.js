@@ -368,7 +368,11 @@ export async function getUserWalletDetails(req, res) {
                     amount: amount.toString(),
                     price: price.toFixed(4),
                     valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
-                    networks: entry.networks.sort((a, b) => a.name.localeCompare(b.name)),
+                    networks: entry.networks.sort((a, b) => {
+                        const diff = Number(b.amount) - Number(a.amount);
+                        if (diff !== 0) return diff;
+                        return a.name.localeCompare(b.name);
+                    }),
                 };
             })
         );

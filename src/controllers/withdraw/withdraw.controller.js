@@ -1767,7 +1767,7 @@ export async function approveCryptoWithdrawalRequest(req, res) {
         }
 
         // Ensure it's ready for admin approval
-        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL" && withdrawal.status !== "PROCESSING") {
             return sendError(
                 res,
                 `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,

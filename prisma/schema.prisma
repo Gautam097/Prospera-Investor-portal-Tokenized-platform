@@ -16,53 +16,53 @@ model SystemConfig {
 }
 
 model User {
-  id                      String                    @id @default(cuid())
-  email                   String                    @unique
-  password                String
-  isActive                Boolean                   @default(true)
-  role                    Role                      @default(USER)
-  createdAt               DateTime                  @default(now())
-  updatedAt               DateTime                  @updatedAt
-  lastLogin               DateTime?
-  refreshToken            String?
-  refreshTokenExp         DateTime?
-  mfaSecret               String?
-  verficationStatus       UserVerificationStatus    @default(UNVERIFIED)
-  investorType            InvestorType              @default(RETAIL_INVESTOR)
-  userType                UserType                  @default(INDIVIDUAL)
-  name                    String?
-  phoneNumber             String?
-  preferredCurrencyId     String?
-  prosperaId              String?                   @unique
-  isFrozen                Boolean                   @default(false)
-  seonRegisterScore       Decimal?                  @db.Decimal(5, 2)
-  seonResponse            Json?
-  zohoAccountId           String?
-  username                String?                   @unique
-  userStatus              UserStatus?               @default(ACTIVE)
-  AdminActionLog          AdminActionLog[]
-  cryptoWithdrawalRequest CryptoWithdrawalRequest[]
-  depositAddresses        DepositAddress[]
-  earlyWithdrawalSessions EarlyWithdrawalSession[]
-  LimitLog                LimitLog[]
-  NotificationSetting     NotificationSetting?
-  UserActionLog           UserActionLog[]
-  sessions                UserSession[]
-  vault                   UserVault?
-  cryptoTransactions      CryptoTransaction[]
-  fiatTransactions        FiatTransaction[]
-  fiatwithdrawalRequests  FiatWithdrawalRequest[]
-  microDeposits           MicroDeposit[]
-  onboardingQuestionnaire OnboardingQuestionnaire?
-  stakings                Staking[]
-  tokenHoldings           TokenHoldings?
-  tokenPurchases          TokenPurchase[]
-  bankAccounts            UserBankAccount[]
-  cards                   UserCard[]
-  fiatVault               UserFiatVault?
-  profile                 UserProfile?
-  securityQuestions       UserSecurityQuestion[]
-  preferredCurrency       SupportedCurrency?        @relation("UserPreferredCurrency", fields: [preferredCurrencyId], references: [id])
+  id                                         String                    @id @default(cuid())
+  email                                      String                    @unique
+  password                                   String
+  isActive                                   Boolean                   @default(true)
+  role                                       Role                      @default(USER)
+  createdAt                                  DateTime                  @default(now())
+  updatedAt                                  DateTime                  @updatedAt
+  lastLogin                                  DateTime?
+  refreshToken                               String?
+  refreshTokenExp                            DateTime?
+  mfaSecret                                  String?
+  verficationStatus                          UserVerificationStatus    @default(UNVERIFIED)
+  investorType                               InvestorType              @default(RETAIL_INVESTOR)
+  userType                                   UserType                  @default(INDIVIDUAL)
+  name                                       String?
+  phoneNumber                                String?
+  preferredCurrencyId                        String?
+  prosperaId                                 String?                   @unique
+  seonRegisterScore                          Decimal?                  @db.Decimal(5, 2)
+  seonResponse                               Json?
+  zohoAccountId                              String?
+  username                                   String?                   @unique
+  userStatus                                 UserStatus?               @default(ACTIVE)
+  AdminActionLog                             AdminActionLog[]
+  cryptoWithdrawalRequest                    CryptoWithdrawalRequest[]
+  depositAddresses                           DepositAddress[]
+  earlyWithdrawalSessions                    EarlyWithdrawalSession[]
+  LimitLog                                   LimitLog[]
+  NotificationSetting                        NotificationSetting?
+  UserActionLog_UserActionLog_adminIdTousers UserActionLog[]           @relation("UserActionLog_adminIdTousers")
+  UserActionLog                              UserActionLog[]
+  sessions                                   UserSession[]
+  vault                                      UserVault?
+  cryptoTransactions                         CryptoTransaction[]
+  fiatTransactions                           FiatTransaction[]
+  fiatwithdrawalRequests                     FiatWithdrawalRequest[]
+  microDeposits                              MicroDeposit[]
+  onboardingQuestionnaire                    OnboardingQuestionnaire?
+  stakings                                   Staking[]
+  tokenHoldings                              TokenHoldings?
+  tokenPurchases                             TokenPurchase[]
+  bankAccounts                               UserBankAccount[]
+  cards                                      UserCard[]
+  fiatVault                                  UserFiatVault?
+  profile                                    UserProfile?
+  securityQuestions                          UserSecurityQuestion[]
+  preferredCurrency                          SupportedCurrency?        @relation("UserPreferredCurrency", fields: [preferredCurrencyId], references: [id])
 
   @@index([email])
   @@map("users")
@@ -160,9 +160,9 @@ model PendingUserRegistration {
   country           String?
   seonRegisterScore Decimal?         @db.Decimal(5, 2)
   seonResponse      Json?
-  userStatus        UserStatus?      @default(ACTIVE)
-  username          String?          @unique
   zohoAccountId     String?
+  username          String?          @unique
+  userStatus        UserStatus?      @default(ACTIVE)
 }
 
 model LoginSession {
@@ -171,9 +171,9 @@ model LoginSession {
   emailVerified Boolean  @default(false)
   otpVerified   Boolean  @default(false)
   mfaVerified   Boolean  @default(false)
-  userAction    Boolean  @default(false) // for freeze/unfreeze verification Admin
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  userAction    Boolean  @default(false)
 
   @@index([email])
 }
@@ -542,13 +542,13 @@ model FiatWithdrawalRequest {
   destinationAccountId String?
   destinationCardId    String?
   transactionId        String?
-  paymentMethod        FiatPaymentMethod @default(BANK_TRANSFER)
-  metadata             Json?
   status               WithdrawalStatus  @default(PENDING_VERIFICATION)
   emailVerified        Boolean           @default(false)
   mfaVerified          Boolean           @default(false)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
+  metadata             Json?
+  paymentMethod        FiatPaymentMethod @default(BANK_TRANSFER)
   currency             SupportedCurrency @relation(fields: [currencyId], references: [id])
   bankAccount          UserBankAccount?  @relation(fields: [destinationAccountId], references: [id])
   card                 UserCard?         @relation(fields: [destinationCardId], references: [id])
@@ -745,18 +745,19 @@ model StakingConfig {
   maxAmount            Float
   lockPeriod           Int
   isActive             Boolean  @default(true)
-  isDeleted            Boolean  @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime
 }
 
 model UserActionLog {
-  id        String   @id
-  userId    String
-  action    String
-  reason    String?
-  timestamp DateTime @default(now())
-  users     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                                 String   @id
+  userId                             String
+  action                             String
+  reason                             String?
+  timestamp                          DateTime @default(now())
+  adminId                            String
+  users_UserActionLog_adminIdTousers User     @relation("UserActionLog_adminIdTousers", fields: [adminId], references: [id], onDelete: Cascade)
+  users                              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model logs {

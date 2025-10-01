@@ -610,7 +610,6 @@ model Staking {
   id                      String                   @id @default(cuid())
   userId                  String
   assetName               String
-  lockUpPeriod            LockUpPeriod
   amountToStake           Decimal                  @db.Decimal(10, 3)
   rewardClaiming          RewardClaimingType
   stakeStartDate          DateTime                 @default(now())
@@ -1033,11 +1032,6 @@ enum TokenPurchaseStatus {
   COMPLETED
 }
 
-enum LockUpPeriod {
-  THREE_MONTHS
-  SIX_MONTHS
-  TWELVE_MONTHS
-}
 
 enum RewardClaimingType {
   MANUAL

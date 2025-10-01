@@ -24,9 +24,9 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  * /stake/create:
  *   post:
  *     summary: Create a new staking for the authenticated user
- *     description: Allows an authenticated user to stake their tokens for a defined lock-up period. Tokens are deducted from liquid balance and added to staked balance.
+ *     description: Allows an authenticated user to stake their tokens using an active staking option. Tokens are deducted from liquid balance and added to staked balance.
  *     tags:
- *       - stake
+ *       - Stake
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -36,32 +36,22 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *           schema:
  *             type: object
  *             required:
- *               - assetName
- *               - lockUpPeriod
+ *               - stakeOptionId
  *               - amountToStake
- *               - interestPeriod
  *             properties:
- *               assetName:
+ *               stakeOptionId:
  *                 type: string
- *                 example: "WIWI"
- *               lockUpPeriod:
- *                 type: string
- *                 description: Lock-up period for staking
- *                 enum: [THREE_MONTHS, SIX_MONTHS, TWELVE_MONTHS]
- *                 example: "SIX_MONTHS"
+ *                 description: The ID of the staking option (from stakingConfig)
+ *                 example: "cfg_12345"
  *               amountToStake:
  *                 type: number
  *                 format: float
+ *                 description: Amount of tokens to stake
  *                 example: 1000
  *               rewardClaiming:
  *                 type: string
  *                 description: Reward claiming preference (optional)
  *                 example: "AUTO"
- *               interestPeriod:
- *                 type: string
- *                 description: Interval for calculating interest
- *                 enum: [MONTHLY, QUARTERLY, YEARLY]
- *                 example: "MONTHLY"
  *     responses:
  *       201:
  *         description: Staking created successfully
@@ -82,15 +72,15 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *                     stakeId:
  *                       type: string
  *                       example: "stake_abc123"
+ *                     userId:
+ *                       type: string
+ *                       example: "user_12345"
  *                     assetName:
  *                       type: string
- *                       example: "WIWI"
+ *                       example: "PUSD"
  *                     amountToStake:
  *                       type: number
  *                       example: 1000
- *                     lockUpPeriod:
- *                       type: string
- *                       example: "SIX_MONTHS"
  *                     stakeStartDate:
  *                       type: string
  *                       format: date-time
@@ -101,18 +91,59 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *                       example: "2026-02-28T12:00:00.000Z"
  *                     estAPY:
  *                       type: number
- *                       example: 21.09
+ *                       example: 12.5
  *                     estimatedInterests:
  *                       type: number
- *                       example: 210.9
+ *                       example: 125
  *       400:
- *         description: Missing or invalid staking fields / insufficient tokens
+ *         description: Bad Request - Missing/invalid fields or insufficient tokens
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: "Insufficient liquid tokens for staking"
+ *                 error:
+ *                   type: string
+ *                   example: null
  *       401:
- *         description: Unauthorized, invalid or missing token
+ *         description: Unauthorized - invalid or missing token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
  *       500:
  *         description: Failed to create staking due to internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: "Failed to create staking for user"
+ *                 error:
+ *                   type: string
+ *                   example: "Detailed error message"
  */
-
 export const createStakingForUser = async (req, res) => {
     try {
         const { userId } = req.user;

@@ -154,11 +154,11 @@ export const createStakingForUser = async (req, res) => {
         // Check token holdings
         const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
         if (!tokenHoldings) {
-        return sendError(res, 'Token holdings not found for user', null, 400);
+            return sendError(res, 'Token holdings not found for user', null, 400);
         }
 
         if (new Decimal(tokenHoldings.liquidTokens).lessThan(amountToStake)) {
-        return sendError(res, 'Insufficient liquid tokens for staking', null, 400);
+            return sendError(res, 'Insufficient liquid tokens for staking', null, 400);
         }
 
         const stakeId = await generateUniqueStakeId();
@@ -202,7 +202,7 @@ export const simulateStakingForUser = async (req, res) => {
         const { userId } = req.user;
         const { assetName, lockUpPeriod, amountToStake, rewardClaiming, interestPeriod } = req.body;
 
-         // Basic validation
+        // Basic validation
         if (!assetName || !lockUpPeriod || !amountToStake || !interestPeriod) {
             return sendError(res, 'Missing required staking fields', null, 400);
         }
@@ -436,7 +436,7 @@ export async function listStakings(req, res) {
 
         return sendSuccess(res, { data: aggregateList, count }, "Staking records fetched successfully");
 
-         // Return without extra "data" wrapper
+        // Return without extra "data" wrapper
         // return sendSuccess(res, ...aggregateList, "Staking records fetched successfully");
 
     } catch (error) {
@@ -1487,3 +1487,112 @@ export async function revenue(req, res) {
         return sendError(res, error, 'Error fetching revenue');
     }
 };
+
+/**
+ * @swagger
+ * /stake/options:
+ *   get:
+ *     summary: Get active staking options
+ *     description: Fetches a list of active staking configurations. Results are sorted by APR in descending order.
+ *     tags:
+ *       - stake
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Active staking configs fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Active staking configs fetched successfully
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                         example: "cfg_123"
+ *                       name:
+ *                         type: string
+ *                         example: "30-Day Staking Plan"
+ *                       apr:
+ *                         type: number
+ *                         example: 12.5
+ *                       durationDays:
+ *                         type: integer
+ *                         example: 30
+ *                       minAmount:
+ *                         type: string
+ *                         example: "100"
+ *                       maxAmount:
+ *                         type: string
+ *                         example: "10000"
+ *                       status:
+ *                         type: string
+ *                         example: "ACTIVE"
+ *                       createdAt:
+ *                         type: string
+ *                         format: date-time
+ *                         example: "2025-09-01T10:15:30.000Z"
+ *                       updatedAt:
+ *                         type: string
+ *                         format: date-time
+ *                         example: "2025-09-20T12:05:45.000Z"
+ *       401:
+ *         description: Unauthorized - missing or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Failed to fetch staking configs
+ *                 error:
+ *                   type: string
+ *                   example: Detailed error message
+ */
+export async function getStakingOptions(req, res) {
+    try {
+        const filters = {
+            status: 'ACTIVE', // only active configs
+        };
+
+        const configs = await prisma.stakingConfig.findMany({
+            where: filters,
+            orderBy: { apr: 'desc' }, // sort APR highest first
+        });
+
+        return sendSuccess(res, configs, 'Active staking configs fetched successfully');
+    } catch (err) {
+        logger.error('getStakingOptions error:', err);
+        return sendError(res, err, 'Failed to fetch staking configs');
+    }
+}

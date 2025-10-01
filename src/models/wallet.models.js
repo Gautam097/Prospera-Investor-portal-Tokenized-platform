@@ -268,5 +268,5 @@ export async function convertToken({ fromTokenId, amount, toTokenId }) {
         throw new Error("Conversion calculation failed");
     }
 
-    return { convertedAmount: convertedAmount.toFixed(4), fromUsdValue: usdValue };
+    return { convertedAmount: convertedAmount, fromUsdValue: usdValue };
 }

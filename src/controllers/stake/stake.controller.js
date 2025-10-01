@@ -26,7 +26,7 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *     summary: Create a new staking for the authenticated user
  *     description: Allows an authenticated user to stake their tokens using an active staking option. Tokens are deducted from liquid balance and added to staked balance.
  *     tags:
- *       - Stake
+ *       - stake
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -51,7 +51,7 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *               rewardClaiming:
  *                 type: string
  *                 description: Reward claiming preference (optional)
- *                 example: "AUTO"
+ *                 example: "DIRECTLY_TO_ACCOUNT or MANUAL"
  *     responses:
  *       201:
  *         description: Staking created successfully

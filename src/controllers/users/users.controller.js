@@ -1592,7 +1592,7 @@ export async function confirmNewPhoneNumber(req, res) {
 
 /**
  * @swagger
- * /user/assets/details:
+ * /users/assets/details:
  *   get:
  *     summary: Get user dashboard details
  *     description: Fetches the authenticated user's dashboard data including preferred currency, crypto wallets, fiat vault holdings, token holdings, total wallet balance, profit/loss, and asset allocations.

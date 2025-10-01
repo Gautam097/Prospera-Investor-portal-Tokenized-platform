@@ -20,6 +20,7 @@ router.route('/detail/:stakeId').get(userAuth, StakeController.getUserStakeDetai
 router.route('/download').get(userAuth, StakeController.exportStakeData);
 router.route('/earlyWithdrawal').post(userAuth, StakeController.proceedWithEarlyWithdrawal);
 router.route('/revenue').get(userAuth, StakeController.revenue);
+router.route('/options').get(StakeController.getStakingOptions);
 router.route('/dashboard/yield').get(userAuth, StakeController.stakeDashboardYield);
 
 // DELETE ROUTES

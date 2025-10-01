@@ -18,6 +18,7 @@ router.route('/crypto/request-complete').post(userAuth, WithdrawController.appro
 router.route('/crypto/convert/request').post(userAuth, WithdrawController.initiateCryptoConvertRequest);
 
 router.route('/crypto/request-cancel').post(userAuth, WithdrawController.cancelCryptoWithdrawalRequest);
+router.route('/fiat/request-cancel').post(userAuth, WithdrawController.cancelFiatWithdrawalRequest);
 
 router.route('/fiat/bank-transfer/request').post(userAuth, WithdrawController.initiateFiatWithdrawalBankTransfer);
 router.route('/fiat/verify-email').post(userAuth, WithdrawController.verifyFiatWithdrawalEmailOtp);

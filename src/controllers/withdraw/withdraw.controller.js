@@ -4268,6 +4268,174 @@ export async function initiateFiatWithdrawalCard(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/fiat/request-cancel:
+ *   post:
+ *     summary: Cancel a fiat withdrawal request
+ *     description: Allows a user to cancel their pending fiat withdrawal request before it is processed.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the fiat withdrawal request to cancel.
+ *                 example: "wd_12345"
+ *     responses:
+ *       200:
+ *         description: Withdrawal request successfully cancelled
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal Request Cancelled
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalId:
+ *                       type: string
+ *                       example: "wd_12345"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       description: Updated transaction object if associated
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "txn_67890"
+ *                         status:
+ *                           type: string
+ *                           example: CANCELLED
+ *       400:
+ *         description: Invalid request (missing or incorrect withdrawalId, or withdrawal not in PENDING_VERIFICATION state)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Withdrawal must be in PENDING_VERIFICATION state. Current state: PROCESSING"
+ *       403:
+ *         description: User unauthorized to cancel this withdrawal
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Unauthorized to cancel this withdrawal"
+ *       404:
+ *         description: Withdrawal request not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Withdrawal not found"
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Internal Server Error"
+ */
+export async function cancelFiatWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        const withdrawal = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        if (withdrawal.userId !== userId) {
+            return sendError(res, "Unauthorized to cancel this withdrawal", "Unauthorized", 403);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "PENDING_VERIFICATION") {
+            return sendError(
+                res,
+                `Withdrawal must be in PENDING_VERIFICATION state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
+                400
+            );
+        }
+
+        let transaction;
+        await prisma.$transaction(async (tx) => {
+            await tx.fiatWithdrawalRequest.update({
+                where: { id: withdrawal.id },
+                data: {
+                    status: "CANCELLED",
+                    updatedAt: new Date(),
+                },
+            });
+
+            if (withdrawal.transactionId) {
+                transaction = await tx.fiatTransaction.update({
+                    where: { id: withdrawal.transactionId },
+                    data: {
+                        status: "CANCELLED",
+                        updatedAt: new Date(),
+                    },
+                });
+            }
+        });
+
+        return sendSuccess(res, { withdrawalId: withdrawal.id, transaction }, "Withdrawal Request Cancelled");
+    } catch (error) {
+        logger.error("Error in cancelFiatWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
 
 export async function getPurchasePDF(req, res) {
     try {

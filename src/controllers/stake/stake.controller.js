@@ -12,7 +12,7 @@ import { uploadFile, generatePresignedUrl, getObjectCdnUrl } from "../../service
 import { getGraphInformation } from '../../utils/stake.utils.js';
 import speakeasy from 'speakeasy';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
-import { getTimezone } from '../../utils/index.js';
+import { convertUTCToTimezone, getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
@@ -685,7 +685,7 @@ export async function getUserStakeDetails(req, res) {
 
 export async function exportStakeData(req, res) {
     try {
-        const { userId } = req.user;
+        const { userId, timezone } = req.user;
         if (!userId) {
             return sendError(res, new Error("Unauthorized"), "Unauthorized", 401);
         }
@@ -717,18 +717,17 @@ export async function exportStakeData(req, res) {
         if (format === 'csv') {
             // CSV generation
             const csvData = stakes.map((stake) => ({
-                UserId: stake.userId,
+                StakeId: stake.id,
                 AssetName: stake.assetName,
                 LockUpPeriod: stake.lockUpPeriod,
                 AmountToStake: stake.amountToStake.toString(),
                 RewardClaiming: stake.rewardClaiming,
-                StakeStartDate: stake.stakeStartDate,
-                StakeEndDate: stake.stakeEndDate,
-                RedemptionDate: stake.redemptionDate || "",
-                EstAPY: stake.estAPY.toString(),
-                EstimatedInterests: stake.estimatedInterests.toString(),
+                StakeStartDate: convertUTCToTimezone(stake.stakeStartDate, timezone),
+                StakeEndDate: convertUTCToTimezone(stake.stakeEndDate, timezone),
+                RedemptionDate: stake.redemptionDate ? convertUTCToTimezone(stake.redemptionDate, timezone) : "",
+                EstAPY: `${stake.estAPY.toString()}%`,
+                EstimatedInterests: `${stake.amountToStake.toString()} + ${stake.estimatedInterests.toString()} = ${Number(stake.amountToStake) + Number(stake.estimatedInterests)}`,
                 Status: stake.status,
-                CreatedAt: stake.createdAt.toISOString(),
             }));
 
             const csv = new ObjectsToCsv(csvData);
@@ -745,18 +744,17 @@ export async function exportStakeData(req, res) {
 
             stakes.forEach((stake, index) => {
                 doc.fontSize(12).text(`Stake #${index + 1}`);
-                doc.text(`UserId: ${stake.userId}`);
+                doc.text(`StakeId: ${stake.id}`);
                 doc.text(`AssetName: ${stake.assetName}`);
                 doc.text(`LockUpPeriod: ${stake.lockUpPeriod}`);
                 doc.text(`AmountToStake: ${stake.amountToStake.toString()}`);
                 doc.text(`RewardClaiming: ${stake.rewardClaiming}`);
-                doc.text(`StakeStartDate: ${stake.stakeStartDate}`);
-                doc.text(`StakeEndDate: ${stake.stakeEndDate}`);
-                doc.text(`RedemptionDate: ${stake.redemptionDate || ""}`);
-                doc.text(`EstAPY: ${stake.estAPY.toString()}`);
-                doc.text(`EstimatedInterests: ${stake.estimatedInterests.toString()}`);
+                doc.text(`StakeStartDate: ${convertUTCToTimezone(stake.stakeStartDate, timezone)}`);
+                doc.text(`StakeEndDate: ${convertUTCToTimezone(stake.stakeEndDate, timezone)}`);
+                doc.text(`RedemptionDate: ${stake.redemptionDate ? convertUTCToTimezone(stake.redemptionDate, timezone) : ""}`);
+                doc.text(`EstAPY: ${stake.estAPY.toString()}%`);
+                doc.text(`EstimatedInterests: ${stake.amountToStake.toString()} + ${stake.estimatedInterests.toString()} = ${Number(stake.amountToStake) + Number(stake.estimatedInterests)}`);
                 doc.text(`Status: ${stake.status}`);
-                doc.text(`CreatedAt: ${stake.createdAt.toISOString()}`);
                 doc.moveDown();
             });
 

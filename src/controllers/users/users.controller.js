@@ -1734,7 +1734,7 @@ export async function confirmNewPhoneNumber(req, res) {
  *                           type:
  *                             type: string
  *                             enum: [fiat, crypto, tokenHolding]
- *                             example: tokenHolding
+ *                             example: crypto
  *                           code:
  *                             type: string
  *                             example: PUSD

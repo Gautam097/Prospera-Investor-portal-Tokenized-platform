@@ -12,6 +12,9 @@ import { sendEmail } from '../../services/email/index.js';
 import pkg from 'phone';
 import { sendMessage } from '../../services/twilio/twilio.js';
 import { getTimezone } from '../../utils/index.js';
+import env from '../../config/env.js';
+import { Decimal } from '@prisma/client/runtime/library';
+import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice } from '../../models/wallet.models.js';
 const phone = pkg.default;
 
 /**
@@ -1551,22 +1554,22 @@ export async function confirmNewPhoneNumber(req, res) {
         // }
 
         // if (notificationSetting?.phone === "on") {
-            const [resultOld, resultNew] = await Promise.all([
-                oldPhoneNumber
-                    ? sendMessage({
-                        to: oldPhoneNumber,
-                        messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
-                    })
-                    : { success: true },
-                sendMessage({
-                    to: newPhoneNumber,
+        const [resultOld, resultNew] = await Promise.all([
+            oldPhoneNumber
+                ? sendMessage({
+                    to: oldPhoneNumber,
                     messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
-                }),
-            ]);
+                })
+                : { success: true },
+            sendMessage({
+                to: newPhoneNumber,
+                messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
+            }),
+        ]);
 
-            if (!resultOld.success && !resultNew.success) {
-                return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
-            }
+        if (!resultOld.success && !resultNew.success) {
+            return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
+        }
         // }
 
         await prisma.user.update({
@@ -1584,5 +1587,465 @@ export async function confirmNewPhoneNumber(req, res) {
     } catch (err) {
         logger.error('confirmNewEmail error:', err);
         return sendError(res, err.message || "Internal Server Error", 'Failed to update email', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /user/assets/details:
+ *   get:
+ *     summary: Get user dashboard details
+ *     description: Fetches the authenticated user's dashboard data including preferred currency, crypto wallets, fiat vault holdings, token holdings, total wallet balance, profit/loss, and asset allocations.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Dashboard details fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Success
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     preferredCurrency:
+ *                       type: string
+ *                       example: USD
+ *                     wallets:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           token:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               code:
+ *                                 type: string
+ *                               name:
+ *                                 type: string
+ *                               symbol:
+ *                                 type: string
+ *                               logoUrl:
+ *                                 type: string
+ *                                 nullable: true
+ *                               isActive:
+ *                                 type: boolean
+ *                           amount:
+ *                             type: string
+ *                             example: "1030"
+ *                           price:
+ *                             type: string
+ *                             example: "1.0000"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "1030.0000"
+ *                           change24hPercentage:
+ *                             type: string
+ *                             example: "1.75"
+ *                           networks:
+ *                             type: array
+ *                             items:
+ *                               type: object
+ *                               properties:
+ *                                 id:
+ *                                   type: string
+ *                                 name:
+ *                                   type: string
+ *                                 code:
+ *                                   type: string
+ *                                 address:
+ *                                   type: string
+ *                                 amount:
+ *                                   type: string
+ *                     fiatVault:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           currency:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               code:
+ *                                 type: string
+ *                                 example: USD
+ *                               name:
+ *                                 type: string
+ *                                 example: US Dollar
+ *                               symbol:
+ *                                 type: string
+ *                                 example: $
+ *                           amount:
+ *                             type: string
+ *                             example: "43035"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "43035.0000"
+ *                     tokenHoldings:
+ *                       type: object
+ *                       properties:
+ *                         liquid:
+ *                           type: number
+ *                           example: 96154.053171
+ *                         staked:
+ *                           type: number
+ *                           example: 0
+ *                         total:
+ *                           type: string
+ *                           example: "96154.0532"
+ *                         token:
+ *                           type: string
+ *                           example: PUSD
+ *                         pricePerToken:
+ *                           type: string
+ *                           example: "1.0000"
+ *                     totalWalletBalance:
+ *                       type: string
+ *                       example: "44480.4105"
+ *                     totaltokenEarned:
+ *                       type: string
+ *                       example: "0"
+ *                     profitLoss:
+ *                       type: object
+ *                       properties:
+ *                         value:
+ *                           type: number
+ *                           example: 0
+ *                         change24hPercentage:
+ *                           type: string
+ *                           example: "1.75"
+ *                     allocations:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           type:
+ *                             type: string
+ *                             enum: [fiat, crypto, tokenHolding]
+ *                             example: tokenHolding
+ *                           code:
+ *                             type: string
+ *                             example: PUSD
+ *                           name:
+ *                             type: string
+ *                             example: Prospera Tokens
+ *                           amount:
+ *                             type: string
+ *                             example: "96154.0532"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "96154.0532"
+ *                           percentage:
+ *                             type: string
+ *                             example: "68.37"
+ *       401:
+ *         description: Unauthorized - missing or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *       404:
+ *         description: User not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
+ *                 error:
+ *                   type: string
+ *                   example: Detailed error message
+ */
+export async function getUserDashboardDetail(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: {
+                preferredCurrency: true,
+                tokenHoldings: true,
+                fiatVault: {
+                    include: {
+                        holdings: {
+                            include: {
+                                currency: true,
+                            },
+                        },
+                    },
+                },
+                vault: {
+                    include: {
+                        wallets: {
+                            include: {
+                                tokenNetwork: {
+                                    include: {
+                                        token: true,
+                                        network: true,
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        if (!user) return sendError(res, null, "User not found", 404);
+
+        const preferredCurrencyCode = user.preferredCurrency?.code || env.DEFAULT_CURRENCY;
+
+        // ================================
+        // Group Crypto Wallets by Token
+        // ================================
+        const wallets = (user.vault?.wallets || []).reduce((acc, wallet) => {
+            const tokenCode = wallet.tokenNetwork.token.code;
+
+            if (!acc[tokenCode]) {
+                acc[tokenCode] = {
+                    token: wallet.tokenNetwork.token,
+                    totalAmount: new Decimal(0),
+                    networks: [],
+                };
+            }
+
+            acc[tokenCode].totalAmount = acc[tokenCode].totalAmount.plus(new Decimal(wallet.amount));
+            acc[tokenCode].networks.push({
+                id: wallet.tokenNetwork.network.id,
+                name: wallet.tokenNetwork.network.name,
+                code: wallet.tokenNetwork.network.code,
+                address: wallet.address,
+                amount: wallet.amount,
+            });
+
+            return acc;
+        }, {});
+
+        // ================================
+        // Get Crypto Prices + Calculate Value
+        // ================================
+        const mergedWallets = await Promise.all(
+            Object.values(wallets).map(async (entry) => {
+                const amount = entry.totalAmount.toNumber();
+                let price = 0;
+                let valueInPreferredCurrency = 0;
+
+                try {
+                    // Fetch price for this token in preferred currency
+                    price = await getCryptoExchangeRate(entry.token.id, user?.preferredCurrency?.id);
+                    valueInPreferredCurrency = amount * price;
+                } catch (err) {
+                    console.error(`Error fetching price for ${entry.token.code}:`, err.message);
+                }
+
+                return {
+                    token: entry.token,
+                    amount: amount.toString(),
+                    price: price.toFixed(4),
+                    valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
+                    change24hPercentage: "1.75",        // hardcoded for now
+                    networks: entry.networks.sort((a, b) => {
+                        const diff = Number(b.amount) - Number(a.amount);
+                        if (diff !== 0) return diff;
+                        return a.name.localeCompare(b.name);
+                    }),
+                };
+            })
+        );
+
+        // Sort by value first, then token name
+        const sortedWallets = mergedWallets.sort((a, b) => {
+            if (Number(b.amount) !== Number(a.amount)) {
+                return Number(b.amount) - Number(a.amount);
+            }
+            return a.token.name.localeCompare(b.token.name);
+        });
+
+
+        // ================================
+        // Fiat Vault Holdings with Conversion
+        // ================================
+        let totalFiatValue = 0;
+        const fiatHoldingsWithValue = [];
+
+        for (const holding of user.fiatVault?.holdings || []) {
+            const amount = Number(holding.amount) || 0;
+            const currencyCode = holding.currency.code;
+            let valueInPreferredCurrency = amount;
+
+            if (currencyCode !== preferredCurrencyCode) {
+                try {
+                    const rate = await getExchangeRate(holding.currency.id, user?.preferredCurrency?.id);
+                    if (rate && !isNaN(rate)) {
+                        valueInPreferredCurrency = amount * rate;
+                    }
+                } catch (err) {
+                    console.error(
+                        `Error converting ${currencyCode} to ${preferredCurrencyCode}:`,
+                        err.message
+                    );
+                }
+            }
+
+            totalFiatValue += valueInPreferredCurrency;
+
+            fiatHoldingsWithValue.push({
+                ...holding,
+                valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
+            });
+        }
+
+        // ================================
+        // Token Holdings (Staked + Liquid)
+        // ================================
+        const liquidTokens = Number(user.tokenHoldings?.liquidTokens || 0);
+        const stakedTokens = Number(user.tokenHoldings?.stakedTokens || 0);
+        const totalTokens = liquidTokens + stakedTokens;
+
+        // ================================
+        // Get PROSPERA Token Price
+        // ================================
+        const prosperaPriceEntry = await getProsperaTokenprice();
+
+        const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
+        const tokenHoldingsValue = totalTokens * prosperaPrice;
+
+        const tokenHoldings = {
+            liquid: liquidTokens,
+            staked: stakedTokens,
+            total: tokenHoldingsValue.toFixed(4),
+            token: prosperaPriceEntry.token.code,
+            pricePerToken: prosperaPrice.toFixed(4),
+        };
+
+        // ================================
+        // Calculate Total Wallet Balance
+        // ================================
+        const cryptoTotalValue = sortedWallets.reduce(
+            (sum, w) => sum + Number(w.valueInPreferredCurrency),
+            0
+        );
+
+        const totalWalletBalance = Number(totalFiatValue) + Number(cryptoTotalValue);
+
+        // ================================
+        // Asset Allocation Calculation
+        // ================================
+        let allocations = [];
+
+        const grandTotal =
+            Number(totalFiatValue) +
+            Number(cryptoTotalValue) +
+            Number(tokenHoldings.total);
+
+        if (grandTotal > 0) {
+            // Fiat Holdings
+            for (const fiat of fiatHoldingsWithValue) {
+                const valueInPreferredCurrency = Number(fiat.valueInPreferredCurrency);
+                allocations.push({
+                    type: "fiat",
+                    code: fiat.currency.code,
+                    name: fiat.currency.name,
+                    amount: fiat.amount,
+                    valueInPreferredCurrency,
+                    percentage: (valueInPreferredCurrency / grandTotal) * 100,
+                });
+            }
+
+            // Wallet Tokens
+            for (const wallet of sortedWallets) {
+                const valueInPreferredCurrency = Number(wallet.valueInPreferredCurrency);
+                allocations.push({
+                    type: "crypto",
+                    code: wallet.token.code,
+                    name: wallet.token.name,
+                    amount: wallet.amount,
+                    valueInPreferredCurrency,
+                    percentage: (valueInPreferredCurrency / grandTotal) * 100,
+                });
+            }
+
+            // Token Holdings (Prospera, etc.)
+            const tokenHoldingsValue = Number(tokenHoldings.total);
+            allocations.push({
+                type: "tokenHolding",
+                code: tokenHoldings.token,
+                name: "Prospera Tokens",
+                amount: tokenHoldings.total,
+                valueInPreferredCurrency: tokenHoldingsValue,
+                percentage: (tokenHoldingsValue / grandTotal) * 100,
+            });
+
+            // Sort by percentage (descending)
+            allocations = allocations.sort((a, b) => b.percentage - a.percentage);
+
+            // Format percentage to 2 decimals
+            allocations = allocations.map(a => ({
+                ...a,
+                percentage: a.percentage.toFixed(2),
+                valueInPreferredCurrency: a.valueInPreferredCurrency.toFixed(4),
+            }));
+        }
+
+        const profitLoss = {
+            value: 0,
+            change24hPercentage: "1.75",        // hardcoded for now
+        }
+
+        // ================================
+        // Final Response
+        // ================================
+        return sendSuccess(res, {
+            preferredCurrency: preferredCurrencyCode,
+            wallets: sortedWallets,
+            tokenHoldings,
+            totalWalletBalance: totalWalletBalance.toFixed(4),
+            totaltokenEarned: "0",
+            profitLoss,
+            allocations,
+        });
+    } catch (error) {
+        logger.error('getUserDashboardDetail error:', error);
+        return sendError(res, error.message || "Internal Server Error", 'Failed to update email', 500);
     }
 }

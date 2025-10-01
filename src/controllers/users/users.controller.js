@@ -2005,17 +2005,6 @@ export async function getUserDashboardDetail(req, res) {
                 });
             }
 
-            // Token Holdings (Prospera, etc.)
-            const tokenHoldingsValue = Number(tokenHoldings.total);
-            allocations.push({
-                type: "tokenHolding",
-                code: tokenHoldings.token,
-                name: "Prospera Tokens",
-                amount: tokenHoldings.total,
-                valueInPreferredCurrency: tokenHoldingsValue,
-                percentage: (tokenHoldingsValue / grandTotal) * 100,
-            });
-
             // Sort by percentage (descending)
             allocations = allocations.sort((a, b) => b.percentage - a.percentage);
 

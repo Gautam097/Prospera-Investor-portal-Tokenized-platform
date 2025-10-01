@@ -14,6 +14,7 @@ import speakeasy from 'speakeasy';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { convertUTCToTimezone, getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
+import env from '../../config/env.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
@@ -23,7 +24,7 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  * /stake/create:
  *   post:
  *     summary: Create a new staking for the authenticated user
- *     description: Allows an authenticated user to stake their tokens for a defined lock-up period. Tokens are deducted from liquid balance and added to staked balance.
+ *     description: Allows an authenticated user to stake their tokens using an active staking option. Tokens are deducted from liquid balance and added to staked balance.
  *     tags:
  *       - stake
  *     security:
@@ -35,32 +36,22 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *           schema:
  *             type: object
  *             required:
- *               - assetName
- *               - lockUpPeriod
+ *               - stakeOptionId
  *               - amountToStake
- *               - interestPeriod
  *             properties:
- *               assetName:
+ *               stakeOptionId:
  *                 type: string
- *                 example: "WIWI"
- *               lockUpPeriod:
- *                 type: string
- *                 description: Lock-up period for staking
- *                 enum: [THREE_MONTHS, SIX_MONTHS, TWELVE_MONTHS]
- *                 example: "SIX_MONTHS"
+ *                 description: The ID of the staking option (from stakingConfig)
+ *                 example: "cfg_12345"
  *               amountToStake:
  *                 type: number
  *                 format: float
+ *                 description: Amount of tokens to stake
  *                 example: 1000
  *               rewardClaiming:
  *                 type: string
  *                 description: Reward claiming preference (optional)
- *                 example: "AUTO"
- *               interestPeriod:
- *                 type: string
- *                 description: Interval for calculating interest
- *                 enum: [MONTHLY, QUARTERLY, YEARLY]
- *                 example: "MONTHLY"
+ *                 example: "DIRECTLY_TO_ACCOUNT or MANUAL"
  *     responses:
  *       201:
  *         description: Staking created successfully
@@ -81,15 +72,15 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *                     stakeId:
  *                       type: string
  *                       example: "stake_abc123"
+ *                     userId:
+ *                       type: string
+ *                       example: "user_12345"
  *                     assetName:
  *                       type: string
- *                       example: "WIWI"
+ *                       example: "PUSD"
  *                     amountToStake:
  *                       type: number
  *                       example: 1000
- *                     lockUpPeriod:
- *                       type: string
- *                       example: "SIX_MONTHS"
  *                     stakeStartDate:
  *                       type: string
  *                       format: date-time
@@ -100,50 +91,94 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
  *                       example: "2026-02-28T12:00:00.000Z"
  *                     estAPY:
  *                       type: number
- *                       example: 21.09
+ *                       example: 12.5
  *                     estimatedInterests:
  *                       type: number
- *                       example: 210.9
+ *                       example: 125
  *       400:
- *         description: Missing or invalid staking fields / insufficient tokens
+ *         description: Bad Request - Missing/invalid fields or insufficient tokens
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: "Insufficient liquid tokens for staking"
+ *                 error:
+ *                   type: string
+ *                   example: null
  *       401:
- *         description: Unauthorized, invalid or missing token
+ *         description: Unauthorized - invalid or missing token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
  *       500:
  *         description: Failed to create staking due to internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: "Failed to create staking for user"
+ *                 error:
+ *                   type: string
+ *                   example: "Detailed error message"
  */
-
 export const createStakingForUser = async (req, res) => {
     try {
         const { userId } = req.user;
-        const { assetName, lockUpPeriod, amountToStake, rewardClaiming, interestPeriod } = req.body;
+        const { stakeOptionId, amountToStake, rewardClaiming } = req.body;
 
         // Basic validation
-        if (!assetName || !lockUpPeriod || !amountToStake || !interestPeriod) {
-            return sendError(res, null, 'Missing required staking fields', 400);
+        if (!stakeOptionId || !amountToStake) {
+            return sendError(res, null, "Missing required staking fields", 400);
         }
 
-        // Determine months and estAPY based on lockUpPeriod
-        const monthsToAdd = lockUpPeriod === 'THREE_MONTHS' ? 3 :
-            lockUpPeriod === 'SIX_MONTHS' ? 6 :
-                lockUpPeriod === 'TWELVE_MONTHS' ? 12 : 0;
+        // Fetch staking config
+        const config = await prisma.stakingConfig.findUnique({
+            where: { id: stakeOptionId },
+        });
 
-        if (monthsToAdd === 0) {
-            return sendError(res, null, 'Invalid lockUpPeriod', 400);
+        if (!config || config.status !== "ACTIVE") {
+            return sendError(res, null, "Invalid or inactive staking config", 400);
         }
 
+        if (new Decimal(amountToStake).lessThan(config.minAmount)) {
+            return sendError(
+                res,
+                null,
+                `Minimum staking amount is ${config.minAmount}`,
+                400
+            );
+        }
+
+        // Calculate stake dates
         const stakeStartDate = new Date();
         const stakeEndDate = new Date(stakeStartDate);
-        stakeEndDate.setMonth(stakeEndDate.getMonth() + monthsToAdd);
+        stakeEndDate.setDate(stakeEndDate.getDate() + config.lockPeriod);
 
-        // Assign estAPY based on lockUpPeriod
-        let estAPY;
-        if (lockUpPeriod === 'THREE_MONTHS') {
-            estAPY = 18.50;
-        } else if (lockUpPeriod === 'SIX_MONTHS') {
-            estAPY = 22.75;
-        } else if (lockUpPeriod === 'TWELVE_MONTHS') {
-            estAPY = 25.00;
-        }
+        // estAPY comes from config
+        const estAPY = config.apr;
 
         // Calculate estimated interests
         const estimatedInterests = new Decimal(amountToStake)
@@ -154,11 +189,11 @@ export const createStakingForUser = async (req, res) => {
         // Check token holdings
         const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
         if (!tokenHoldings) {
-            return sendError(res, 'Token holdings not found for user', null, 400);
+            return sendError(res, "Token holdings not found for user", null, 400);
         }
 
         if (new Decimal(tokenHoldings.liquidTokens).lessThan(amountToStake)) {
-            return sendError(res, 'Insufficient liquid tokens for staking', null, 400);
+            return sendError(res, "Insufficient liquid tokens for staking", null, 400);
         }
 
         const stakeId = await generateUniqueStakeId();
@@ -168,16 +203,15 @@ export const createStakingForUser = async (req, res) => {
         const staking = await createStaking({
             userId,
             stakeId,
-            assetName,
+            assetName: env.PROSPERA_TOKEN_CODE,
             currentValue,
-            lockUpPeriod,
+            interestPeriod: config.name, // you can store config.name or config.id
             amountToStake,
             rewardClaiming,
             stakeStartDate,
             stakeEndDate,
-            interestPeriod,
             estAPY,
-            estimatedInterests
+            estimatedInterests,
         });
 
         // Update token holdings after staking
@@ -185,8 +219,8 @@ export const createStakingForUser = async (req, res) => {
             where: { userId },
             data: {
                 liquidTokens: new Decimal(tokenHoldings.liquidTokens).minus(amountToStake),
-                stakedTokens: new Decimal(tokenHoldings.stakedTokens).plus(amountToStake)
-            }
+                stakedTokens: new Decimal(tokenHoldings.stakedTokens).plus(amountToStake),
+            },
         });
 
         return sendSuccess(res, staking, 'Staking created successfully', 201);

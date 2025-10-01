@@ -611,7 +611,7 @@ model Staking {
   userId                  String
   assetName               String
   amountToStake           Decimal                  @db.Decimal(10, 3)
-  rewardClaiming          RewardClaimingType
+  rewardClaiming          RewardClaimingType       @default(DIRECTLY_TO_ACCOUNT)
   stakeStartDate          DateTime                 @default(now())
   stakeEndDate            DateTime
   redemptionDate          DateTime?

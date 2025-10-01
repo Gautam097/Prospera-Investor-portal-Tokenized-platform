@@ -14,6 +14,7 @@ import speakeasy from 'speakeasy';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { convertUTCToTimezone, getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
+import env from '../../config/env.js';
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
@@ -115,35 +116,38 @@ const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 export const createStakingForUser = async (req, res) => {
     try {
         const { userId } = req.user;
-        const { assetName, lockUpPeriod, amountToStake, rewardClaiming, interestPeriod } = req.body;
+        const { stakeOptionId, amountToStake, rewardClaiming } = req.body;
 
         // Basic validation
-        if (!assetName || !lockUpPeriod || !amountToStake || !interestPeriod) {
-            return sendError(res, null, 'Missing required staking fields', 400);
+        if (!stakeOptionId || !amountToStake) {
+            return sendError(res, null, "Missing required staking fields", 400);
         }
 
-        // Determine months and estAPY based on lockUpPeriod
-        const monthsToAdd = lockUpPeriod === 'THREE_MONTHS' ? 3 :
-            lockUpPeriod === 'SIX_MONTHS' ? 6 :
-                lockUpPeriod === 'TWELVE_MONTHS' ? 12 : 0;
+        // Fetch staking config
+        const config = await prisma.stakingConfig.findUnique({
+            where: { id: stakeOptionId },
+        });
 
-        if (monthsToAdd === 0) {
-            return sendError(res, null, 'Invalid lockUpPeriod', 400);
+        if (!config || config.status !== "ACTIVE") {
+            return sendError(res, null, "Invalid or inactive staking config", 400);
         }
 
+        if (new Decimal(amountToStake).lessThan(config.minAmount)) {
+            return sendError(
+                res,
+                null,
+                `Minimum staking amount is ${config.minAmount}`,
+                400
+            );
+        }
+
+        // Calculate stake dates
         const stakeStartDate = new Date();
         const stakeEndDate = new Date(stakeStartDate);
-        stakeEndDate.setMonth(stakeEndDate.getMonth() + monthsToAdd);
+        stakeEndDate.setDate(stakeEndDate.getDate() + config.lockPeriod);
 
-        // Assign estAPY based on lockUpPeriod
-        let estAPY;
-        if (lockUpPeriod === 'THREE_MONTHS') {
-            estAPY = 18.50;
-        } else if (lockUpPeriod === 'SIX_MONTHS') {
-            estAPY = 22.75;
-        } else if (lockUpPeriod === 'TWELVE_MONTHS') {
-            estAPY = 25.00;
-        }
+        // estAPY comes from config
+        const estAPY = config.apr;
 
         // Calculate estimated interests
         const estimatedInterests = new Decimal(amountToStake)
@@ -154,11 +158,11 @@ export const createStakingForUser = async (req, res) => {
         // Check token holdings
         const tokenHoldings = await prisma.tokenHoldings.findUnique({ where: { userId } });
         if (!tokenHoldings) {
-            return sendError(res, 'Token holdings not found for user', null, 400);
+            return sendError(res, "Token holdings not found for user", null, 400);
         }
 
         if (new Decimal(tokenHoldings.liquidTokens).lessThan(amountToStake)) {
-            return sendError(res, 'Insufficient liquid tokens for staking', null, 400);
+            return sendError(res, "Insufficient liquid tokens for staking", null, 400);
         }
 
         const stakeId = await generateUniqueStakeId();
@@ -168,16 +172,15 @@ export const createStakingForUser = async (req, res) => {
         const staking = await createStaking({
             userId,
             stakeId,
-            assetName,
+            assetName: env.PROSPERA_TOKEN_CODE,
             currentValue,
-            lockUpPeriod,
+            interestPeriod: config.name, // you can store config.name or config.id
             amountToStake,
             rewardClaiming,
             stakeStartDate,
             stakeEndDate,
-            interestPeriod,
             estAPY,
-            estimatedInterests
+            estimatedInterests,
         });
 
         // Update token holdings after staking
@@ -185,8 +188,8 @@ export const createStakingForUser = async (req, res) => {
             where: { userId },
             data: {
                 liquidTokens: new Decimal(tokenHoldings.liquidTokens).minus(amountToStake),
-                stakedTokens: new Decimal(tokenHoldings.stakedTokens).plus(amountToStake)
-            }
+                stakedTokens: new Decimal(tokenHoldings.stakedTokens).plus(amountToStake),
+            },
         });
 
         return sendSuccess(res, staking, 'Staking created successfully', 201);

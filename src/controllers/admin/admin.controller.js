@@ -65,6 +65,9 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 export async function getCountries(req, res) {
     try {
         const countries = await prisma.country.findMany({
+            where: {
+                status: 'ACTIVE', // ✅ only active countries
+            },
             orderBy: {
                 name: "asc", // ✅ sort by name alphabetically
             },

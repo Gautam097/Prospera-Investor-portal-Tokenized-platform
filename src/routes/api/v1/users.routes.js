@@ -12,6 +12,7 @@ router.route('/password/reset/verify').post(userAuth, UserController.verifyOtpAn
 
 // GET ROUTES
 router.route('/').get(userAuth, UserController.getUser);
+router.route('/assets/details').get(userAuth, UserController.getUserDashboardDetail);
 
 // PUT ROUTES
 router.route('/update/personal-info').put(userAuth, UserController.updateUserPersonalInfo);

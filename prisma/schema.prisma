@@ -737,16 +737,15 @@ model SeonApprovalRule {
 }
 
 model StakingConfig {
-  id                   String   @id
+  id                   String               @id
   name                 String
   apr                  Float
-  earlywithdrawAllowed Boolean  @default(true)
+  earlywithdrawAllowed Boolean              @default(true)
   minAmount            Float
-  maxAmount            Float
   lockPeriod           Int
-  isActive             Boolean  @default(true)
-  createdAt            DateTime @default(now())
+  createdAt            DateTime             @default(now())
   updatedAt            DateTime
+  status               StakingConfigStatus? @default(INACTIVE)
 }
 
 model UserActionLog {
@@ -1080,4 +1079,10 @@ enum SeonApprovalType {
   AUTO
   REQUIRED
   REJECTED
+}
+
+enum StakingConfigStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
 }

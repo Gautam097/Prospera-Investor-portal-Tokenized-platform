@@ -435,8 +435,7 @@ export async function getUser(req, res) {
  */
 export async function updateUserPersonalInfo(req, res) {
     try {
-        // const { userId } = req.user;
-        const userId = "cmer14isd00019w70tbu8jiif";
+        const { userId } = req.user;
         const { name, dob, address, country, state, zipCode } = req.body;
 
         if (!name && !dob && !address && !country && !state && !zipCode) {

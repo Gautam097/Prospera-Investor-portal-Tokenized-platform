@@ -15,6 +15,7 @@ import { getTimezone } from '../../utils/index.js';
 import env from '../../config/env.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice } from '../../models/wallet.models.js';
+import { resendOtpHelper } from '../../services/users/index.js';
 const phone = pkg.default;
 
 /**
@@ -157,6 +158,89 @@ export async function resetPassword(req, res) {
     } catch (error) {
         logger.error('resetPassword error:', error);
         return sendError(res, error.message, 'Password reset failed', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/password/reset/resend-otp:
+ *   post:
+ *     summary: Resend OTP for password reset
+ *     description: Resends an OTP to the user's registered email and/or phone number for the purpose of resetting their account password.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No request body required. OTP is sent to the authenticated user's registered email/phone.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP has been resent to your registered email/phone."
+ *       401:
+ *         description: Unauthorized (user not found or not authenticated)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       500:
+ *         description: Server error while resending OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetPassword(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const result = await resendOtpHelper(
+            {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: "PASSWORD_RESET",
+            },
+            req,
+            res
+        );
+
+        if (!result?.success) return; // helper already sent error response
+        return sendSuccess(res, null, result.message);
+    } catch (err) {
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
     }
 }
 
@@ -578,6 +662,89 @@ export async function sendMfaOtp(req, res) {
 
 /**
  * @swagger
+ * /users/update/mfa/resend-otp:
+ *   post:
+ *     summary: Resend OTP for MFA reset
+ *     description: Resends an OTP to the user's registered email and/or phone number for the purpose of resetting MFA (Multi-Factor Authentication).
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No body required, OTP is sent to the authenticated user's email/phone.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP has been resent to your registered email/phone."
+ *       401:
+ *         description: Unauthorized (user not found or not authenticated)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       500:
+ *         description: Server error while resending OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetMfa(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const result = await resendOtpHelper(
+            {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: "MFA_UPDATE",
+            },
+            req,
+            res
+        );
+
+        if (!result?.success) return; // helper already sent error response
+        return sendSuccess(res, null, result.message);
+    } catch (err) {
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
+    }
+}
+
+/**
+ * @swagger
  * /users/update/mfa/verify-otp:
  *   put:
  *     summary: Initiate MFA secret and return QR code
@@ -887,7 +1054,7 @@ export async function verifyCurrentMfaForEmailChange(req, res) {
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { email: true, mfaSecret: true },
+            select: { email: true, mfaSecret: true, phoneNumber: true },
         });
 
         if (!user) {
@@ -919,6 +1086,7 @@ export async function verifyCurrentMfaForEmailChange(req, res) {
         await prisma.userOtp.create({
             data: {
                 email: user.email,
+                phoneNumber: user.phoneNumber,
                 purpose: 'EMAIL_UPDATE',
                 code: '', // OTP not generated yet
                 secret: '',
@@ -1019,6 +1187,7 @@ export async function initiateNewEmailOtp(req, res) {
         const otpRecord = await prisma.userOtp.findFirst({
             where: {
                 email: user.email,
+                phoneNumber: user.phoneNumber,
                 purpose: 'EMAIL_UPDATE',
                 expiresAt: { gt: new Date() },
             },
@@ -1059,6 +1228,134 @@ export async function initiateNewEmailOtp(req, res) {
     } catch (err) {
         logger.error('initiateNewEmailOtp error:', err);
         return sendError(res, err.message || "Internal Server Error", 'Failed to send email OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/email/resend-otp:
+ *   post:
+ *     summary: Resend OTP for email update
+ *     description: Resends an OTP to the pending new email address during the email update process. Requires that the user has already initiated an email update request.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No request body required. OTP is resent to the pending new email tied to the current user.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully to the new email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP has been resent to your new email address."
+ *       400:
+ *         description: No email update in progress or invalid state (no pending new email)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "No email update in progress"
+ *       401:
+ *         description: Unauthorized (user not found or invalid token)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       500:
+ *         description: Server error while resending email update OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetEmail(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        // Find existing EMAIL_UPDATE OTP record (must exist from initiateNewEmailOtp)
+        const otpRecord = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: "EMAIL_UPDATE",
+                expiresAt: { gt: new Date() }, // still valid
+            },
+            orderBy: { createdAt: "desc" },
+        });
+
+        if (!otpRecord) {
+            return sendError(
+                res,
+                "No email update in progress",
+                "Please initiate email update first",
+                400
+            );
+        }
+
+        const newEmail = otpRecord.secret;
+        if (!newEmail) {
+            return sendError(
+                res,
+                "Invalid state",
+                "New email not found for update request",
+                400
+            );
+        }
+
+        // 🔥 Use helper to resend OTP to the pending new email
+        const result = await resendOtpHelper(
+            {
+                email: newEmail,
+                phoneNumber: user.phoneNumber,
+                purpose: "EMAIL_UPDATE",
+            },
+            req,
+            res
+        );
+
+        if (!result?.success) return; // helper already handled error response
+        return sendSuccess(res, null, result.message);
+    } catch (err) {
+        logger.error("resendOtpForResetEmail error:", err);
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
     }
 }
 
@@ -1150,7 +1447,7 @@ export async function confirmNewEmail(req, res) {
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { email: true },
+            select: { email: true, phoneNumber: true },
         });
         if (!user) {
             return sendError(res, 'User not found', 'Unauthorized', 401);
@@ -1159,6 +1456,7 @@ export async function confirmNewEmail(req, res) {
         const otpRecord = await prisma.userOtp.findFirst({
             where: {
                 email: user.email,
+                phoneNumber: user.phoneNumber,
                 purpose: 'EMAIL_UPDATE',
                 expiresAt: { gt: new Date() },
             },
@@ -1432,6 +1730,155 @@ export async function initiateNewPhoneNumberOtp(req, res) {
     } catch (err) {
         logger.error('initiateNewEmailOtp error:', err);
         return sendError(res, err.message || "Internal Server Error", 'Failed to send email OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/phone-number/resend-otp:
+ *   post:
+ *     summary: Resend OTP for phone number update
+ *     description: Resends an OTP to the new pending phone number during the phone update process. Requires that the user has already initiated a phone update request.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No request body required. OTP is resent to the new phone number tied to the current user.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully to the new phone number
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP resent to new phone number."
+ *       400:
+ *         description: No pending phone update found for the user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "No pending phone update"
+ *       401:
+ *         description: Unauthorized (user not found or invalid token)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       404:
+ *         description: OTP session not found (must re-initiate phone update)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "OTP session not found"
+ *       500:
+ *         description: Server error while resending phone update OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetPhoneNumber(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        const authFlag = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                purpose: 'PHONE_UPDATE',
+                expiresAt: { gt: new Date() },
+            },
+        });
+
+        if (!authFlag) {
+            return sendError(
+                res,
+                'OTP session not found',
+                'Please initiate phone update again',
+                404
+            );
+        }
+
+        // Get the temporary phone number stored in `secret`
+        const newPhoneNumber = authFlag.secret;
+        if (!newPhoneNumber) {
+            return sendError(
+                res,
+                'No pending phone update',
+                'Please initiate phone update again',
+                400
+            );
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
+
+        await prisma.userOtp.update({
+            where: { id: authFlag.id },
+            data: {
+                code: otp,
+                expiresAt,
+            },
+        });
+
+        const resultSms = await sendOTPBySms(
+            newPhoneNumber,
+            otp,
+            expiresAt,
+            'PHONE_UPDATE'
+        );
+
+        if (!resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
+        }
+
+        return sendSuccess(res, null, 'OTP resent to new phone number.');
+    } catch (err) {
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
     }
 }
 

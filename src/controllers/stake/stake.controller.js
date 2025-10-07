@@ -15,6 +15,13 @@ import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { convertUTCToTimezone, getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
 import env from '../../config/env.js';
+import dayjs from "dayjs";
+import isSameOrAfter from "dayjs/plugin/isSameOrAfter.js";
+import isSameOrBefore from "dayjs/plugin/isSameOrBefore.js";
+
+dayjs.extend(isSameOrAfter);
+dayjs.extend(isSameOrBefore);
+
 
 const publicDirectoryPath = path.join(process.cwd(), "public", "csv");
 // console.log("publicDirectoryPath ===>", publicDirectoryPath);
@@ -1521,6 +1528,212 @@ export async function revenue(req, res) {
         return sendError(res, error, 'Error fetching revenue');
     }
 };
+
+function decimalToNumber(val) {
+    if (val === null || val === undefined) return 0;
+    if (typeof val === "object" && typeof val.toNumber === "function") {
+        return val.toNumber();
+    }
+    return Number(val);
+}
+
+/**
+ * Sum total values (with or without interest) for stakes active in [start, end]
+ */
+function sumStakeValuesInRange(stakes, start, end, includeInterest = true) {
+    const startDay = dayjs(start).startOf("day");
+    const endDay = dayjs(end).endOf("day");
+
+    return stakes
+        .filter((s) => {
+            const stakeStart = dayjs(s.stakeStartDate);
+            const stakeEnd = s.stakeEndDate ? dayjs(s.stakeEndDate) : null;
+            const startsBeforeOrOnRangeEnd = stakeStart.isSameOrBefore(endDay, "day");
+            const endsAfterOrOnRangeStart =
+                !stakeEnd || stakeEnd.isSameOrAfter(startDay, "day");
+            return startsBeforeOrOnRangeEnd && endsAfterOrOnRangeStart;
+        })
+        .reduce((acc, s) => {
+            const principal = decimalToNumber(s.amountToStake);
+            const interest = includeInterest ? decimalToNumber(s.accruedInterest) : 0;
+            const currentValue = decimalToNumber(s.currentValue);
+
+            const total = currentValue > 0 ? currentValue : principal + interest;
+            return acc + (includeInterest ? total : principal);
+        }, 0);
+}
+
+/**
+ * @swagger
+ * /stake/progress:
+ *   get:
+ *     summary: Get price change stake for weekly, monthly, and yearly intervals
+ *     description: >
+ *       Provides detailed price changes over different time periods:
+ *       - **Weekly**: Price changes for the last 7 days  
+ *       - **Monthly**: Price changes for each week in the last 30 days  
+ *       - **Yearly**: Monthly price changes for the past 12 months  
+ *     tags:
+ *       - stake
+ *     responses:
+ *       200:
+ *         description: Price change data for weekly, monthly, and yearly reports
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 weekly:
+ *                   type: array
+ *                   description: Daily price data for the last 7 days
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       date:
+ *                         type: string
+ *                         format: date
+ *                         example: "2025-10-01"
+ *                       day:
+ *                         type: string
+ *                         example: "Wednesday"
+ *                       value:
+ *                         type: number
+ *                         example: 20083.125999999997
+ *                       baseValue:
+ *                         type: number
+ *                         example: 20021
+ *                 monthly:
+ *                   type: array
+ *                   description: Weekly summarized data for the past 30 days
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       weekStart:
+ *                         type: string
+ *                         format: date
+ *                         example: "2025-09-08"
+ *                       weekEnd:
+ *                         type: string
+ *                         format: date
+ *                         example: "2025-09-14"
+ *                       label:
+ *                         type: string
+ *                         example: "08 Sep - 14 Sep"
+ *                       value:
+ *                         type: number
+ *                         example: 21.482
+ *                       baseValue:
+ *                         type: number
+ *                         example: 21
+ *                 yearly:
+ *                   type: array
+ *                   description: Monthly price summaries for the past year
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       year:
+ *                         type: integer
+ *                         example: 2025
+ *                       month:
+ *                         type: string
+ *                         example: "October"
+ *                       value:
+ *                         type: number
+ *                         example: 20083.125999999997
+ *                       baseValue:
+ *                         type: number
+ *                         example: 20021
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to generate report"
+ */
+export async function getUserStakesProgress(req, res) {
+    try {
+        const { userId } = req.user;
+        if (!userId) return res.status(401).json({ message: "Unauthorized" });
+
+        const since = dayjs().subtract(1, "year").toDate();
+
+        const stakes = await prisma.staking.findMany({
+            where: { userId, stakeStartDate: { gte: since } },
+            select: {
+                stakeStartDate: true,
+                stakeEndDate: true,
+                amountToStake: true,
+                accruedInterest: true,
+                currentValue: true,
+            },
+        });
+
+        // ---------- WEEKLY (last 7 days) ----------
+        const weekly = [];
+        for (let i = 6; i >= 0; i--) {
+            const day = dayjs().subtract(i, "day");
+            const start = day.startOf("day").toDate();
+            const end = day.endOf("day").toDate();
+
+            const value = sumStakeValuesInRange(stakes, start, end, true);
+            const baseValue = sumStakeValuesInRange(stakes, start, end, false);
+
+            weekly.push({
+                date: day.format("YYYY-MM-DD"),
+                day: day.format("dddd"),
+                value,
+                baseValue,
+            });
+        }
+
+        // ---------- MONTHLY (last 30 days grouped weekly) ----------
+        const monthly = [];
+        const daysBack = 29;
+        const windowStart = dayjs().subtract(daysBack, "day").startOf("day");
+
+        for (let i = 0; i < 5; i++) {
+            const start = windowStart.add(i * 7, "day").startOf("day");
+            const end = start.add(6, "day").endOf("day");
+
+            const value = sumStakeValuesInRange(stakes, start.toDate(), end.toDate(), true);
+            const baseValue = sumStakeValuesInRange(stakes, start.toDate(), end.toDate(), false);
+
+            monthly.push({
+                weekStart: start.format("YYYY-MM-DD"),
+                weekEnd: end.format("YYYY-MM-DD"),
+                label: `${start.format("DD MMM")} - ${end.format("DD MMM")}`,
+                value,
+                baseValue,
+            });
+        }
+
+        // ---------- YEARLY (last 12 months) ----------
+        const yearly = [];
+        for (let i = 11; i >= 0; i--) {
+            const start = dayjs().subtract(i, "month").startOf("month");
+            const end = start.endOf("month");
+
+            const value = sumStakeValuesInRange(stakes, start.toDate(), end.toDate(), true);
+            const baseValue = sumStakeValuesInRange(stakes, start.toDate(), end.toDate(), false);
+
+            yearly.push({
+                year: start.year(),
+                month: start.format("MMMM"),
+                value,
+                baseValue,
+            });
+        }
+
+        return res.json({ weekly, monthly, yearly });
+    } catch (error) {
+        console.error("getUserStakesProgress error:", error);
+        return res.status(500).json({ message: "Something went wrong" });
+    }
+}
 
 /**
  * @swagger

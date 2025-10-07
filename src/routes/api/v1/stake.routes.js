@@ -15,6 +15,7 @@ router.route('/verify-mfa').post(userAuth, StakeController.verifyEarlyWithdrawal
 router.route('/resend-email-otp').post(userAuth, StakeController.resendEarlyWithdrawalEmailOtp);
 
 // GET ROUTES
+router.route('/progress').get(userAuth, StakeController.getUserStakesProgress);
 router.route('/list').post(userAuth, StakeController.listStakings);
 router.route('/detail/:stakeId').get(userAuth, StakeController.getUserStakeDetails);
 router.route('/download').get(userAuth, StakeController.exportStakeData);

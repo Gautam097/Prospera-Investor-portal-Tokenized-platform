@@ -11,6 +11,8 @@ import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice, getToken
 import { withdrawalRequestHandler } from '../../services/withdraw/index.js';
 import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
+import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
+import { validateCardTrnxData } from '../../utils/card.encryption.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -523,8 +525,8 @@ export async function getUserWalletDetails(req, res) {
  *           example: "DEPOSIT,WITHDRAWAL"
  *         description: |
  *           Comma-separated list of transaction types.
- *           - For crypto: DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE
- *           - For fiat: DEPOSIT, WITHDRAWAL, PURCHASE, REFUND
+ *           - For crypto: DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE, CONVERT, PURCHASE
+ *           - For fiat: DEPOSIT, WITHDRAWAL, PURCHASE, REFUND, CONVERT
  *       - in: query
  *         name: status
  *         schema:
@@ -754,7 +756,8 @@ export async function getUserRecentWalletTransactions(req, res) {
             // Crypto-specific filters
             const typeFilter = req.query.type
                 ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
-                : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE"];
+
+                : ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "EXCHANGE", "CONVERT", "PURCHASE"];
 
             const statusFilter = req.query.status
                 ? req.query.status.toUpperCase()
@@ -787,7 +790,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             ]);
 
             const cleanTransactions = transactions.map((tx) => {
-                const { ...rest } = tx;
+                const { metadata, ...rest } = tx;
                 return rest;
             });
 
@@ -804,7 +807,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             // Fiat-specific filters
             const typeFilter = req.query.type
                 ? req.query.type.split(",").map((t) => t.trim().toUpperCase())
-                : ["DEPOSIT", "WITHDRAWAL", "PURCHASE", "REFUND"];
+                : ["DEPOSIT", "WITHDRAWAL", "PURCHASE", "REFUND", "CONVERT"];
 
             const statusFilter = req.query.status
                 ? req.query.status.toUpperCase()
@@ -831,7 +834,7 @@ export async function getUserRecentWalletTransactions(req, res) {
             ]);
 
             const cleanTransactions = transactions.map((tx) => {
-                const { ...rest } = tx;
+                const { metadata, ...rest } = tx;
                 return rest;
             });
 
@@ -1315,7 +1318,13 @@ export async function getFiatTransactionDetailsById(req, res) {
  * /wallet/fiat/bank-transfer:
  *   post:
  *     summary: Add fiat money using bank transfer
- *     description: Initiates a bank transfer deposit into the user's wallet. A pending transaction is created until the transfer is confirmed externally.
+ *     description: |
+ *       Initiates a bank transfer deposit into the user's wallet.  
+ *       A pending transaction is created until the transfer is confirmed externally.  
+ *       
+ *       You can either:
+ *       - Pass a **bankAccountId** of a saved bank account, OR
+ *       - Provide full **bankAccount** details if no saved account exists.
  *     tags:
  *       - wallet
  *     security:
@@ -1329,7 +1338,6 @@ export async function getFiatTransactionDetailsById(req, res) {
  *             required:
  *               - currencyId
  *               - amount
- *               - bankAccountId
  *             properties:
  *               currencyId:
  *                 type: string
@@ -1341,8 +1349,59 @@ export async function getFiatTransactionDetailsById(req, res) {
  *                 description: Amount to deposit (must be greater than 0).
  *               bankAccountId:
  *                 type: string
+ *                 nullable: true
  *                 example: "bank_acc_98765"
- *                 description: ID of the linked bank account.
+ *                 description: ID of a previously linked bank account. Required if `bankAccount` is not provided.
+ *               bankAccount:
+ *                 type: object
+ *                 nullable: true
+ *                 description: Full bank account details (required if `bankAccountId` is not provided).
+ *                 properties:
+ *                   bankName:
+ *                     type: string
+ *                     example: "Chase Bank"
+ *                   accountType:
+ *                     type: string
+ *                     example: "Checking"
+ *                   accountNumber:
+ *                     type: string
+ *                     example: "123456789"
+ *                   accountHolderName:
+ *                     type: string
+ *                     example: "John Doe"
+ *                   bankCountry:
+ *                     type: string
+ *                     example: "USA"
+ *                   swiftCode:
+ *                     type: string
+ *                     example: "CHASUS33"
+ *                   bankAddress:
+ *                     type: string
+ *                     example: "270 Park Ave, New York, NY"
+ *                   isNostroAccount:
+ *                     type: boolean
+ *                     example: true
+ *                   nostroBankName:
+ *                     type: string
+ *                     example: "Citibank"
+ *                   nostroBankAccountNumber:
+ *                     type: string
+ *                     example: "987654321"
+ *                   nostroAccountNumber:
+ *                     type: string
+ *                     example: "987654321"
+ *                   nostroBankswiftCode:
+ *                     type: string
+ *                     example: "CITIUS33"
+ *                   nostroBankswiftFee:
+ *                     type: number
+ *                     example: 25.00
+ *                   nostroBankCountry:
+ *                     type: string
+ *                     example: "USA"
+ *                   nostroBankAddress:
+ *                     type: string
+ *                     example: "399 Park Avenue, New York, NY 10022"
  *     responses:
  *       200:
  *         description: Bank transfer initiated successfully
@@ -1438,7 +1497,7 @@ export async function getFiatTransactionDetailsById(req, res) {
  *                   example: "Invalid input"
  *                 message:
  *                   type: string
- *                   example: "currencyId, amount, and bankAccountId are required"
+ *                   example: "currencyId, amount, and bankAccountId or bankAccount are required"
  *       401:
  *         description: Unauthorized (missing or invalid JWT)
  *       500:
@@ -1446,19 +1505,20 @@ export async function getFiatTransactionDetailsById(req, res) {
  */
 export async function addFiatMoneyFromBankTransfer(req, res) {
     try {
-        const userId = req.user?.userId;
+        const { userId, sessionId } = req.user;
         const {
             currencyId,
             amount,
             bankAccountId,
+            bankAccount
         } = req.body;
 
-        if (!currencyId || !amount || !bankAccountId) {
-            return sendError(res, 'Invalid input', 'currencyId, amount, and bankAccountId are required', 400);
+        if (!currencyId || !amount) {
+            return sendError(res, 'currencyId and amount are required', 'Invalid input', 400);
         }
 
-        if (!userId) {
-            return sendError(res, 'Unauthorized', 'Missing user ID', 401);
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         if (isNaN(amount) || Number(amount) <= 0) {
@@ -1473,13 +1533,95 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             return sendError(res, 'Unsupported currency', 'Currency not found', 400);
         }
 
-        const bankAccount = await getBankAccountById(bankAccountId, userId);
-        if (!bankAccount) {
-            return sendError(res, 'Bank account not found', 'Invalid bank account', 400);
-        }
+        let bankAccountMeta = {};
 
-        if (bankAccount.seonSecurityScore < 80) {
-            return sendError(res, 'Bank account not verified', 'Please verify your bank account before proceeding', 400);
+        if (bankAccountId) {
+            // Case 1: Existing saved account
+            const savedBankAccount = await getBankAccountById(bankAccountId, userId);
+            if (!savedBankAccount) {
+                return sendError(res, "Bank account not found", "Invalid bank account", 400);
+            }
+
+            if (savedBankAccount.seonSecurityScore < 80) {
+                return sendError(
+                    res,
+                    "Please verify your bank account before proceeding",
+                    "Bank account not verified",
+                    400
+                );
+            }
+
+            bankAccountMeta = {
+                bankAccountId: savedBankAccount.id,
+                bankName: savedBankAccount.bankName,
+                accountHolderName: savedBankAccount.accountHolderName,
+                accountNumber: savedBankAccount.maskedAccountNumber,
+                swiftCode: savedBankAccount.swiftCode,
+                beneficiaryName: savedBankAccount.accountHolderName,
+                beneficiaryAddress: savedBankAccount.bankAddress,
+                isNostroAccount: savedBankAccount.isNostroAccount,
+                nostroBankName: savedBankAccount.nostroBankName,
+                nostroBankAccountNumber: savedBankAccount.nostroBankAccountNumber,
+                nostroAccountNumber: savedBankAccount.nostroAccountNumber,
+                nostroBankswiftCode: savedBankAccount.nostroBankswiftCode,
+                nostroBankswiftFee: savedBankAccount.nostroBankswiftFee,
+                nostroBankCountry: savedBankAccount.nostroBankCountry,
+                nostroBankAddress: savedBankAccount.nostroBankAddress,
+            };
+        } else {
+            // Case 2: Frontend passed raw details → only use them in metadata
+            if (!bankAccount) {
+                return sendError(
+                    res,
+                    "If no bankAccountId is provided, bankAccount object is required",
+                    "Invalid input",
+                    400
+                );
+            }
+
+            const validation = await validateBankAccountTrnxData(bankAccount);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Bank Account Validation failed", 400);
+            }
+
+            const {
+                bankName,
+                accountType,
+                accountNumber,
+                accountHolderName,
+                bankCountry,
+                swiftCode,
+                bankAddress,
+                isNostroAccount,
+                nostroBankName,
+                nostroBankAccountNumber,
+                nostroAccountNumber,
+                nostroBankswiftCode,
+                nostroBankswiftFee,
+                nostroBankCountry,
+                nostroBankAddress,
+
+            } = bankAccount;
+
+
+            bankAccountMeta = {
+                bankName,
+                accountType,
+                accountHolderName,
+                accountNumber,
+                bankCountry,
+                swiftCode: swiftCode || null,
+                beneficiaryName: accountHolderName,
+                beneficiaryAddress: bankAddress,
+                isNostroAccount: isNostroAccount || false,
+                nostroBankName: nostroBankName || null,
+                nostroBankAccountNumber: nostroBankAccountNumber || null,
+                nostroAccountNumber: nostroAccountNumber || null,
+                nostroBankswiftCode: nostroBankswiftCode || null,
+                nostroBankswiftFee: nostroBankswiftFee || null,
+                nostroBankCountry: nostroBankCountry || null,
+                nostroBankAddress: nostroBankAddress || null,
+            };
         }
 
         // Ensure the user has a Fiat Vault
@@ -1488,20 +1630,8 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
         });
 
         if (!fiatVault) {
-            fiatVault = await prisma.userFiatVault.create({
-                data: { userId },
-            });
+            fiatVault = await prisma.userFiatVault.create({ data: { userId } });
         }
-        
-    
-        // Fetch all current sessions
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
 
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
@@ -1512,16 +1642,8 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             amount: new Prisma.Decimal(amount),
             currencyId: currency.id,
             paymentMethod: 'BANK_TRANSFER',
-            metadata: {
-                bankAccountId: bankAccount.id,
-                bankName: bankAccount.bankName,
-                accountHolderName: bankAccount.accountHolderName,
-                accountNumber: bankAccount.maskedAccountNumber,
-                swiftCode: bankAccount.swiftCode || null,
-                beneficiaryName: bankAccount.accountHolderName,
-                beneficiaryAddress: `${bankAccount.bankCity}, ${bankAccount.bankState}`,
-            },
-            sessionId: currentSession,
+            sessionId: sessionId,
+            metadata: bankAccountMeta,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
@@ -1534,19 +1656,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
             currency: currency.code,
             amount: transaction.amount.toString(),
             method: 'Bank Transfer',
-            bankName: bankAccount.bankName,
-            accountNumber: bankAccount.maskedAccountNumber,
-            swiftCode: bankAccount.swiftCode || 'N/A',
-            beneficiaryName: bankAccount.accountHolderName,
-            beneficiaryAddress: bankAccount.branchName || 'N/A',
-            isNostroAccount: bankAccount.isNostroAccount,
-            nostroBankName: bankAccount.nostroBankName,
-            nostroBankAccountNumber: bankAccount.nostroBankAccountNumber,
-            nostroAccountNumber: bankAccount.nostroAccountNumber,
-            nostroBankswiftCode: bankAccount.nostroBankswiftCode,
-            nostroBankswiftFee: bankAccount.nostroBankswiftFee,
-            nostroBankCountry: bankAccount.nostroBankCountry,
-            nostroBankAddress: bankAccount.nostroBankAddress,
+            ...bankAccountMeta,
             transactionStatus: 'Pending',
             estimatedProcessingTime: '1–3 Business Days',
             message: 'Bank transfer initiated. Please complete the transfer from your bank.',
@@ -1568,8 +1678,10 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  * @swagger
  * /wallet/fiat/card:
  *   post:
- *     summary: Add fiat money using a saved card
- *     description: Initiates a deposit into the user's wallet using a saved card. A pending transaction is created until the card payment is confirmed externally.
+ *     summary: Add fiat money using a card (saved or new)
+ *     description: |
+ *       Initiates a deposit into the user's wallet using a saved card (`cardId`) or raw card details (`card` object).  
+ *       A pending transaction is created until the payment is confirmed externally.
  *     tags:
  *       - wallet
  *     security:
@@ -1583,7 +1695,6 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *             required:
  *               - currencyId
  *               - amount
- *               - cardId
  *             properties:
  *               currencyId:
  *                 type: string
@@ -1596,7 +1707,29 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *               cardId:
  *                 type: string
  *                 example: "card_abc123"
- *                 description: ID of the saved card.
+ *                 description: ID of the saved card. Required if `card` object is not provided.
+ *               card:
+ *                 type: object
+ *                 description: Raw card details (only required if no `cardId` is provided).
+ *                 properties:
+ *                   cardNumber:
+ *                     type: string
+ *                     example: "4111111111111111"
+ *                   cvv:
+ *                     type: string
+ *                     example: "234"
+ *                   cardHolderName:
+ *                     type: string
+ *                     example: "John Doe"
+ *                   expiryMonth:
+ *                     type: integer
+ *                     example: 12
+ *                   expiryYear:
+ *                     type: integer
+ *                     example: 2028
+ *                   cardType:
+ *                     type: string
+ *                     example: "VISA"
  *     responses:
  *       200:
  *         description: Card deposit initiated successfully
@@ -1626,9 +1759,36 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *                     currency:
  *                       type: string
  *                       example: "USD"
+ *                     method:
+ *                       type: string
+ *                       example: "Card"
+ *                     transactionStatus:
+ *                       type: string
+ *                       example: "Pending"
+ *                     estimatedProcessingTime:
+ *                       type: string
+ *                       example: "Instant to 1 Business Day"
+ *                     card:
+ *                       type: object
+ *                       properties:
+ *                         cardType:
+ *                           type: string
+ *                           example: "VISA"
+ *                         cardHolderName:
+ *                           type: string
+ *                           example: "John Doe"
+ *                         last4Digits:
+ *                           type: string
+ *                           example: "1111"
+ *                         expiryMonth:
+ *                           type: integer
+ *                           example: 12
+ *                         expiryYear:
+ *                           type: integer
+ *                           example: 2028
  *                     message:
  *                       type: string
- *                       example: Card payment initiated. Please wait for confirmation.
+ *                       example: "Card deposit initiated. Please wait for processing."
  *       400:
  *         description: Invalid input or unsupported currency/card
  *         content:
@@ -1644,7 +1804,7 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  *                   example: "Invalid input"
  *                 message:
  *                   type: string
- *                   example: "currencyId, amount, and cardId are required"
+ *                   example: "currencyId, amount, and cardId or card object are required"
  *       401:
  *         description: Unauthorized (missing or invalid JWT)
  *       500:
@@ -1652,19 +1812,15 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
  */
 export async function addFiatMoneyFromCard(req, res) {
     try {
-        const userId = req.user?.userId;
-        const {
-            currencyId,
-            amount,
-            cardId,
-        } = req.body;
+        const { userId, sessionId } = req.user;
+        const { currencyId, amount, cardId, card } = req.body;
 
-        if (!currencyId || !amount || !cardId) {
-            return sendError(res, 'Invalid input', 'currencyId, amount, and cardId are required', 400);
+        if (!currencyId || !amount) {
+            return sendError(res, 'currencyId and amount are required', 'Invalid input', 400);
         }
 
-        if (!userId) {
-            return sendError(res, 'Unauthorized', 'Missing user ID', 401);
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         if (isNaN(amount) || Number(amount) <= 0) {
@@ -1679,33 +1835,76 @@ export async function addFiatMoneyFromCard(req, res) {
             return sendError(res, 'Unsupported currency', 'Currency not found', 400);
         }
 
-        const userCard = await getDecryptedCard(cardId, userId);
-        if (!userCard) {
-            return sendError(res, 'Card not found', 'Invalid Card', 400);
+        let cardMeta = {};
+
+        if (cardId) {
+            // Case 1: Existing saved card
+            const savedCard = await getDecryptedCard(cardId, userId);
+            if (!savedCard) {
+                return sendError(res, "Card not found", "Invalid Card", 400);
+            }
+
+            if (savedCard.seonSecurityScore < 80) {
+                return sendError(
+                    res,
+                    "Please verify your card before proceeding",
+                    "Card not verified",
+                    400
+                );
+            }
+
+            cardMeta = {
+                cardId: savedCard.id,
+                cardNumber: savedCard.cardNumber,
+                cvv: savedCard.cvv,
+                cardHolderName: savedCard.cardHolderName,
+                expiryMonth: savedCard.expiryMonth,
+                expiryYear: savedCard.expiryYear,
+                cardType: savedCard.cardType,
+            };
+        } else {
+            // Case 2: Frontend passed raw card details
+            if (!card) {
+                return sendError(
+                    res,
+                    "If no cardId is provided, card object is required",
+                    "Invalid input",
+                    400
+                );
+            }
+
+            const validation = await validateCardTrnxData(card);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Card Validation failed", 400);
+            }
+
+            const {
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            } = card;
+
+            cardMeta = {
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            };
         }
 
-        if (userCard.seonSecurityScore < 80) {
-            return sendError(res, 'Card Seon verification Score low', 'Please verify your Card before proceeding', 400);
-        }
-
+        // Ensure user has a Fiat Vault
         let fiatVault = await prisma.userFiatVault.findUnique({
             where: { userId },
         });
 
         if (!fiatVault) {
-            fiatVault = await prisma.userFiatVault.create({
-                data: { userId },
-            });
+            fiatVault = await prisma.userFiatVault.create({ data: { userId } });
         }
-
-
-        // Fetch all current sessions
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
-            orderBy: { lastActive: 'desc' },
-        });
-        const latestSession = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSession ? latestSession.id : null;
 
         // Create a PENDING transaction record
         const transaction = await createFiatTransaction({
@@ -1716,35 +1915,33 @@ export async function addFiatMoneyFromCard(req, res) {
             amount: new Prisma.Decimal(amount),
             currencyId: currency.id,
             paymentMethod: 'CARD',
-            metadata: {
-                cardId: userCard.id,
-                cardType: userCard.cardType,
-                cardHolderName: userCard.cardHolderName,
-                cardNumber: userCard.cardNumber,
-            },
-            sessionId: currentSession,
+            sessionId: sessionId,
+            metadata: cardMeta,
         });
 
         // In a real-world scenario, here we would integrate with a payment gateway or banking API
         // to initiate the actual bank transfer. For this example, we'll assume it's done externally.
 
-        return sendSuccess(
-            res,
-            {
-                transactionId: transaction.id,
-                status: transaction.status,
-                amount: transaction.amount.toString(),
-                currency: currency.code,
-                method: 'Card',
-                cardType: userCard.cardType,
-                cardHolderName: userCard.cardHolderName,
-                last4Digits: userCard.cardNumber?.slice(-4),
-                transactionStatus: 'Pending',
-                estimatedProcessingTime: 'Instant to 1 Business Day',
-                message: 'Card deposit initiated. Please wait for processing.',
-            },
-            'Card deposit initiated'
-        );
+        const responsePayload = {
+            transactionId: transaction.id,
+            status: transaction.status,
+            currency: currency.code,
+            amount: transaction.amount.toString(),
+            method: 'Card',
+            transactionStatus: 'Pending',
+            estimatedProcessingTime: 'Instant to 1 Business Day',
+            message: 'Card deposit initiated. Please wait for processing.',
+            card: {
+                cardType: cardMeta.cardType,
+                cardHolderName: cardMeta.cardHolderName,
+                last4Digits: cardMeta.last4Digits,
+                expiryMonth: cardMeta.expiryMonth,
+                expiryYear: cardMeta.expiryYear,
+            }
+        };
+
+
+        return sendSuccess(res, responsePayload, 'Card deposit initiated');
     } catch (error) {
         logger.error('addFiatMoneyFromCard error:', error);
         return sendError(
@@ -2294,17 +2491,6 @@ export async function fireblockCryptoWebhook(req, res) {
             return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
         }
 
-    
-        // Fetch all current sessions
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userWallet.userVault.userId},
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion  = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
-        // console.log(currentSession);
-
         const userTx = await createTransaction({
             userId: userWallet.userVault.userId,
             vaultId: userWallet.userVault.id,
@@ -2317,7 +2503,6 @@ export async function fireblockCryptoWebhook(req, res) {
             sourceAddress,
             destinationAddress,
             metadata: { webhookEvent: event },
-            sessionId: currentSession,
         });
 
         // Step 5: Update Wallet balance
@@ -2342,7 +2527,7 @@ export async function fireblockCryptoWebhook(req, res) {
                     liquidTokens: { increment: new Decimal(netAmount) },
                 },
             });
-            console.log(`Updated liquidTokens for user ${userWallet.userVault.userId} by ${netAmount}`);            
+            console.log(`Updated liquidTokens for user ${userWallet.userVault.userId} by ${netAmount}`);
         }
 
         // Step 6: Move assets into Admin Vault
@@ -2467,16 +2652,6 @@ async function handleGenericDeposit(data, event, res) {
     if (isNaN(netAmount)) {
         return sendError(res, "Invalid Net Amount", "Net amount could not be parsed", 400);
     }
-    
-    // Fetch all current sessions
-    const sessions = await prisma.userSession.findMany({
-        where: { userId: userWallet.userVault.userId },
-        orderBy: { lastActive: 'desc' },
-    });
-
-    const latestSession = sessions.length > 0 ? sessions[0] : null;
-    const currentSession = latestSession ? latestSession.id : null;
-    console.log("Current Session ID:", currentSession);
 
     const userTx = await createTransaction({
         userId: userWallet.userVault.userId,
@@ -2490,7 +2665,6 @@ async function handleGenericDeposit(data, event, res) {
         sourceAddress,
         destinationAddress,
         metadata: { webhookEvent: event },
-        sessionId: currentSession,
     });
 
     await prisma.wallet.update({

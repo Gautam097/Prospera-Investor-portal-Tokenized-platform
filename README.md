@@ -8,7 +8,7 @@ A scalable Node.js backend API built with Express, PostgreSQL, and Prisma.
 - 🗄️ PostgreSQL database with Prisma ORM
 - 🔐 JWT authentication
 - 📝 Input validation
-- 🛡️ Security middleware (Helmet, CORS, Rate limiting)
+- 🛡️ Security middlewares (Helmet, CORS, Rate limiting)
 - 📊 Logging with Winston
 - 🧪 Testing with Jest
 - 🐳 Docker support
@@ -24,7 +24,7 @@ A scalable Node.js backend API built with Express, PostgreSQL, and Prisma.
 
 ### Installation
 
-1. Install dependencies:
+1. Install dependencie:
 
 ```bash
 npm install
@@ -37,7 +37,7 @@ cp .env.example .env
 # Edit .env with your database credentials
 ```
 
-3. Set up the database:
+3. Set up the databases:
 
 ```bash
 # Generate Prisma client
@@ -107,3 +107,25 @@ src/
 ## License
 
 This project is licensed under the MIT License.
+
+
+<!-- Security scan triggered at 2025-09-02 05:42:55 -->
+
+<!-- Security scan triggered at 2025-09-02 16:19:30 -->
+
+<!-- Security scan triggered at 2025-09-02 16:19:39 -->
+
+<!-- Security scan triggered at 2025-09-02 16:19:49 -->
+
+<!-- Security scan triggered at 2025-09-09 05:57:39 -->
+
+<!-- Security scan triggered at 2025-09-09 05:57:41 -->
+
+<!-- Security scan triggered at 2025-09-09 05:57:42 -->
+
+test
+
+
+<!-- Security scan triggered at 2025-09-28 16:07:32 -->
+
+<!-- Security scan triggered at 2025-09-28 16:07:34 -->

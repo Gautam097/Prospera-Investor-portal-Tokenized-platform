@@ -1,0 +1,156 @@
+name: CICD - App Deploy for Investor Portal Backend
+
+on:
+  push:
+    branches: [ staging ]
+  repository_dispatch:
+    types: [ devops-updated ]
+
+permissions:
+  contents: write
+
+env:
+  IMAGE_TAG: ${{ github.sha }}-${{ github.run_number }}
+
+jobs:
+  build-deploy-backend:
+    name: Build + Deploy Backend with Blue-Green Strategy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout backend repo
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      - name: Create .env file
+        run: echo "${{ secrets.ENV_FILE_BACKEND }}" > .env
+
+      - name: Restore private key
+        run: |
+          mkdir -p keys
+          echo "${{ secrets.PRIVATE_KEY }}" > keys/prospera_fireblock_private.key
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@master
+        with:
+          args: >
+            -Dsonar.projectKey=investor-portal-backend
+            -Dsonar.sources=.
+            -Dsonar.host.url=${{ secrets.SONAR_HOST_URL }}
+            -Dsonar.javascript.regexp.max-complexity=40
+            -Dsonar.javascript.functionComplexityThreshold=40
+            -Dsonar.coverage.exclusions=**/jest.setup.js,**/jest.setup.ts,**/setupTests.js
+            -Dsonar.cpd.exclusions=**/jest.setup.js
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Docker login to ECR
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
+
+      - name: Build and push backend image
+        run: |
+          docker build -t investor-portal-backend:$IMAGE_TAG .
+          docker tag investor-portal-backend:$IMAGE_TAG ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/investor-portal-backend:$IMAGE_TAG
+          docker push ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/investor-portal-backend:$IMAGE_TAG
+
+      - name: Clean up private key
+        run: rm -f keys/prospera_fireblock_private.key
+
+      - name: Checkout DevOps repo
+        uses: actions/checkout@v3
+        with:
+          repository: prosperatoken/devops
+          ref: public-website
+          token: ${{ secrets.CHECKOUT_TOKEN }}
+          path: devops
+
+      - name: Setup kubeconfig and helm
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_CONTENT }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      # 🔹 Namespace + Helm ownership fixes
+      - name: Prepare namespace and fix Helm ownership
+        run: |
+          kubectl create namespace investor-portal-backend --dry-run=client -o yaml | kubectl apply -f -
+          kubectl annotate namespace investor-portal-backend \
+            meta.helm.sh/release-namespace=investor-portal-backend \
+            meta.helm.sh/release-name=investor-portal-backend-blue \
+            --overwrite
+          kubectl label namespace investor-portal-backend \
+            app.kubernetes.io/managed-by=Helm \
+            --overwrite
+
+          for kind in service deployment statefulset daemonset configmap secret horizontalpodautoscaler; do
+            for res in $(kubectl -n investor-portal-backend get $kind -o name | grep investor-portal-backend || true); do
+              echo "Patching $res for Helm ownership..."
+              kubectl -n investor-portal-backend annotate $res meta.helm.sh/release-name=investor-portal-backend-blue --overwrite || true
+              kubectl -n investor-portal-backend annotate $res meta.helm.sh/release-namespace=investor-portal-backend --overwrite || true
+              kubectl -n investor-portal-backend label $res app.kubernetes.io/managed-by=Helm --overwrite || true
+            done
+          done
+
+      - name: Delete stuck ingress (if needed)
+        run: |
+          kubectl delete ingress investor-portal-backend-ingress-blue -n investor-portal-backend --ignore-not-found --wait=false || true
+
+      - name: Deploy backend (blue)
+        run: |
+          helm upgrade --install investor-portal-backend-blue ./devops/modules/portals \
+            --namespace investor-portal-backend \
+            -f ./devops/modules/portals/investor-backend-values/values.yaml \
+            --set portal.name=investor-portal-backend \
+            --set portal.color=blue \
+            --set portal.isPrimary=true \
+            --set ingress.nameOverride=investor-portal-backend-ingress-blue \
+            --set image.tag=$IMAGE_TAG \
+            --atomic --timeout 5m --force
+
+      - name: Smoke Test backend
+        id: backendsmoke
+        continue-on-error: true
+        run: |
+          SMOKE_URL="https://devinvestor.prospera.global/api/health"
+          for i in {1..20}; do
+            echo "Attempt $i: Checking $SMOKE_URL"
+            HTTP_STATUS=$(curl -o /dev/null -s -w "%{http_code}" $SMOKE_URL)
+            echo "Received HTTP status: $HTTP_STATUS"
+            if [ "$HTTP_STATUS" -eq 200 ]; then
+              echo "Backend smoke test passed!"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Smoke test failed after retries."
+          exit 1
+
+      - name: Rollback on failure
+        if: steps.backendsmoke.outcome == 'failure'
+        run: |
+          echo "Backend deployment failed. Manual rollback may be needed."
+          exit 1
+
+      - name: GitHub Release
+        if: steps.backendsmoke.outcome != 'failure'
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v${{ env.IMAGE_TAG }}
+          name: Backend Release v${{ env.IMAGE_TAG }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

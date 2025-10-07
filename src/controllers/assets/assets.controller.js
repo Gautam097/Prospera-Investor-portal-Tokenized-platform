@@ -1,6 +1,7 @@
 import prisma from '../../lib/prisma.js';
 import logger from '../../utils/winston.logger.js';
 import { sendError, sendSuccess } from '../../utils/sendResponse.js';
+import { convertToken, getProsperaToken } from '../../models/wallet.models.js';
 
 export async function getAllAssetsAndNetworks(req, res) {
     try {
@@ -175,5 +176,89 @@ export async function getAllSupportedCurrencies(req, res) {
     } catch (error) {
         console.error("Error in getAllCurrencies:", error);
         return sendError(res, "Internal Server Error", error.message, 500);
+    }
+}
+
+/**
+ * @swagger
+ * /assets/pusd/conversion:
+ *   get:
+ *     summary: Convert PROSPERA token to another token
+ *     description: Converts a given amount of the PROSPERA token into the requested target token based on current exchange rates.
+ *     tags:
+ *       - assets
+ *     parameters:
+ *       - in: query
+ *         name: tokenId
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: ID of the target token to convert to
+ *         example: "sdfghjk"
+ *       - in: query
+ *         name: amount
+ *         schema:
+ *           type: number
+ *           format: float
+ *         required: true
+ *         description: Amount of PROSPERA tokens to convert
+ *         example: 100
+ *     responses:
+ *       201:
+ *         description: Conversion request successful
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Conversion request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     convertedAmount:
+ *                       type: string
+ *                       description: Converted amount of the target token
+ *                       example: "100.0297"
+ *                     fromUsdValue:
+ *                       type: string
+ *                       description: USD value of the source tokens
+ *                       example: "100"
+ *       400:
+ *         description: Invalid request parameters
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+export async function getConvertTokenConversion(req, res) {
+    try {
+        const { tokenId, amount } = req.query;
+        if (!tokenId || !amount || isNaN(amount) || parseFloat(amount) <= 0) {
+            return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        const prosperaToken = await getProsperaToken();
+
+        const tokenPrice = await convertToken({
+            fromTokenId: prosperaToken.token.id,
+            amount,
+            toTokenId: tokenId
+        })
+
+        return sendSuccess(res, tokenPrice, "Conversion request initiated", 201);
+    } catch (error) {
+        logger.error("Error in getTokenConversion:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }

@@ -600,11 +600,15 @@ export async function initiateBuyToken(req, res) {
 
 export async function buyTokenFiat(req, res) {
   try {
-    const { userId } = req.user;
+    const { userId, sessionId } = req.user;
     let { paymentMethod, amount, currencyCode, referenceId, metadata } = req.body;
 
-    if (!userId || !paymentMethod || !amount || !currencyCode) {
+    if (!paymentMethod || !amount || !currencyCode) {
       return sendError(res, null, "Missing required fields", 400);
+    }
+
+    if (!userId || !sessionId) {
+      return sendError(res, 'Unauthorized', 'Unauthorized', 401);
     }
 
     const user = await prisma.user.findUnique({
@@ -680,13 +684,13 @@ export async function buyTokenFiat(req, res) {
       referenceId = 'REF' + uuidv4();
     }
 
-    const sessions = await prisma.userSession.findMany({
-      where: { userId: userId },
-      orderBy: { lastActive: 'desc' },
-    });
-
-    const latestSesion = sessions.length > 0 ? sessions[0] : null;
-    const currentSession = latestSesion ? latestSesion.id : null;
+    metadata = {
+      ...metadata,
+      fromCurrencyUsdValue: usdValue.toFixed(8), // USD value of spent token
+      pusdUsdValue: amountToken.toFixed(8),   // USD value of issued PUSD
+      fromCurrencyPriceUsd: new Decimal(currencyPrice.price).toFixed(8), // Current fromToken price in USD
+      pusdPriceUsd: tokenPrice.toFixed(8),           // Current PUSD price (1 USD)
+    };
 
     // Execute within a transaction
     const result = await prisma.$transaction(async (tx) => {
@@ -696,13 +700,13 @@ export async function buyTokenFiat(req, res) {
         vaultId: vault.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: usdValue, //  store converted USD value
-        fromAmount: amount, // actual fiat spent
+        fromAmount: amount,
+        amount: amountToken,
         currencyId: supportedCurrency.id,
         paymentMethod: "BANK_TRANSFER",
         referenceId,
         metadata,
-        sessionId: currentSession,
+        sessionId: sessionId,
       });
 
       // Decrement user's fiat balance
@@ -784,11 +788,15 @@ export async function buyTokenFiat(req, res) {
 }
 
 export async function buyTokenCrypto(req, res) {
-  const { userId } = req.user;
+  const { userId, sessionId } = req.user;
   let { paymentMethod, amount, tokenId, networkId, txHash, metadata } = req.body;
 
-  if (!userId || !paymentMethod || !amount || !tokenId || !networkId) {
+  if (!paymentMethod || !amount || !tokenId || !networkId) {
     return sendError(res, null, "Missing required fields", 400);
+  }
+
+  if (!userId || !sessionId) {
+    return sendError(res, 'Unauthorized', 'Unauthorized', 401);
   }
 
   const user = await prisma.user.findUnique({
@@ -880,14 +888,13 @@ export async function buyTokenCrypto(req, res) {
         data: { amount: newWalletAmount.toFixed(8) }
       });
 
-      const sessions = await prisma.userSession.findMany({
-        where: { userId: userId },
-        orderBy: { lastActive: 'desc' },
-      });
-
-      const latestSesion = sessions.length > 0 ? sessions[0] : null;
-      const currentSession = latestSesion ? latestSesion.id : null;
-      console.log(currentSession);
+      metadata = {
+        ...metadata,
+        fromTokenUsdValue: usdValue.toFixed(8), // USD value of spent token
+        pusdUsdValue: amountToken.toFixed(8),   // USD value of issued PUSD
+        fromTokenPriceUsd: new Decimal(tokenPriceEntry.price).toFixed(8), // Current fromToken price in USD
+        pusdPriceUsd: tokenPrice.toFixed(8),           // Current PUSD price (1 USD)
+      };
 
       const cryptoTransaction = await createTransaction({
         userId,
@@ -895,11 +902,11 @@ export async function buyTokenCrypto(req, res) {
         tokenNetworkId: tokenNetwork.id,
         type: "PURCHASE",
         status: "COMPLETED",
-        amount: usdValue.toFixed(8),     //  USD value of the crypto spent
-        fromAmount: totalCost.toFixed(8), //  actual crypto spent (ETH/BTC/etc.)
+        fromAmount: totalCost,
+        amount: amountToken,
         txHash,
         metadata,
-        sessionId: currentSession,
+        sessionId: sessionId,
       });
 
       const tokenPurchase = await tx.tokenPurchase.create({

@@ -486,3 +486,60 @@ export async function createEarlyWithdrawalTemplate(otp, expiresAt, timezone) {
 	};
 }
 
+export async function createZohoContactCreatedTemplate(name, contactDetails) {
+	const {
+		id,
+		email,
+		phone,
+	} = contactDetails;
+
+	const subject = `Your Zoho Contact Has Been Created`;
+
+	const textBody = `Hello ${name},
+
+Your contact has been successfully created in our support system.
+
+Contact ID: ${id}
+Email: ${email}
+Phone: ${phone || "N/A"}
+
+If you need further assistance, simply reply to this email.
+
+Thank you,
+The Prospera Team
+`;
+
+	const htmlBody = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8" />
+        <title>Zoho Contact Created</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
+        <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+            <h2 style="color: #2c3e50;">Zoho Contact Created</h2>
+            <p style="font-size: 16px; color: #333;">
+                Hello <strong>${name}</strong>,
+            </p>
+            <p style="font-size: 16px; color: #333;">
+                Your contact has been successfully created in our support system.
+            </p>
+            <p style="font-size: 16px; color: #333;">
+                <strong>Contact ID:</strong> ${id}<br/>
+                <strong>Email:</strong> ${email}<br/>
+                <strong>Phone:</strong> ${phone || "N/A"}<br/>
+            </p>
+            <p style="font-size: 14px; color: #555;">
+                If you need further assistance, simply reply to this email and our team will be happy to help.
+            </p>
+            <hr style="margin: 30px 0;" />
+            <p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Prospera Team</strong></p>
+        </div>
+    </body>
+    </html>
+    `;
+
+	// TODO: actually send via your email service here
+	return { subject, textBody, htmlBody };
+}

@@ -15,6 +15,8 @@ router.route('/prospera-trns/request-complete').post(userAuth, WithdrawControlle
 router.route('/crypto/request').post(userAuth, WithdrawController.initiateCryptoWithdrawal);
 router.route('/crypto/request-complete').post(userAuth, WithdrawController.approveCryptoWithdrawalRequest);
 
+router.route('/crypto/convert/request').post(userAuth, WithdrawController.initiateCryptoConvertRequest);
+
 router.route('/crypto/request-cancel').post(userAuth, WithdrawController.cancelCryptoWithdrawalRequest);
 
 router.route('/fiat/bank-transfer/request').post(userAuth, WithdrawController.initiateFiatWithdrawalBankTransfer);
@@ -24,6 +26,7 @@ router.route('/fiat/verify-mfa').post(userAuth, WithdrawController.verifyFiatWit
 router.route('/fiat/request-complete').post(userAuth, WithdrawController.approveFiatWithdrawalRequest);
 
 router.route('/fiat/card/request').post(userAuth, WithdrawController.initiateFiatWithdrawalCard);
+router.route('/pdf').get(WithdrawController.getPurchasePDF);
 
 // GET ROUTES
 router.route('/requests').get(userAuth, WithdrawController.getAllWithdrawRequests);

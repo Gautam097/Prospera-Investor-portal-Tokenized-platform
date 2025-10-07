@@ -10,8 +10,8 @@ export const generateAccessToken = (userId, role, timeZone, sessionId) => {
     });
 };
 
-export const generateRefreshToken = (userId) => {
-    return jwt.sign({ userId }, process.env.JWT_REFRESH_SECRET, {
+export const generateRefreshToken = (userId, sessionId) => {
+    return jwt.sign({ userId, sessionId }, process.env.JWT_REFRESH_SECRET, {
         expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
     });
 };

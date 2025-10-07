@@ -5,12 +5,15 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { Prisma } from '@prisma/client';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
-import { getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
+import { getCryptoExchangeRate, getProsperaTokenprice, getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getEncryptedCardById, getDecryptedCard } from '../../models/payment.model.js';
 import { getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
+import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
+import { validateCardTrnxData } from '../../utils/card.encryption.js';
+import { generatePurchasePDF } from '../../services/pdf/receipt.js';
 
 /**
  * @swagger
@@ -127,11 +130,15 @@ import { getUserLatestSession } from '../../models/user.models.js';
  */
 export async function initiateProsperaTransfer(req, res) {
     try {
-        const { userId } = req.user;
+        const { userId, sessionId } = req.user;
         const { transferAmount, prosperaId } = req.body;
 
         if (!transferAmount || !prosperaId) {
             return sendError(res, "All fields are required", "Bad Request", 400);
+        }
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         // Validate amount
@@ -212,14 +219,6 @@ export async function initiateProsperaTransfer(req, res) {
                 },
             });
 
-            const sessions = await prisma.userSession.findMany({
-                where: { userId: userId },
-                orderBy: { lastActive: 'desc' },
-            });
-
-            const latestSesion = sessions.length > 0 ? sessions[0] : null;
-            const currentSession = latestSesion ? latestSesion.id : null;
-
             const transaction = await createTransaction({
                 userId,
                 vaultId: senderVault.id,
@@ -233,7 +232,7 @@ export async function initiateProsperaTransfer(req, res) {
                     withdrawalRequestId: withdrawalRequest.id,
                     role: "SENDER",
                 },
-                sessionId: currentSession,
+                sessionId: sessionId,
             });
 
             await tx.cryptoWithdrawalRequest.update({
@@ -380,9 +379,6 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 },
             });
 
-            // Get latest admin session
-            const latestSessions = await getUserLatestSession(userId);
-
             // Create mirrored recipient transaction
             await createTransaction({
                 userId: recipientUser.id,
@@ -391,13 +387,91 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 type: "TRANSFER",
                 status: "COMPLETED",
                 amount: transferAmount,
-                sessionId: latestSessions.id,
                 metadata: {
                     withdrawalRequestId: wr.id,
                     role: "RECIPIENT",
                 },
             });
         },
+        {
+            maxWait: 10000,
+            timeout: 20000,
+        }
+    );
+}
+
+async function executeCryptoConversion({ withdrawal }) {
+    return prisma.$transaction(async (tx) => {
+        // Deduct from PUSD holdings
+        await tx.tokenHoldings.update({
+            where: { userId: withdrawal.userId },
+            data: {
+                liquidTokens: { decrement: withdrawal.amount },
+            },
+        });
+
+        // Fetch linked transaction
+        const transaction = await tx.cryptoTransaction.findUnique({
+            where: { id: withdrawal.transactionId },
+        });
+
+        if (!transaction) {
+            throw new Error("Transaction not found for withdrawal");
+        }
+
+        // Fetch receiving wallet (based on userVault + destination network)
+        const vault = await tx.userVault.findUnique({
+            where: { userId: withdrawal.userId },
+        });
+
+        if (!vault) {
+            throw new Error("User vault not found");
+        }
+
+        const receivingWallet = await tx.wallet.findUnique({
+            where: {
+                userVaultId_tokenNetworkId: {
+                    userVaultId: vault.id,
+                    tokenNetworkId: withdrawal.destination, // destination is tokenNetworkId
+                },
+            },
+        });
+
+        if (!receivingWallet) {
+            throw new Error("Receiving wallet not found");
+        }
+
+        // Credit converted token to receiving wallet
+        await tx.wallet.update({
+            where: { id: receivingWallet.id },
+            data: {
+                amount: { increment: transaction.amount },
+            },
+        });
+
+        // Mark withdrawal as completed
+        const updatedWithdrawal = await tx.cryptoWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: {
+                status: "COMPLETED",
+                updatedAt: new Date(),
+            },
+        });
+
+        // Mark transaction as completed
+        await tx.cryptoTransaction.update({
+            where: { id: withdrawal.transactionId },
+            data: {
+                status: "COMPLETED",
+                updatedAt: new Date(),
+            },
+        });
+
+        return {
+            updatedWithdrawal,
+            receivingWalletId: receivingWallet.id,
+        };
+    },
         {
             maxWait: 10000,
             timeout: 20000,
@@ -666,26 +740,35 @@ export async function verifyWithdrawalEmailOtp(req, res) {
                     withdrawalRequestId,
                     userId,
                 });
-            }
+                // Fetch receiver user + transaction
+                const receiverUser = await prisma.user.findUnique({
+                    where: { prosperaId: updatedWithdrawal.destination },
+                    select: { id: true, name: true, email: true, prosperaId: true },
+                });
 
-            // Fetch receiver user + transaction
-            const receiverUser = await prisma.user.findUnique({
-                where: { prosperaId: updatedWithdrawal.destination },
-                select: { id: true, name: true, email: true, prosperaId: true },
-            });
+                extraData.receiverUser = receiverUser;
+            }
+            else if (updatedWithdrawal.requestType === 'CONVERT') {
+                await executeCryptoConversion({ withdrawal: updatedWithdrawal })
+            }
 
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
+                include: {
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
+                },
             });
 
-            extraData = {
-                receiverUser,
-                transaction,
-            };
+            extraData.transaction = transaction;
 
-            message = "Email + MFA verified. Transfer executed successfully.";
+            message = "Email + MFA verified. Transaction executed successfully.";
         } else {
-            message = 'MFA verified successfully. Email OTP still pending.';
+            message = 'Email verified successfully. MFA still pending.';
         }
 
         return sendSuccess(
@@ -1106,19 +1189,32 @@ export async function verifyWithdrawalMfa(req, res) {
                     withdrawalRequestId,
                     userId,
                 });
-            }
+                // Fetch receiver user + transaction
+                const receiverUser = await prisma.user.findUnique({
+                    where: { prosperaId: updatedWithdrawal.destination },
+                    select: { id: true, name: true, email: true, prosperaId: true },
+                });
 
-            const receiverUser = await prisma.user.findUnique({
-                where: { prosperaId: updatedWithdrawal.destination },
-                select: { id: true, name: true, email: true, prosperaId: true },
-            });
+                extraData.receiverUser = receiverUser;
+            }
+            else if (updatedWithdrawal.requestType === 'CONVERT') {
+                await executeCryptoConversion({ withdrawal: updatedWithdrawal })
+            }
 
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
+                include: {
+                    tokenNetwork: {
+                        include: {
+                            token: true,
+                            network: true,
+                        },
+                    },
+                },
             });
 
-            extraData = { receiverUser, transaction };
-            message = "Email + MFA verified. Transfer executed successfully.";
+            extraData.transaction = transaction;
+            message = "Email + MFA verified. Transaction executed successfully.";
         } else {
             message = 'MFA verified successfully. Email OTP still pending.';
         }
@@ -1336,14 +1432,6 @@ export async function approveProsperaTransferRequest(req, res) {
                 },
             });
 
-            const sessions = await prisma.userSession.findMany({
-                where: { userId: userId },
-                orderBy: { lastActive: 'desc' },
-            });
-
-            const latestSesion = sessions.length > 0 ? sessions[0] : null;
-            const currentSession = latestSesion ? latestSesion.id : null;
-
             await createTransaction({
                 userId: recipientId,
                 vaultId: recipientVault.id,
@@ -1356,7 +1444,6 @@ export async function approveProsperaTransferRequest(req, res) {
                     role: "RECIPIENT",
                     approvedBy: "ADMIN",
                 },
-                sessionId: currentSession,
             });
         }, {
             maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
@@ -1456,8 +1543,12 @@ export async function approveProsperaTransferRequest(req, res) {
  */
 export async function initiateCryptoWithdrawal(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
+        const { userId, sessionId } = req.user; // coming from auth middleware
         const { destination, tokenId, networkId, amount } = req.body;
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        }
 
         // fetch sender user for email/phone
         const user = await prisma.user.findUnique({
@@ -1525,7 +1616,6 @@ export async function initiateCryptoWithdrawal(req, res) {
             },
         });
 
-        const latestSesion = await getUserLatestSession(userId);
         const transaction = await createTransaction({
             userId,
             vaultId: userVault.id,
@@ -1534,7 +1624,7 @@ export async function initiateCryptoWithdrawal(req, res) {
             status: "PENDING",
             amount: new Decimal(amount),
             destinationAddress: destination,
-            sessionId: latestSesion?.id,
+            sessionId: sessionId,
         });
 
         await prisma.cryptoWithdrawalRequest.update({
@@ -2314,18 +2404,220 @@ export async function getUserWithdrawRequests(req, res) {
     }
 }
 
-// START crypto conversion request
+/**
+ * @swagger
+ * /withdraw/crypto/convert/request:
+ *   post:
+ *     summary: Initiate a crypto conversion request
+ *     description: Convert **PUSD** into another supported crypto token. The request creates a `CONVERT` withdrawal record, transaction entry, and sends an OTP for verification.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - toTokenId
+ *               - toNetworkId
+ *               - amount
+ *             properties:
+ *               toTokenId:
+ *                 type: string
+ *                 description: ID of the target token
+ *                 example: "cmer4ln2j00hpbm3y1m3krww1"
+ *               toNetworkId:
+ *                 type: string
+ *                 description: ID of the target token's network
+ *                 example: "cmer4ln2j00hpbm3y1m3krww1"
+ *               amount:
+ *                 type: number
+ *                 format: decimal
+ *                 description: Amount of PUSD to convert
+ *                 example: 1
+ *     responses:
+ *       201:
+ *         description: Conversion request initiated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Conversion request initiated
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     conversion:
+ *                       type: object
+ *                       description: The created conversion request
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfw1ihyt0002bmnoe8m1brhq"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         amount:
+ *                           type: string
+ *                           example: "1"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmett49kg0003bmyc1l283q8d"
+ *                         destination:
+ *                           type: string
+ *                           example: "cmer4ln2j00hpbm3y1m3krww1"
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING_VERIFICATION"
+ *                         requestType:
+ *                           type: string
+ *                           example: "CONVERT"
+ *                         transactionId:
+ *                           type: string
+ *                           nullable: true
+ *                         emailVerified:
+ *                           type: boolean
+ *                           example: false
+ *                         mfaVerified:
+ *                           type: boolean
+ *                           example: false
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-23T04:13:25.493Z"
+ *                     transaction:
+ *                       type: object
+ *                       description: The transaction record linked to this conversion
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "cmfw1ijs30004bmnojqu8bwe9"
+ *                         userId:
+ *                           type: string
+ *                           example: "cmer146vw0008bm0ain16nbef"
+ *                         vaultId:
+ *                           type: string
+ *                           example: "cmer14diu000ibm0a5nu7zez0"
+ *                         tokenNetworkId:
+ *                           type: string
+ *                           example: "cmer4ln2j00hpbm3y1m3krww1"
+ *                         type:
+ *                           type: string
+ *                           example: "CONVERT"
+ *                         status:
+ *                           type: string
+ *                           example: "PENDING"
+ *                         fromAmount:
+ *                           type: string
+ *                           example: "1"
+ *                         amount:
+ *                           type: string
+ *                           example: "1.001294380547881077"
+ *                         sessionId:
+ *                           type: string
+ *                           example: "cmfph3jx900206u070bknqrwy"
+ *                         createdAt:
+ *                           type: string
+ *                           format: date-time
+ *                           example: "2025-09-23T04:13:27.844Z"
+ *       400:
+ *         description: Bad request (invalid input or balance/price error)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Bad Request
+ *                 message:
+ *                   type: string
+ *                   example: Insufficient balance
+ *       401:
+ *         description: Unauthorized (invalid/missing token or user not found)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       404:
+ *         description: User vault not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *                 message:
+ *                   type: string
+ *                   example: User vault not found
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: Server Error
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
+ */
 export async function initiateCryptoConvertRequest(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
+        const { userId, sessionId } = req.user; // coming from auth middleware
         const { toTokenId, toNetworkId, amount } = req.body;
 
         if (!toTokenId || !toNetworkId || !amount) {
             return sendError(res, "All fields are required", "Bad Request", 400);
         }
 
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        }
+
         if (isNaN(amount) || parseFloat(amount) <= 0) {
             return sendError(res, "Invalid conversion amount", "Bad Request", 400);
+        }
+
+        // fetch sender user for email/phone
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, phoneNumber: true, prosperaId: true },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
         }
 
         const fromTokenNetwork = await getPusdTokenNetworkId();
@@ -2338,7 +2630,7 @@ export async function initiateCryptoConvertRequest(req, res) {
             return sendError(res, "Invalid to token or network", "Bad Request", 400);
         }
 
-        if (fromTokenNetwork.id === toTokenNetwork.id) {
+        if (fromTokenNetwork === toTokenNetwork.id) {
             return sendError(res, "From and To token networks must be different", "Bad Request", 400);
         }
 
@@ -2353,31 +2645,44 @@ export async function initiateCryptoConvertRequest(req, res) {
         }
 
         // 3. Get wallet inside that vault
-        const wallet = await prisma.wallet.findUnique({
+        const tokenHolding = await prisma.tokenHoldings.findUnique({
             where: {
-                userVaultId_tokenNetworkId: {
-                    userVaultId: userVault.id,
-                    tokenNetworkId: fromTokenNetwork.id,
-                },
+                userId
             },
         });
 
-        if (!wallet || wallet.amount.lt(amount)) {
+        if (!tokenHolding || tokenHolding.liquidTokens.lt(new Decimal(amount))) {
             return sendError(res, "Insufficient balance", "Bad Request", 400);
+        }
+
+        const pusdUsdValue = await getProsperaTokenprice();
+        const convertingTokenValue = await getCryptoExchangeRate(toTokenNetwork.tokenId);
+
+        if (!pusdUsdValue.price || isNaN(pusdUsdValue.price) || pusdUsdValue.price <= 0) {
+            return sendError(res, "Invalid PUSD price", "Bad Request", 400);
+        }
+
+        if (!convertingTokenValue || isNaN(convertingTokenValue) || convertingTokenValue <= 0) {
+            return sendError(res, "Invalid target token price", "Bad Request", 400);
+        }
+
+        const usdValue = new Decimal(amount).mul(new Decimal(pusdUsdValue.price));
+        const convertedAmount = usdValue.div(new Decimal(convertingTokenValue));
+
+        if (convertedAmount.lte(0) || !convertedAmount.isFinite()) {
+            return sendError(res, "Invalid conversion calculation", "Bad Request", 400);
         }
 
         // 3. Create conversion request
         const conversion = await prisma.cryptoWithdrawalRequest.create({
             data: {
                 userId,
-                tokenNetworkId: fromTokenNetwork.id,
+                tokenNetworkId: fromTokenNetwork,
                 destination: toTokenNetwork.id,
                 amount: new Decimal(amount),
                 requestType: 'CONVERT',
             },
         });
-
-        const latestSesion = await getUserLatestSession(userId);
 
         const transaction = await createTransaction({
             userId,
@@ -2385,13 +2690,13 @@ export async function initiateCryptoConvertRequest(req, res) {
             tokenNetworkId: toTokenNetwork.id,
             type: "CONVERT",
             status: "PENDING",
-            amount: new Decimal(amount),
-            destinationAddress: destination,
-            sessionId: latestSesion?.id,
+            fromAmount: new Decimal(amount),
+            amount: convertedAmount,
+            sessionId: sessionId,
         });
 
         await prisma.cryptoWithdrawalRequest.update({
-            whrere: {
+            where: {
                 id: conversion.id
             },
             data: {
@@ -2399,98 +2704,44 @@ export async function initiateCryptoConvertRequest(req, res) {
             }
         })
 
-        return sendSuccess(res, { conversion, transaction }, "Conversion request initiated", 201);
-    } catch (error) {
-        console.error(error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
-    }
-}
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-export async function approveCryptoConvertRequest(req, res) {
-    try {
-        const { userId } = req.user;
-        const { withdrawalId } = req.body;
-        if (!withdrawalId) {
-            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
+        if (!resultEmail.success) {
+            return sendError(res, "Failed to send OTP email", "Email Error", 500);
         }
 
-        // 1. Fetch withdrawal
-        const withdrawal = await prisma.cryptoWithdrawalRequest.findUnique({
-            where: { id: withdrawalId },
-            include: {
-                user: true,
+        await prisma.userOtp.upsert({
+            where: {
+                email_phone_purpose_unique: {
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                    purpose: 'CRYPTO_WITHDRAWAL',
+                },
+            },
+            update: {
+                code: otp,
+                expiresAt,
+                createdAt: new Date(),
+            },
+            create: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                code: otp,
+                expiresAt,
+                purpose: 'CRYPTO_WITHDRAWAL',
             },
         });
 
-        if (!withdrawal) {
-            return sendError(res, "Withdrawal not found", "Not Found", 404);
-        }
-
-        if (withdrawal.requestType !== "CONVERT") {
-            return sendError(res, "Only CONVERT type withdrawals can be approved here", "Invalid Request", 400);
-        }
-
-        // Ensure it's ready for admin approval
-        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
-            return sendError(
-                res,
-                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
-                "Invalid Request",
-                400
-            );
-        }
-
-        if (!withdrawal.emailVerified) {
-            return sendError(res, "Not Verified", "Email OTP not verified", 400);
-        }
-
-        if (!withdrawal.mfaVerified) {
-            return sendError(res, "Not Verified", "MFA not verified", 400);
-        }
-
-        const toTokenNetwork = await prisma.tokenNetwork.findUnique({
-            where: { id: withdrawal.tokenNetworkId },
-        });
-        if (!toTokenNetwork) {
-            return sendError(res, "Token network not found", "Bad Request", 400);
-        }
-
-        const fromTokenNetwork = await prisma.tokenNetwork.findUnique({
-            where: { id: withdrawal.destination },
-        });
-        if (!fromTokenNetwork) {
-            return sendError(res, "Token network not found", "Bad Request", 400);
-        }
-
-        const vault = await prisma.userVault.findUnique({
-            where: { userId }
-        });
-
-        const pusdHolding = await prisma.tokenHoldings.findUnique({
-            where: { userId }
-        });
-
-        if (pusdHolding.liquidTokens.lt(withdrawal.amount)) {
-            return sendError(res, "Insufficient balance", "Bad Request", 400);
-        }
-
-        const receivingWallet = await prisma.wallet.findUnique({
-            where: {
-                userVaultId_tokenNetworkId: {
-                    userVaultId: vault.id,
-                    tokenNetworkId: toTokenNetwork.id,
-                },
-            }
-        });
-
-        
-
-        return sendSuccess(res, updated, "Withdrawal approved and sent to Fireblocks");
+        return sendSuccess(res, { conversion, transaction }, "Conversion request initiated", 201);
     } catch (error) {
-        console.error(error.response || error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
+        console.error(error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
     }
 }
+
 // END crypto conversion request
 
 /**
@@ -2592,10 +2843,15 @@ export async function approveCryptoConvertRequest(req, res) {
  */
 export async function initiateFiatWithdrawalBankTransfer(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
-        const { transferAmount, currencyId, destinationAccountId } = req.body;
-        if (!transferAmount || !currencyId || !destinationAccountId) {
-            return sendError(res, "All fields are required", "Bad Request", 400);
+        const { userId, sessionId } = req.user; // coming from auth middleware
+        const { transferAmount, currencyId, destinationAccountId, bankAccount } = req.body;
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
+        }
+
+        if (!transferAmount || !currencyId || (!destinationAccountId && !bankAccount)) {
+            return sendError(res, "transferAmount, currencyId, and either destinationAccountId or bankAccount are required", "Bad Request", 400);
         }
 
         const amount = Number(transferAmount);
@@ -2617,7 +2873,6 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             where: { id: userId },
             select: { id: true, email: true, phoneNumber: true },
         });
-
         if (!user) {
             return sendError(res, "User not found", "Unauthorized", 401);
         }
@@ -2629,7 +2884,7 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
         });
 
         if (!fiatVault) {
-            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
+            return sendError(res, "Fiat vault not found", "Not Found", 404);
         }
 
         const fiatHolding = await prisma.fiatHolding.findUnique({
@@ -2640,37 +2895,95 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
                 },
             },
         });
-
         if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
             return sendError(res, "Insufficient balance", "Bad Request", 400);
         }
 
-        // Validate destination bank account
-        const bankAccount = await getBankAccountById(destinationAccountId, userId);
-        if (!bankAccount) {
-            return sendError(res, "Bank account not found", "Bad Request", 400);
+        let destinationBankMeta = {};
+
+        if (destinationAccountId) {
+            // Flow 1: Use saved bank account
+            const savedBankAccount = await getBankAccountById(destinationAccountId, userId);
+            if (!savedBankAccount) {
+                return sendError(res, "Bank account not found", "Bad Request", 400);
+            }
+            destinationBankMeta = {
+                bankAccountId: savedBankAccount.id,
+                bankName: savedBankAccount.bankName,
+                accountHolderName: savedBankAccount.accountHolderName,
+                accountNumber: savedBankAccount.maskedAccountNumber,
+                swiftCode: savedBankAccount.swiftCode,
+                beneficiaryName: savedBankAccount.accountHolderName,
+                beneficiaryAddress: savedBankAccount.bankAddress,
+                isNostroAccount: savedBankAccount.isNostroAccount,
+                nostroBankName: savedBankAccount.nostroBankName,
+                nostroBankAccountNumber: savedBankAccount.nostroBankAccountNumber,
+                nostroAccountNumber: savedBankAccount.nostroAccountNumber,
+                nostroBankswiftCode: savedBankAccount.nostroBankswiftCode,
+                nostroBankswiftFee: savedBankAccount.nostroBankswiftFee,
+                nostroBankCountry: savedBankAccount.nostroBankCountry,
+                nostroBankAddress: savedBankAccount.nostroBankAddress,
+            };
+        } else {
+            // Flow 2: Use raw bank account details
+            const validation = await validateBankAccountTrnxData(bankAccount);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Bank Account Validation failed", 400);
+            }
+
+            const {
+                bankName,
+                accountType,
+                accountNumber,
+                accountHolderName,
+                bankCountry,
+                swiftCode,
+                bankAddress,
+                isNostroAccount,
+                nostroBankName,
+                nostroBankAccountNumber,
+                nostroAccountNumber,
+                nostroBankswiftCode,
+                nostroBankswiftFee,
+                nostroBankCountry,
+                nostroBankAddress,
+            } = bankAccount;
+
+            // Save raw details as metadata (not returned to client)
+            destinationBankMeta = {
+                bankName,
+                accountType,
+                accountHolderName,
+                accountNumber,
+                bankCountry,
+                swiftCode: swiftCode || null,
+                beneficiaryName: accountHolderName,
+                beneficiaryAddress: bankAddress,
+                isNostroAccount: isNostroAccount || false,
+                nostroBankName: nostroBankName || null,
+                nostroBankAccountNumber: nostroBankAccountNumber || null,
+                nostroAccountNumber: nostroAccountNumber || null,
+                nostroBankswiftCode: nostroBankswiftCode || null,
+                nostroBankswiftFee: nostroBankswiftFee || null,
+                nostroBankCountry: nostroBankCountry || null,
+                nostroBankAddress: nostroBankAddress || null,
+            };
         }
 
-        // 3. Create withdrawal request
+        // Create withdrawal request
         const withdrawal = await prisma.fiatWithdrawalRequest.create({
             data: {
                 userId,
                 currencyId,
-                destinationAccountId: bankAccount.id,
+                destinationAccountId: destinationAccountId || null,
                 amount: new Decimal(amount),
+                paymentMethod: "BANK_TRANSFER",
+                metadata: destinationBankMeta,
             },
             include: {
                 currency: true,
             },
         });
-
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
 
         const transaction = await createFiatTransaction({
             userId: withdrawal.userId,
@@ -2678,12 +2991,13 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             type: 'WITHDRAWAL',
             status: 'PENDING',
             amount: withdrawal.amount,
-            currencyId: currencyId,
+            currencyId,
             paymentMethod: 'BANK_TRANSFER',
+            sessionId: sessionId,
             metadata: {
-                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer'}`
+                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Bank Transfer`,
+                ...destinationBankMeta, // stored in txn but filtered in response
             },
-            sessionId: currentSession,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -2722,7 +3036,20 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             },
         });
 
-        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+        // Safe response (no sensitive bank details)
+        const responsePayload = {
+            withdrawalId: withdrawal.id,
+            transactionId: transaction.id,
+            status: transaction.status,
+            currency: currency.code,
+            amount: withdrawal.amount.toString(),
+            method: "Bank Transfer",
+            transactionStatus: "Pending",
+            estimatedProcessingTime: "1–3 Business Days",
+            message: "Withdrawal request initiated. Please verify with OTP.",
+        };
+
+        return sendSuccess(res, responsePayload, "Fiat withdrawal request initiated");
     } catch (error) {
         logger.error("Error in initiateFiatWithdrawalBankTransfer:", error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
@@ -2958,14 +3285,22 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
             });
 
             if (transaction.paymentMethod === "BANK_TRANSFER") {
-                const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
-                extraData.bankAccount = bankAccount;
-
+                if (updatedWithdrawal.destinationAccountId) {
+                    // Saved bank account → include formatted version
+                    const bankAccount = await getBankAccountById(updatedWithdrawal.destinationAccountId, userId);
+                    extraData.bankAccount = bankAccount;
+                } else if (updatedWithdrawal.metadata) {
+                    // Raw bank account → send metadata as response
+                    extraData.bankAccount = updatedWithdrawal.metadata;
+                }
             }
             else if (transaction.paymentMethod === "CARD") {
-                const userCard = await getEncryptedCardById(updatedWithdrawal?.destinationCardId, userId);
-                extraData.userCard = userCard;
-
+                if (updatedWithdrawal.destinationCardId) {
+                    const userCard = await getEncryptedCardById(updatedWithdrawal.destinationCardId, userId);
+                    extraData.userCard = userCard;
+                } else if (updatedWithdrawal.metadata) {
+                    extraData.userCard = updatedWithdrawal.metadata;
+                }
             }
 
             extraData.transaction = transaction;
@@ -3290,14 +3625,22 @@ export async function verifyFiatWithdrawalMfa(req, res) {
             });
 
             if (transaction.paymentMethod === "BANK_TRANSFER") {
-                const bankAccount = await getBankAccountById(updatedWithdrawal?.destinationAccountId, userId);
-                extraData.bankAccount = bankAccount;
-
+                if (updatedWithdrawal.destinationAccountId) {
+                    // Saved bank account → include formatted version
+                    const bankAccount = await getBankAccountById(updatedWithdrawal.destinationAccountId, userId);
+                    extraData.bankAccount = bankAccount;
+                } else if (updatedWithdrawal.metadata) {
+                    // Raw bank account → send metadata as response
+                    extraData.bankAccount = updatedWithdrawal.metadata;
+                }
             }
             else if (transaction.paymentMethod === "CARD") {
-                const userCard = await getEncryptedCardById(updatedWithdrawal?.destinationCardId, userId);
-                extraData.userCard = userCard;
-
+                if (updatedWithdrawal.destinationCardId) {
+                    const userCard = await getEncryptedCardById(updatedWithdrawal.destinationCardId, userId);
+                    extraData.userCard = userCard;
+                } else if (updatedWithdrawal.metadata) {
+                    extraData.userCard = updatedWithdrawal.metadata;
+                }
             }
 
             extraData.transaction = transaction;
@@ -3636,98 +3979,125 @@ export async function approveFiatWithdrawalRequest(req, res) {
  */
 export async function initiateFiatWithdrawalCard(req, res) {
     try {
-        const { userId } = req.user; // coming from auth middleware
-        const { transferAmount, currencyId, destinationCardId } = req.body;
-        if (!transferAmount || !currencyId || !destinationCardId) {
-            return sendError(res, "All fields are required", "Bad Request", 400);
+        const { userId, sessionId } = req.user; // coming from auth middleware
+        const { transferAmount, currencyId, destinationCardId, card } = req.body;
+
+        if (!transferAmount || !currencyId || (!destinationCardId && !card)) {
+            return sendError(res, "transferAmount, currencyId, and either destinationCardId or card are required", "Bad Request", 400);
+        }
+
+        if (!userId || !sessionId) {
+            return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
         const amount = Number(transferAmount);
         if (isNaN(amount) || amount <= 0) {
             return sendError(res, "Invalid transfer amount", "Bad Request", 400);
         }
-        if (amount < 0.01) { // example: min transfer amount
+        if (amount < 0.01) {
             return sendError(res, "Transfer amount must be at least 0.01", "Bad Request", 400);
         }
 
-        const currency = await prisma.supportedCurrency.findUnique({
-            where: { id: currencyId },
-        });
-        if (!currency) {
-            return sendError(res, "Invalid currency", "Bad Request", 400);
-        }
+        const currency = await prisma.supportedCurrency.findUnique({ where: { id: currencyId } });
+        if (!currency) return sendError(res, "Invalid currency", "Bad Request", 400);
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
             select: { id: true, email: true, phoneNumber: true },
         });
+        if (!user) return sendError(res, "User not found", "Unauthorized", 401);
 
-        if (!user) {
-            return sendError(res, "User not found", "Unauthorized", 401);
-        }
-
-        const fiatVault = await prisma.userFiatVault.findUnique({
-            where: {
-                userId
-            },
-        });
-
-        if (!fiatVault) {
-            return sendError(res, "Fiat vault not found for the specified currency", "Not Found", 404);
-        }
+        const fiatVault = await prisma.userFiatVault.findUnique({ where: { userId } });
+        if (!fiatVault) return sendError(res, "Fiat vault not found", "Not Found", 404);
 
         const fiatHolding = await prisma.fiatHolding.findUnique({
-            where: {
-                vaultId_currencyId: {
-                    vaultId: fiatVault.id,
-                    currencyId: currencyId,
-                },
-            },
+            where: { vaultId_currencyId: { vaultId: fiatVault.id, currencyId } },
         });
 
         if (!fiatHolding || fiatHolding.amount.lt(new Decimal(transferAmount))) {
             return sendError(res, "Insufficient balance", "Bad Request", 400);
         }
 
-        // Validate destination bank account
-        const userCard = await getDecryptedCard(destinationCardId, userId);
-        if (!userCard) {
-            return sendError(res, "User Card not found", "Bad Request", 400);
+        let cardMeta = {};
+
+        if (destinationCardId) {
+            // Case 1: Existing saved card
+            const savedCard = await getDecryptedCard(destinationCardId, userId);
+            if (!savedCard) {
+                return sendError(res, "Card not found", "Invalid Card", 400);
+            }
+
+            if (savedCard.seonSecurityScore < 80) {
+                return sendError(
+                    res,
+                    "Please verify your card before proceeding",
+                    "Card not verified",
+                    400
+                );
+            }
+
+            cardMeta = {
+                description: `Fiat withdrawal of ${amount} ${currency.code} via saved Card`,
+                cardId: savedCard.id,
+                cardNumber: savedCard.cardNumber,
+                cvv: savedCard.cvv,
+                cardHolderName: savedCard.cardHolderName,
+                expiryMonth: savedCard.expiryMonth,
+                expiryYear: savedCard.expiryYear,
+                cardType: savedCard.cardType,
+            };
+        } else {
+            // Case 2: Raw card details
+            if (!card) return sendError(res, "If no destinationCardId is provided, card object is required", "Bad Request", 400);
+
+            const validation = await validateCardTrnxData(card);
+            if (!validation.valid) {
+                return sendError(res, validation.message, "Card Validation failed", 400);
+            }
+
+            const {
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            } = card;
+
+            cardMeta = {
+                description: `Fiat withdrawal of ${amount} ${currency.code} via Card`,
+                cardNumber,
+                cvv,
+                cardHolderName,
+                expiryMonth,
+                expiryYear,
+                cardType,
+            };
         }
 
-        // 3. Create withdrawal request
+        // Create withdrawal request
         const withdrawal = await prisma.fiatWithdrawalRequest.create({
             data: {
                 userId,
                 currencyId,
-                destinationCardId: userCard.id,
+                destinationCardId: destinationCardId || null,
                 amount: new Decimal(amount),
+                paymentMethod: 'CARD',
+                metadata: cardMeta,
             },
-            include: {
-                currency: true,
-            },
+            include: { currency: true },
         });
-
-        const sessions = await prisma.userSession.findMany({
-            where: { userId: userId },
-            orderBy: { lastActive: 'desc' },
-        });
-
-        const latestSesion = sessions.length > 0 ? sessions[0] : null;
-        const currentSession = latestSesion ? latestSesion.id : null;
 
         const transaction = await createFiatTransaction({
-            userId: withdrawal.userId,
+            userId,
             vaultId: fiatVault.id,
             type: 'WITHDRAWAL',
             status: 'PENDING',
             amount: withdrawal.amount,
-            currencyId: currencyId,
+            currencyId,
             paymentMethod: 'CARD',
-            metadata: {
-                description: `Fiat withdrawal of ${withdrawal.amount} ${withdrawal.currency.code} via Card'}`,
-            },
-            sessionId: currentSession,
+            sessionId: sessionId,
+            metadata: cardMeta,
         });
 
         await prisma.fiatWithdrawalRequest.update({
@@ -3766,9 +4136,51 @@ export async function initiateFiatWithdrawalCard(req, res) {
             },
         });
 
-        return sendSuccess(res, withdrawal, "Fiat withdrawal request initiated");
+        const responsePayload = {
+            withdrawalRequestId: withdrawal.id,
+            amount: withdrawal.amount.toString(),
+            currency: currency.code,
+            paymentMethod: withdrawal.paymentMethod,
+            transactionStatus: 'Pending',
+            estimatedProcessingTime: 'Instant to 1 Business Day',
+            message: 'Card withdrawal request initiated. Please verify OTP sent to email.',
+        };
+
+        return sendSuccess(res, responsePayload, 'Card withdrawal request initiated');
     } catch (error) {
         logger.error("Error in initiateFiatWithdrawalCard:", error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
+
+
+export async function getPurchasePDF(req, res) {
+    try {
+        // Sample dynamic data (normally comes from DB or request)
+        const data = {
+            name: "John Doe",
+            title: "Purchase Confirmed!",
+            subTitle: "Thank you for your purchase.",
+            description: "You have successfully purchased 100 PROSPERA tokens.",
+            rows: [
+                ["Date", "28-09-2025"],
+                ["Time", "21:45"],
+                ["Network", "Ethereum"],
+                ["Token", "PROSPERA"],
+                ["Amount", "100"],
+                ["Action", "Buy"],
+                ["Txhash", { text: "0x123abc...", url: "https://etherscan.io/tx/0x123abc..." }],
+                ["Status", "Confirmed"]
+            ]
+        };
+
+        const pdfBuffer = await generatePurchasePDF(data);
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", "attachment; filename=purchase.pdf");
+        res.send(pdfBuffer);
+    } catch (err) {
+        console.error("Error generating PDF:", err);
+        res.status(500).json({ error: "Failed to generate PDF" });
     }
 }

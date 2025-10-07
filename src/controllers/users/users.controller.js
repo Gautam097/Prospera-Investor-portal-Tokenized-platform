@@ -12,6 +12,10 @@ import { sendEmail } from '../../services/email/index.js';
 import pkg from 'phone';
 import { sendMessage } from '../../services/twilio/twilio.js';
 import { getTimezone } from '../../utils/index.js';
+import env from '../../config/env.js';
+import { Decimal } from '@prisma/client/runtime/library';
+import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice } from '../../models/wallet.models.js';
+import { resendOtpHelper } from '../../services/users/index.js';
 const phone = pkg.default;
 
 /**
@@ -154,6 +158,89 @@ export async function resetPassword(req, res) {
     } catch (error) {
         logger.error('resetPassword error:', error);
         return sendError(res, error.message, 'Password reset failed', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/password/reset/resend-otp:
+ *   post:
+ *     summary: Resend OTP for password reset
+ *     description: Resends an OTP to the user's registered email and/or phone number for the purpose of resetting their account password.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No request body required. OTP is sent to the authenticated user's registered email/phone.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP has been resent to your registered email/phone."
+ *       401:
+ *         description: Unauthorized (user not found or not authenticated)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       500:
+ *         description: Server error while resending OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetPassword(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const result = await resendOtpHelper(
+            {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: "PASSWORD_RESET",
+            },
+            req,
+            res
+        );
+
+        if (!result?.success) return; // helper already sent error response
+        return sendSuccess(res, null, result.message);
+    } catch (err) {
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
     }
 }
 
@@ -432,8 +519,7 @@ export async function getUser(req, res) {
  */
 export async function updateUserPersonalInfo(req, res) {
     try {
-        // const { userId } = req.user;
-        const userId = "cmer14isd00019w70tbu8jiif";
+        const { userId } = req.user;
         const { name, dob, address, country, state, zipCode } = req.body;
 
         if (!name && !dob && !address && !country && !state && !zipCode) {
@@ -571,6 +657,89 @@ export async function sendMfaOtp(req, res) {
     } catch (error) {
         logger.error('sendMfaOtp error:', error);
         return sendError(res, error.message || 'Internal Server Error', 'Failed to send MFA otp', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/mfa/resend-otp:
+ *   post:
+ *     summary: Resend OTP for MFA reset
+ *     description: Resends an OTP to the user's registered email and/or phone number for the purpose of resetting MFA (Multi-Factor Authentication).
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No body required, OTP is sent to the authenticated user's email/phone.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP has been resent to your registered email/phone."
+ *       401:
+ *         description: Unauthorized (user not found or not authenticated)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       500:
+ *         description: Server error while resending OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetMfa(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        const result = await resendOtpHelper(
+            {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: "MFA_UPDATE",
+            },
+            req,
+            res
+        );
+
+        if (!result?.success) return; // helper already sent error response
+        return sendSuccess(res, null, result.message);
+    } catch (err) {
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
     }
 }
 
@@ -885,7 +1054,7 @@ export async function verifyCurrentMfaForEmailChange(req, res) {
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { email: true, mfaSecret: true },
+            select: { email: true, mfaSecret: true, phoneNumber: true },
         });
 
         if (!user) {
@@ -917,6 +1086,7 @@ export async function verifyCurrentMfaForEmailChange(req, res) {
         await prisma.userOtp.create({
             data: {
                 email: user.email,
+                phoneNumber: user.phoneNumber,
                 purpose: 'EMAIL_UPDATE',
                 code: '', // OTP not generated yet
                 secret: '',
@@ -1017,6 +1187,7 @@ export async function initiateNewEmailOtp(req, res) {
         const otpRecord = await prisma.userOtp.findFirst({
             where: {
                 email: user.email,
+                phoneNumber: user.phoneNumber,
                 purpose: 'EMAIL_UPDATE',
                 expiresAt: { gt: new Date() },
             },
@@ -1057,6 +1228,134 @@ export async function initiateNewEmailOtp(req, res) {
     } catch (err) {
         logger.error('initiateNewEmailOtp error:', err);
         return sendError(res, err.message || "Internal Server Error", 'Failed to send email OTP', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/update/email/resend-otp:
+ *   post:
+ *     summary: Resend OTP for email update
+ *     description: Resends an OTP to the pending new email address during the email update process. Requires that the user has already initiated an email update request.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No request body required. OTP is resent to the pending new email tied to the current user.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully to the new email
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP has been resent to your new email address."
+ *       400:
+ *         description: No email update in progress or invalid state (no pending new email)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "No email update in progress"
+ *       401:
+ *         description: Unauthorized (user not found or invalid token)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       500:
+ *         description: Server error while resending email update OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetEmail(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user) {
+            return sendError(res, "User not found", "Unauthorized", 401);
+        }
+
+        // Find existing EMAIL_UPDATE OTP record (must exist from initiateNewEmailOtp)
+        const otpRecord = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                phoneNumber: user.phoneNumber,
+                purpose: "EMAIL_UPDATE",
+                expiresAt: { gt: new Date() }, // still valid
+            },
+            orderBy: { createdAt: "desc" },
+        });
+
+        if (!otpRecord) {
+            return sendError(
+                res,
+                "No email update in progress",
+                "Please initiate email update first",
+                400
+            );
+        }
+
+        const newEmail = otpRecord.secret;
+        if (!newEmail) {
+            return sendError(
+                res,
+                "Invalid state",
+                "New email not found for update request",
+                400
+            );
+        }
+
+        // 🔥 Use helper to resend OTP to the pending new email
+        const result = await resendOtpHelper(
+            {
+                email: newEmail,
+                phoneNumber: user.phoneNumber,
+                purpose: "EMAIL_UPDATE",
+            },
+            req,
+            res
+        );
+
+        if (!result?.success) return; // helper already handled error response
+        return sendSuccess(res, null, result.message);
+    } catch (err) {
+        logger.error("resendOtpForResetEmail error:", err);
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
     }
 }
 
@@ -1148,7 +1447,7 @@ export async function confirmNewEmail(req, res) {
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { email: true },
+            select: { email: true, phoneNumber: true },
         });
         if (!user) {
             return sendError(res, 'User not found', 'Unauthorized', 401);
@@ -1157,6 +1456,7 @@ export async function confirmNewEmail(req, res) {
         const otpRecord = await prisma.userOtp.findFirst({
             where: {
                 email: user.email,
+                phoneNumber: user.phoneNumber,
                 purpose: 'EMAIL_UPDATE',
                 expiresAt: { gt: new Date() },
             },
@@ -1435,6 +1735,155 @@ export async function initiateNewPhoneNumberOtp(req, res) {
 
 /**
  * @swagger
+ * /users/update/phone-number/resend-otp:
+ *   post:
+ *     summary: Resend OTP for phone number update
+ *     description: Resends an OTP to the new pending phone number during the phone update process. Requires that the user has already initiated a phone update request.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       description: No request body required. OTP is resent to the new phone number tied to the current user.
+ *     responses:
+ *       200:
+ *         description: OTP resent successfully to the new phone number
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "OTP resent to new phone number."
+ *       400:
+ *         description: No pending phone update found for the user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "No pending phone update"
+ *       401:
+ *         description: Unauthorized (user not found or invalid token)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "User not found"
+ *       404:
+ *         description: OTP session not found (must re-initiate phone update)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "OTP session not found"
+ *       500:
+ *         description: Server error while resending phone update OTP
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Failed to resend Email OTP"
+ */
+export async function resendotpForResetPhoneNumber(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Unauthorized', 401);
+        }
+
+        const authFlag = await prisma.userOtp.findFirst({
+            where: {
+                email: user.email,
+                purpose: 'PHONE_UPDATE',
+                expiresAt: { gt: new Date() },
+            },
+        });
+
+        if (!authFlag) {
+            return sendError(
+                res,
+                'OTP session not found',
+                'Please initiate phone update again',
+                404
+            );
+        }
+
+        // Get the temporary phone number stored in `secret`
+        const newPhoneNumber = authFlag.secret;
+        if (!newPhoneNumber) {
+            return sendError(
+                res,
+                'No pending phone update',
+                'Please initiate phone update again',
+                400
+            );
+        }
+
+        const otp = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
+
+        await prisma.userOtp.update({
+            where: { id: authFlag.id },
+            data: {
+                code: otp,
+                expiresAt,
+            },
+        });
+
+        const resultSms = await sendOTPBySms(
+            newPhoneNumber,
+            otp,
+            expiresAt,
+            'PHONE_UPDATE'
+        );
+
+        if (!resultSms.success) {
+            return sendError(res, 'Failed to send OTP', 'Failed to send OTP', 500);
+        }
+
+        return sendSuccess(res, null, 'OTP resent to new phone number.');
+    } catch (err) {
+        return sendError(res, err.message, "Failed to resend Email OTP", 500);
+    }
+}
+
+/**
+ * @swagger
  * /users/update/phone-number/verify-otp:
  *   put:
  *     summary: Confirm new phone number with OTP
@@ -1551,22 +2000,22 @@ export async function confirmNewPhoneNumber(req, res) {
         // }
 
         // if (notificationSetting?.phone === "on") {
-            const [resultOld, resultNew] = await Promise.all([
-                oldPhoneNumber
-                    ? sendMessage({
-                        to: oldPhoneNumber,
-                        messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
-                    })
-                    : { success: true },
-                sendMessage({
-                    to: newPhoneNumber,
+        const [resultOld, resultNew] = await Promise.all([
+            oldPhoneNumber
+                ? sendMessage({
+                    to: oldPhoneNumber,
                     messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
-                }),
-            ]);
+                })
+                : { success: true },
+            sendMessage({
+                to: newPhoneNumber,
+                messageBody: `Your number has been updated from ${oldPhoneNumber} to ${newPhoneNumber} for Prospera.`,
+            }),
+        ]);
 
-            if (!resultOld.success && !resultNew.success) {
-                return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
-            }
+        if (!resultOld.success && !resultNew.success) {
+            return sendError(res, 'Failed to send SMS notifications', 'Phone number update failed', 500);
+        }
         // }
 
         await prisma.user.update({
@@ -1584,5 +2033,454 @@ export async function confirmNewPhoneNumber(req, res) {
     } catch (err) {
         logger.error('confirmNewEmail error:', err);
         return sendError(res, err.message || "Internal Server Error", 'Failed to update email', 500);
+    }
+}
+
+/**
+ * @swagger
+ * /users/assets/details:
+ *   get:
+ *     summary: Get user dashboard details
+ *     description: Fetches the authenticated user's dashboard data including preferred currency, crypto wallets, fiat vault holdings, token holdings, total wallet balance, profit/loss, and asset allocations.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Dashboard details fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Success
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     preferredCurrency:
+ *                       type: string
+ *                       example: USD
+ *                     wallets:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           token:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               code:
+ *                                 type: string
+ *                               name:
+ *                                 type: string
+ *                               symbol:
+ *                                 type: string
+ *                               logoUrl:
+ *                                 type: string
+ *                                 nullable: true
+ *                               isActive:
+ *                                 type: boolean
+ *                           amount:
+ *                             type: string
+ *                             example: "1030"
+ *                           price:
+ *                             type: string
+ *                             example: "1.0000"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "1030.0000"
+ *                           change24hPercentage:
+ *                             type: string
+ *                             example: "1.75"
+ *                           networks:
+ *                             type: array
+ *                             items:
+ *                               type: object
+ *                               properties:
+ *                                 id:
+ *                                   type: string
+ *                                 name:
+ *                                   type: string
+ *                                 code:
+ *                                   type: string
+ *                                 address:
+ *                                   type: string
+ *                                 amount:
+ *                                   type: string
+ *                     fiatVault:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           currency:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               code:
+ *                                 type: string
+ *                                 example: USD
+ *                               name:
+ *                                 type: string
+ *                                 example: US Dollar
+ *                               symbol:
+ *                                 type: string
+ *                                 example: $
+ *                           amount:
+ *                             type: string
+ *                             example: "43035"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "43035.0000"
+ *                     tokenHoldings:
+ *                       type: object
+ *                       properties:
+ *                         liquid:
+ *                           type: number
+ *                           example: 96154.053171
+ *                         staked:
+ *                           type: number
+ *                           example: 0
+ *                         total:
+ *                           type: string
+ *                           example: "96154.0532"
+ *                         token:
+ *                           type: string
+ *                           example: PUSD
+ *                         pricePerToken:
+ *                           type: string
+ *                           example: "1.0000"
+ *                     totalWalletBalance:
+ *                       type: string
+ *                       example: "44480.4105"
+ *                     totaltokenEarned:
+ *                       type: string
+ *                       example: "0"
+ *                     profitLoss:
+ *                       type: object
+ *                       properties:
+ *                         value:
+ *                           type: number
+ *                           example: 0
+ *                         change24hPercentage:
+ *                           type: string
+ *                           example: "1.75"
+ *                     allocations:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           type:
+ *                             type: string
+ *                             enum: [fiat, crypto, tokenHolding]
+ *                             example: crypto
+ *                           code:
+ *                             type: string
+ *                             example: PUSD
+ *                           name:
+ *                             type: string
+ *                             example: Prospera Tokens
+ *                           amount:
+ *                             type: string
+ *                             example: "96154.0532"
+ *                           valueInPreferredCurrency:
+ *                             type: string
+ *                             example: "96154.0532"
+ *                           percentage:
+ *                             type: string
+ *                             example: "68.37"
+ *       401:
+ *         description: Unauthorized - missing or invalid token
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unauthorized
+ *                 error:
+ *                   type: string
+ *                   example: Unauthorized
+ *       404:
+ *         description: User not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
+ *                 error:
+ *                   type: string
+ *                   example: Detailed error message
+ */
+export async function getUserDashboardDetail(req, res) {
+    try {
+        const { userId } = req.user;
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: {
+                preferredCurrency: true,
+                tokenHoldings: true,
+                fiatVault: {
+                    include: {
+                        holdings: {
+                            include: {
+                                currency: true,
+                            },
+                        },
+                    },
+                },
+                vault: {
+                    include: {
+                        wallets: {
+                            include: {
+                                tokenNetwork: {
+                                    include: {
+                                        token: true,
+                                        network: true,
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        if (!user) return sendError(res, null, "User not found", 404);
+
+        const preferredCurrencyCode = user.preferredCurrency?.code || env.DEFAULT_CURRENCY;
+
+        // ================================
+        // Group Crypto Wallets by Token
+        // ================================
+        const wallets = (user.vault?.wallets || []).reduce((acc, wallet) => {
+            const tokenCode = wallet.tokenNetwork.token.code;
+
+            if (!acc[tokenCode]) {
+                acc[tokenCode] = {
+                    token: wallet.tokenNetwork.token,
+                    totalAmount: new Decimal(0),
+                    networks: [],
+                };
+            }
+
+            acc[tokenCode].totalAmount = acc[tokenCode].totalAmount.plus(new Decimal(wallet.amount));
+            acc[tokenCode].networks.push({
+                id: wallet.tokenNetwork.network.id,
+                name: wallet.tokenNetwork.network.name,
+                code: wallet.tokenNetwork.network.code,
+                address: wallet.address,
+                amount: wallet.amount,
+            });
+
+            return acc;
+        }, {});
+
+        // ================================
+        // Get Crypto Prices + Calculate Value
+        // ================================
+        const mergedWallets = await Promise.all(
+            Object.values(wallets).map(async (entry) => {
+                const amount = entry.totalAmount.toNumber();
+                let price = 0;
+                let valueInPreferredCurrency = 0;
+
+                try {
+                    // Fetch price for this token in preferred currency
+                    price = await getCryptoExchangeRate(entry.token.id, user?.preferredCurrency?.id);
+                    valueInPreferredCurrency = amount * price;
+                } catch (err) {
+                    console.error(`Error fetching price for ${entry.token.code}:`, err.message);
+                }
+
+                return {
+                    token: entry.token,
+                    amount: amount.toString(),
+                    price: price.toFixed(4),
+                    valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
+                    change24hPercentage: "1.75",        // hardcoded for now
+                    networks: entry.networks.sort((a, b) => {
+                        const diff = Number(b.amount) - Number(a.amount);
+                        if (diff !== 0) return diff;
+                        return a.name.localeCompare(b.name);
+                    }),
+                };
+            })
+        );
+
+        // Sort by value first, then token name
+        const sortedWallets = mergedWallets.sort((a, b) => {
+            if (Number(b.amount) !== Number(a.amount)) {
+                return Number(b.amount) - Number(a.amount);
+            }
+            return a.token.name.localeCompare(b.token.name);
+        });
+
+
+        // ================================
+        // Fiat Vault Holdings with Conversion
+        // ================================
+        let totalFiatValue = 0;
+        const fiatHoldingsWithValue = [];
+
+        for (const holding of user.fiatVault?.holdings || []) {
+            const amount = Number(holding.amount) || 0;
+            const currencyCode = holding.currency.code;
+            let valueInPreferredCurrency = amount;
+
+            if (currencyCode !== preferredCurrencyCode) {
+                try {
+                    const rate = await getExchangeRate(holding.currency.id, user?.preferredCurrency?.id);
+                    if (rate && !isNaN(rate)) {
+                        valueInPreferredCurrency = amount * rate;
+                    }
+                } catch (err) {
+                    console.error(
+                        `Error converting ${currencyCode} to ${preferredCurrencyCode}:`,
+                        err.message
+                    );
+                }
+            }
+
+            totalFiatValue += valueInPreferredCurrency;
+
+            fiatHoldingsWithValue.push({
+                ...holding,
+                valueInPreferredCurrency: valueInPreferredCurrency.toFixed(4),
+            });
+        }
+
+        // ================================
+        // Token Holdings (Staked + Liquid)
+        // ================================
+        const liquidTokens = Number(user.tokenHoldings?.liquidTokens || 0);
+        const stakedTokens = Number(user.tokenHoldings?.stakedTokens || 0);
+        const totalTokens = liquidTokens + stakedTokens;
+
+        // ================================
+        // Get PROSPERA Token Price
+        // ================================
+        const prosperaPriceEntry = await getProsperaTokenprice();
+
+        const prosperaPrice = Number(prosperaPriceEntry?.price || 0);
+        const tokenHoldingsValue = totalTokens * prosperaPrice;
+
+        const tokenHoldings = {
+            liquid: liquidTokens,
+            staked: stakedTokens,
+            total: tokenHoldingsValue.toFixed(4),
+            token: prosperaPriceEntry.token.code,
+            pricePerToken: prosperaPrice.toFixed(4),
+        };
+
+        // ================================
+        // Calculate Total Wallet Balance
+        // ================================
+        const cryptoTotalValue = sortedWallets.reduce(
+            (sum, w) => sum + Number(w.valueInPreferredCurrency),
+            0
+        );
+
+        const totalWalletBalance = Number(totalFiatValue) + Number(cryptoTotalValue);
+
+        // ================================
+        // Asset Allocation Calculation
+        // ================================
+        let allocations = [];
+
+        const grandTotal =
+            Number(totalFiatValue) +
+            Number(cryptoTotalValue) +
+            Number(tokenHoldings.total);
+
+        if (grandTotal > 0) {
+            // Fiat Holdings
+            for (const fiat of fiatHoldingsWithValue) {
+                const valueInPreferredCurrency = Number(fiat.valueInPreferredCurrency);
+                allocations.push({
+                    type: "fiat",
+                    code: fiat.currency.code,
+                    name: fiat.currency.name,
+                    amount: fiat.amount,
+                    valueInPreferredCurrency,
+                    percentage: (valueInPreferredCurrency / grandTotal) * 100,
+                });
+            }
+
+            // Wallet Tokens
+            for (const wallet of sortedWallets) {
+                const valueInPreferredCurrency = Number(wallet.valueInPreferredCurrency);
+                allocations.push({
+                    type: "crypto",
+                    code: wallet.token.code,
+                    name: wallet.token.name,
+                    amount: wallet.amount,
+                    valueInPreferredCurrency,
+                    percentage: (valueInPreferredCurrency / grandTotal) * 100,
+                });
+            }
+
+            // Sort by percentage (descending)
+            allocations = allocations.sort((a, b) => b.percentage - a.percentage);
+
+            // Format percentage to 2 decimals
+            allocations = allocations.map(a => ({
+                ...a,
+                percentage: a.percentage.toFixed(2),
+                valueInPreferredCurrency: a.valueInPreferredCurrency.toFixed(4),
+            }));
+        }
+
+        const profitLoss = {
+            value: 0,
+            change24hPercentage: "1.75",        // hardcoded for now
+        }
+
+        // ================================
+        // Final Response
+        // ================================
+        return sendSuccess(res, {
+            preferredCurrency: preferredCurrencyCode,
+            wallets: sortedWallets,
+            tokenHoldings,
+            totalWalletBalance: totalWalletBalance.toFixed(4),
+            totaltokenEarned: "0",
+            profitLoss,
+            allocations,
+        });
+    } catch (error) {
+        logger.error('getUserDashboardDetail error:', error);
+        return sendError(res, error.message || "Internal Server Error", 'Failed to update email', 500);
     }
 }

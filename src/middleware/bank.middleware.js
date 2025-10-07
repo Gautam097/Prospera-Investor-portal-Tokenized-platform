@@ -28,9 +28,9 @@ export const validateBankAccountData = [
         .withMessage('Invalid account holder name'),
 
     body('bankCountry')
-        .isLength({ min: 2, max: 2 })
+        .isLength({ min: 2 })
         .toUpperCase()
-        .withMessage('Bank country must be 2-letter country code'),
+        .withMessage('Bank country name must be at least 2 characters long'),
 
     body('iban')
         .optional()

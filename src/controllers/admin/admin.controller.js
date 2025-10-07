@@ -64,7 +64,15 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 // Get Countries
 export async function getCountries(req, res) {
     try {
-        const countries = await prisma.country.findMany();
+        const countries = await prisma.country.findMany({
+            where: {
+                status: 'ACTIVE', // ✅ only active countries
+            },
+            orderBy: {
+                name: "asc", // ✅ sort by name alphabetically
+            },
+        });
+
         return sendSuccess(res, countries, "Countries fetched successfully");
     } catch (err) {
         return sendError(res, err, "Error fetching countries");
@@ -77,7 +85,13 @@ export async function getStates(req, res) {
         const { countryId } = req.query;
         if (!countryId) return sendError(res, "countryId is required");
 
-        const states = await prisma.state.findMany({ where: { countryId } });
+        const states = await prisma.state.findMany({
+            where: { countryId },
+            orderBy: {
+                name: "asc", // ✅ sort states alphabetically
+            },
+        });
+
         return sendSuccess(res, states, "States fetched successfully");
     } catch (err) {
         return sendError(res, err, "Error fetching states");
@@ -409,7 +423,7 @@ export const updateCity = async (req, res) => {
 
 export async function deleteCity(req, res) {
     try {
-       const { id } = req.params;
+        const { id } = req.params;
 
         // Check if city exists
         const cityExist = await prisma.city.findUnique({

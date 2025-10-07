@@ -479,6 +479,56 @@ async function executeCryptoConversion({ withdrawal }) {
     );
 }
 
+async function executeCryptoWithdrawal({ withdrawal }) {
+    try {
+        const tokenNetwork = await prisma.tokenNetwork.findUnique({
+            where: { id: withdrawal.tokenNetworkId },
+        });
+        if (!tokenNetwork) {
+            throw new Error("Token network not found");
+        }
+
+        const adminVaultId = await getAdminVaultId();
+
+        // 2. Initiate Fireblocks transfer
+        const txPayload = {
+            assetId: tokenNetwork.fireblocksAssetId,
+            source: {
+                type: "VAULT_ACCOUNT",
+                id: adminVaultId, // user's Fireblocks vault
+            },
+            destination: {
+                type: "ONE_TIME_ADDRESS",
+                oneTimeAddress: {
+                    address: withdrawal.destination,
+                },
+            },
+            amount: withdrawal.amount.toString(),
+            extraParameters: {
+                customerRefId: withdrawal.id,
+            },
+        };
+
+
+        await fireblocks.createTransaction(txPayload);
+
+        // 3. Update withdrawal with Fireblocks txId and status = PROCESSING
+        const updated = await prisma.cryptoWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: {
+                status: "PROCESSING",
+            },
+        });
+
+        return {
+            withdrawalRequest: updated
+        }
+    } catch (error) {
+        console.error("executeCryptoWithdrawal error:", error);
+        throw new Error("Error completing crypto Withdrawal.");
+    }
+}
+
 /**
  * @swagger
  * /withdraw/verify-email:
@@ -750,6 +800,9 @@ export async function verifyWithdrawalEmailOtp(req, res) {
             }
             else if (updatedWithdrawal.requestType === 'CONVERT') {
                 await executeCryptoConversion({ withdrawal: updatedWithdrawal })
+            }
+            else if (updatedWithdrawal.requestType === 'WITHDRAW') {
+                await executeCryptoWithdrawal({ withdrawal: updatedWithdrawal });
             }
 
             const transaction = await prisma.cryptoTransaction.findUnique({
@@ -1201,6 +1254,10 @@ export async function verifyWithdrawalMfa(req, res) {
                 await executeCryptoConversion({ withdrawal: updatedWithdrawal })
             }
 
+            else if (updatedWithdrawal.requestType === 'WITHDRAW') {
+                await executeCryptoWithdrawal({ withdrawal: updatedWithdrawal });
+            }
+
             const transaction = await prisma.cryptoTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
                 include: {
@@ -1620,7 +1677,7 @@ export async function initiateCryptoWithdrawal(req, res) {
             userId,
             vaultId: userVault.id,
             tokenNetworkId: tokenNetworkId,
-            type: "TRANSFER",
+            type: "WITHDRAWAL",
             status: "PENDING",
             amount: new Decimal(amount),
             destinationAddress: destination,
@@ -1767,7 +1824,7 @@ export async function approveCryptoWithdrawalRequest(req, res) {
         }
 
         // Ensure it's ready for admin approval
-        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL") {
+        if (withdrawal.status !== "AWAITING_ADMIN_APPROVAL" && withdrawal.status !== "PROCESSING") {
             return sendError(
                 res,
                 `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawal.status}`,
@@ -2743,6 +2800,60 @@ export async function initiateCryptoConvertRequest(req, res) {
 }
 
 // END crypto conversion request
+async function completeFiatWithdrawal({ userId, withdrawal }) {
+    // 1. Fetch user's fiat vault
+    const fiatVault = await prisma.userFiatVault.findUnique({
+        where: { userId },
+    });
+    if (!fiatVault) throw new Error("Fiat vault not found for the specified user");
+
+    // 2. Fetch fiat holding
+    const fiatHolding = await prisma.fiatHolding.findUnique({
+        where: {
+            vaultId_currencyId: {
+                vaultId: fiatVault.id,
+                currencyId: withdrawal.currencyId,
+            },
+        },
+    });
+    if (!fiatHolding || fiatHolding.amount.lt(new Decimal(withdrawal.amount))) {
+        throw new Error("Insufficient balance");
+    }
+
+    // 3. Perform transactional updates
+    await prisma.$transaction(async (tx) => {
+        await tx.fiatHolding.update({
+            where: {
+                vaultId_currencyId: {
+                    vaultId: fiatVault.id,
+                    currencyId: withdrawal.currencyId,
+                },
+            },
+            data: { amount: { decrement: withdrawal.amount } },
+        });
+
+        await tx.fiatWithdrawalRequest.update({
+            where: { id: withdrawal.id },
+            data: { status: "COMPLETED" },
+        });
+
+        if (withdrawal.transactionId) {
+            await tx.fiatTransaction.update({
+                where: { id: withdrawal.transactionId },
+                data: { status: "COMPLETED" },
+            });
+        }
+    });
+
+    // Return the updated transaction
+    if (withdrawal.transactionId) {
+        return prisma.fiatTransaction.findUnique({
+            where: { id: withdrawal.transactionId },
+        });
+    }
+    return null;
+}
+
 
 /**
  * @swagger
@@ -3269,14 +3380,13 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
             data: updateData,
         });
 
-        // Consume OTP (delete after success)
-        await prisma.userOtp.delete({ where: { id: record.id } });
-
         // Response depends on mfa verification status
         let extraData = {};
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            await completeFiatWithdrawal({ userId, withdrawal: updatedWithdrawal });
+
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
                 include: {
@@ -3311,6 +3421,9 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
                 ? "Email verified successfully. MFA already verified."
                 : "Email verified successfully. MFA is still pending.";
         }
+
+        // Consume OTP (delete after success)
+        await prisma.userOtp.delete({ where: { id: record.id } });
 
         return sendSuccess(
             res,
@@ -3617,6 +3730,8 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         let message;
 
         if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+            await completeFiatWithdrawal({ userId, withdrawal: updatedWithdrawal });
+
             const transaction = await prisma.fiatTransaction.findUnique({
                 where: { id: updatedWithdrawal.transactionId },
                 include: {
@@ -4153,6 +4268,174 @@ export async function initiateFiatWithdrawalCard(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /withdraw/fiat/request-cancel:
+ *   post:
+ *     summary: Cancel a fiat withdrawal request
+ *     description: Allows a user to cancel their pending fiat withdrawal request before it is processed.
+ *     tags:
+ *       - withdraw
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - withdrawalRequestId
+ *             properties:
+ *               withdrawalRequestId:
+ *                 type: string
+ *                 description: The ID of the fiat withdrawal request to cancel.
+ *                 example: "wd_12345"
+ *     responses:
+ *       200:
+ *         description: Withdrawal request successfully cancelled
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Withdrawal Request Cancelled
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     withdrawalId:
+ *                       type: string
+ *                       example: "wd_12345"
+ *                     transaction:
+ *                       type: object
+ *                       nullable: true
+ *                       description: Updated transaction object if associated
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: "txn_67890"
+ *                         status:
+ *                           type: string
+ *                           example: CANCELLED
+ *       400:
+ *         description: Invalid request (missing or incorrect withdrawalId, or withdrawal not in PENDING_VERIFICATION state)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Withdrawal must be in PENDING_VERIFICATION state. Current state: PROCESSING"
+ *       403:
+ *         description: User unauthorized to cancel this withdrawal
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Unauthorized to cancel this withdrawal"
+ *       404:
+ *         description: Withdrawal request not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Withdrawal not found"
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Internal Server Error"
+ */
+export async function cancelFiatWithdrawalRequest(req, res) {
+    try {
+        const { userId } = req.user;
+        const { withdrawalRequestId } = req.body;
+
+        if (!withdrawalRequestId) {
+            return sendError(res, "withdrawalId is required", "Bad Request", 400);
+        }
+
+        const withdrawal = await prisma.fiatWithdrawalRequest.findUnique({
+            where: { id: withdrawalRequestId },
+            include: {
+                user: true,
+            },
+        });
+
+        if (!withdrawal) {
+            return sendError(res, "Withdrawal not found", "Not Found", 404);
+        }
+
+        if (withdrawal.userId !== userId) {
+            return sendError(res, "Unauthorized to cancel this withdrawal", "Unauthorized", 403);
+        }
+
+        // Ensure it's ready for admin approval
+        if (withdrawal.status !== "PENDING_VERIFICATION") {
+            return sendError(
+                res,
+                `Withdrawal must be in PENDING_VERIFICATION state. Current state: ${withdrawal.status}`,
+                "Invalid Request",
+                400
+            );
+        }
+
+        let transaction;
+        await prisma.$transaction(async (tx) => {
+            await tx.fiatWithdrawalRequest.update({
+                where: { id: withdrawal.id },
+                data: {
+                    status: "CANCELLED",
+                    updatedAt: new Date(),
+                },
+            });
+
+            if (withdrawal.transactionId) {
+                transaction = await tx.fiatTransaction.update({
+                    where: { id: withdrawal.transactionId },
+                    data: {
+                        status: "CANCELLED",
+                        updatedAt: new Date(),
+                    },
+                });
+            }
+        });
+
+        return sendSuccess(res, { withdrawalId: withdrawal.id, transaction }, "Withdrawal Request Cancelled");
+    } catch (error) {
+        logger.error("Error in cancelFiatWithdrawalRequest:", error);
+        return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
+    }
+}
 
 export async function getPurchasePDF(req, res) {
     try {

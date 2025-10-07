@@ -7,11 +7,16 @@ import * as UserController from '../../../controllers/users/users.controller.js'
 
 // POST ROUTES
 router.route('/password/reset/initiate').post(userAuth, UserController.resetPassword);
+router.route('/password/reset/resend-otp').post(userAuth, UserController.resendotpForResetPassword);
 router.route('/password/reset/verify').post(userAuth, UserController.verifyOtpAndUpdatePassword);
+router.route('/update/email/resend-otp').post(userAuth, UserController.resendotpForResetEmail);
+router.route('/update/mfa/resend-otp').post(userAuth, UserController.resendotpForResetMfa);
+router.route('/update/phone-number/resend-otp').post(userAuth, UserController.resendotpForResetPhoneNumber);
 
 
 // GET ROUTES
 router.route('/').get(userAuth, UserController.getUser);
+router.route('/assets/details').get(userAuth, UserController.getUserDashboardDetail);
 
 // PUT ROUTES
 router.route('/update/personal-info').put(userAuth, UserController.updateUserPersonalInfo);

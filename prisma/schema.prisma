@@ -307,6 +307,7 @@ model SupportedToken {
   isActive          Boolean            @default(true)
   code              String             @unique @map("code")
   isDeleted         Boolean            @default(false)
+  isLocked          Boolean?           @default(false)
   depositAddresses  DepositAddress[]
   cryptoHoldings    CryptoHolding[]
   tokenNetworks     TokenNetwork[]

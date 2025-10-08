@@ -14,6 +14,7 @@ import { getUserLatestSession } from '../../models/user.models.js';
 import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
 import { validateCardTrnxData } from '../../utils/card.encryption.js';
 import { generatePurchasePDF } from '../../services/pdf/receipt.js';
+import { getActiveAdminBank } from '../../models/adminBank.model.js';
 
 /**
  * @swagger
@@ -2807,7 +2808,7 @@ async function completeFiatWithdrawal({ userId, withdrawal }) {
     });
     if (!fiatVault) throw new Error("Fiat vault not found for the specified user");
 
-    // 2. Fetch fiat holding
+    // 2. Fetch user's fiat holding
     const fiatHolding = await prisma.fiatHolding.findUnique({
         where: {
             vaultId_currencyId: {
@@ -2820,8 +2821,33 @@ async function completeFiatWithdrawal({ userId, withdrawal }) {
         throw new Error("Insufficient balance");
     }
 
-    // 3. Perform transactional updates
+    // 3. Fetch active admin bank and its holding for this currency
+    const { bank: adminBank, holding: adminHolding } = await getActiveAdminBank(withdrawal.currencyId);
+
+    // 4. Determine which fields to decrement
+    const userHoldingUpdate = { amount: { decrement: withdrawal.amount } };
+    const adminHoldingUpdate = { amount: { decrement: withdrawal.amount } };
+
+    switch (withdrawal.paymentMethod) {
+        case 'BANK_TRANSFER':
+            userHoldingUpdate.banktransferHoldings = { decrement: withdrawal.amount };
+            adminHoldingUpdate.banktransferHoldings = { decrement: withdrawal.amount };
+            break;
+        case 'CARD':
+            userHoldingUpdate.cardHoldings = { decrement: withdrawal.amount };
+            adminHoldingUpdate.cardHoldings = { decrement: withdrawal.amount };
+            break;
+        case 'APPLE_PAY':
+            userHoldingUpdate.applePayHoldings = { decrement: withdrawal.amount };
+            adminHoldingUpdate.applePayHoldings = { decrement: withdrawal.amount };
+            break;
+        default:
+            break;
+    }
+
+    // 5. Perform transactional updates (atomic)
     await prisma.$transaction(async (tx) => {
+        // Update user's fiat holding
         await tx.fiatHolding.update({
             where: {
                 vaultId_currencyId: {
@@ -2829,20 +2855,28 @@ async function completeFiatWithdrawal({ userId, withdrawal }) {
                     currencyId: withdrawal.currencyId,
                 },
             },
-            data: { amount: { decrement: withdrawal.amount } },
+            data: userHoldingUpdate,
         });
 
+        // Update withdrawal request
         await tx.fiatWithdrawalRequest.update({
             where: { id: withdrawal.id },
             data: { status: "COMPLETED" },
         });
 
+        // Update related transaction if exists
         if (withdrawal.transactionId) {
             await tx.fiatTransaction.update({
                 where: { id: withdrawal.transactionId },
                 data: { status: "COMPLETED" },
             });
         }
+
+        // Update admin bank holding
+        await tx.adminFiatHolding.update({
+            where: { id: adminHolding.id },
+            data: adminHoldingUpdate,
+        });
     });
 
     // Return the updated transaction

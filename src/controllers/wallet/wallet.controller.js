@@ -13,6 +13,7 @@ import { tokenPurchaseHandler } from '../../services/buyToken/index.js';
 import { getBankAccountById, getDecryptedCard } from '../../models/payment.model.js';
 import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
 import { validateCardTrnxData } from '../../utils/card.encryption.js';
+import { getActiveAdminBank } from '../../models/adminBank.model.js';
 
 // remove for production
 export const seedWalletForUser = async (req, res) => {
@@ -2072,18 +2073,25 @@ export async function confirmBankTransfer(req, res) {
             });
         }
 
+        // Get an active bank and its holding for this currency
+        const { bank: adminBank, holding: adminHolding } = await getActiveAdminBank(tx.currencyId);
+
         // Decide which holding field to increment
-        let holdingUpdate = { amount: { increment: tx.amount } };
+        const holdingUpdate = { amount: { increment: tx.amount } };
+        const adminHoldingUpdate = { amount: { increment: tx.amount } };
 
         switch (tx.paymentMethod) {
             case 'BANK_TRANSFER':
                 holdingUpdate.banktransferHoldings = { increment: tx.amount };
+                adminHoldingUpdate.banktransferHoldings = { increment: tx.amount };
                 break;
             case 'CARD':
                 holdingUpdate.cardHoldings = { increment: tx.amount };
+                adminHoldingUpdate.cardHoldings = { increment: tx.amount };
                 break;
             case 'APPLE_PAY':
                 holdingUpdate.applePayHoldings = { increment: tx.amount };
+                adminHoldingUpdate.applePayHoldings = { increment: tx.amount };
                 break;
             default:
                 // fallback only increments main amount
@@ -2091,7 +2099,7 @@ export async function confirmBankTransfer(req, res) {
         }
 
         // Run in a transaction (atomic)
-        const [updatedTx, updatedHolding] = await prisma.$transaction([
+        const [updatedTx, updatedUserHolding, updatedAdminHolding] = await prisma.$transaction([
             prisma.fiatTransaction.update({
                 where: { id: transactionId },
                 data: { status: 'COMPLETED' },
@@ -2113,6 +2121,10 @@ export async function confirmBankTransfer(req, res) {
                     applePayHoldings: tx.paymentMethod === 'APPLE_PAY' ? tx.amount : 0,
                 },
             }),
+            prisma.adminFiatHolding.update({
+                where: { id: adminHolding.id },
+                data: adminHoldingUpdate,
+            }),
         ]);
 
         return sendSuccess(
@@ -2122,10 +2134,12 @@ export async function confirmBankTransfer(req, res) {
                 status: updatedTx.status,
                 amount: updatedTx.amount.toString(),
                 currencyId: updatedTx.currencyId,
-                newBalance: updatedHolding.amount.toString(),
+                newBalance: updatedUserHolding.amount.toString(),
                 method: tx.paymentMethod,
+                adminBankId: adminBank.id,
+                adminBankName: adminBank.name,
             },
-            'Fiat transaction confirmed and vault updated'
+            'Fiat transaction confirmed, user vault and admin bank updated'
         );
     } catch (error) {
         logger.error('confirmBankTransfer error:', error);

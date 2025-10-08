@@ -362,6 +362,7 @@ model SupportedCurrency {
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   tokenPrices             TokenPrice[]            @relation("TokenPriceCurrency")
   preferredByUsers        User[]                  @relation("UserPreferredCurrency")
+  adminHoldings           AdminFiatHolding[]
 
   @@map("supported_currencies")
 }
@@ -786,6 +787,37 @@ model Bank {
   updatedAt    DateTime @updatedAt
 }
 
+model AdminFiatBanks {
+  id           String             @id @default(cuid())
+  name         String
+  bankCode     String?            @unique // Internal code or short identifier (e.g. HSBC01)
+  country      String?            // Country of bank operation
+  contactEmail String?            // Support or admin contact email
+  contactPhone String?            // Support phone number for internal verification
+  status       BankStatus         @default(ACTIVE) // To enable/disable a bank
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  holdings     AdminFiatHolding[] // Relation to holdings
+
+  @@map("admin_fiat_banks")
+}
+
+model AdminFiatHolding {
+  id                   String            @id @default(cuid())
+  currencyId           String            @map("currency_id")
+  amount               Decimal           @default(0) @db.Decimal(36, 18)
+  applePayHoldings     Decimal           @default(0) @db.Decimal(36, 18)
+  banktransferHoldings Decimal           @default(0) @db.Decimal(36, 18)
+  cardHoldings         Decimal           @default(0) @db.Decimal(36, 18)
+  adminBankId          String            @map("admin_bank_id")
+  updatedAt            DateTime          @default(now()) @updatedAt
+  currency             SupportedCurrency @relation(fields: [currencyId], references: [id])
+  adminBank            AdminFiatBanks    @relation(fields: [adminBankId], references: [id], onDelete: Cascade)
+
+  @@unique([adminBankId, currencyId], name: "adminBankId_currencyId")
+  @@map("admin_fiat_holdings")
+}
+
 enum Role {
   USER
   ADMIN
@@ -1032,7 +1064,6 @@ enum TokenPurchaseStatus {
   COMPLETED
 }
 
-
 enum RewardClaimingType {
   MANUAL
   DIRECTLY_TO_ACCOUNT
@@ -1079,4 +1110,10 @@ enum StakingConfigStatus {
   ACTIVE
   INACTIVE
   DELETED
+}
+
+enum BankStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
 }

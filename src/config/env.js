@@ -23,6 +23,7 @@ const env = {
     PROSPERA_TOKEN_CODE: "PUSD",
     PROSPERA_NETWORK_CODE: "PUSD",
     DEFAULT_CURRENCY: "USD",
+    ACTIVE_BANK_CODE: "HSBC01",
 };
 
 export default env;

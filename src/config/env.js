@@ -24,6 +24,10 @@ const env = {
     PROSPERA_NETWORK_CODE: "PUSD",
     DEFAULT_CURRENCY: "USD",
     ACTIVE_BANK_CODE: "HSBC01",
+    SUMSUB: {
+        KYC_LEVEL_NAME: "prospera-investor-liveness-id-and-email",
+        KYB_LEVEL_NAME: "basic-kyb-level",
+    },
 };
 
 export default env;

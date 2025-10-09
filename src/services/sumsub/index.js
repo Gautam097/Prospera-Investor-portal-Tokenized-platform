@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import dotenv from 'dotenv';
+import env from '../../config/env.js';
 
 dotenv.config();
 
@@ -177,7 +178,173 @@ export async function getApplicantInfo(applicantId) {
         throw new Error(JSON.stringify(err));
     }
 
-    
-    
+
+
     return data;
+}
+
+// Update this model as below
+// model UserProfile {
+//   id                String    @id @default(cuid())
+//   userId            String    @unique
+//   dob               DateTime?
+//   address           String?
+//   state             String?
+//   zipCode           Int?
+//   kycStartedAt      DateTime?
+//   sumsubApplicantId String?
+//   sumsubResponse    String?
+//   verificationType   VerificationType?  // enum: KYC | KYB
+//   verificationStatus VerificationStatus @default(PENDING)
+//   sumsubReviewStatus String?            // e.g., "GREEN", "RED", "RETRY"
+//   kycCompletedAt     DateTime?
+//   country           String?
+//   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+//   @@map("user_profiles")
+// }
+
+
+// enum VerificationType {
+//   KYC
+//   KYB
+// }
+
+// enum VerificationStatus {
+//   UNVERIFIED
+//   PENDING
+//   VERIFIED
+//   REJECTED
+// }
+
+
+
+
+// ******************************************** KYB **************************************************
+
+async function getKybWebSDKLink(levelName, externalUserId) {
+    const urlPath = `/resources/sdkIntegrations/levels/-/websdkLink`;
+    const method = 'POST';
+
+    const body = JSON.stringify({
+        ttlInSecs: 1800,
+        levelName,
+        externalUserId,
+        successUrl: `${process.env.CLIENT_BASE_URL}/dashboard`,
+        errorUrl: `${process.env.CLIENT_BASE_URL}/kyc-failed`
+    });
+
+    const headers = {
+        ...createSignature(urlPath, method, body),
+        'Content-Type': 'application/json',
+    };
+
+    try {
+        const response = await fetch(SUMSUB_BASE_URL + urlPath, {
+            method,
+            headers,
+            body,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            console.error('getWebSDKLink Error:', data);
+            return null;
+        }
+
+        console.log("Web SDK Link Data:", data);
+        return data;
+    } catch (err) {
+        console.error('getWebSDKLink Fetch Failed:', err);
+        return null;
+    }
+}
+
+async function resetKybProfile(companyId) {
+    const url = `/resources/applicants/${companyId}/reset`;
+    const method = 'POST';
+    const headers = createSignature(url, method);
+
+    try {
+        const response = await fetch(SUMSUB_BASE_URL + url, { method, headers });
+        const data = await response.json();
+
+        if (!response.ok) {
+            console.error('resetKybProfile Error:', data);
+            return null;
+        }
+
+        console.log('Reset KYB Data:', data);
+        return data;
+    } catch (err) {
+        console.error('resetKybProfile Fetch Failed:', err);
+        return null;
+    }
+}
+
+async function checkKybStatus(companyId) {
+    const url = `/resources/applicants/-;externalUserId=${companyId}`;
+    const method = 'GET';
+    const headers = createSignature(url, method);
+
+    try {
+        const response = await fetch(SUMSUB_BASE_URL + url, { method, headers });
+        const data = await response.json();
+
+        if (!response.ok) {
+            console.error('checkKybStatus Error:', data);
+            return null;
+        }
+
+        console.log('KYB Status Data:', data);
+        return data;
+    } catch (err) {
+        console.error('checkKybStatus Fetch Failed:', err);
+        return null;
+    }
+}
+
+// ---- Generate KYB URL ----
+export async function generateKybUrl(companyId) {
+    const levelName = env.SUMSUB.KYB_LEVEL_NAME; // <-- replace with your KYB level name from Sumsub
+    const response = await getKybWebSDKLink(levelName, companyId);
+
+    if (response && response.url) {
+        return response.url;
+    }
+
+    console.error('generateKybUrl: Failed to get KYB SDK link', response);
+    return null;
+}
+
+// ---- Re-generate KYB ----
+export async function reGenerateKyb(companyId) {
+    const levelName = env.SUMSUB.KYB_LEVEL_NAME; // same KYB level name
+
+    const userData = await checkKybStatus(companyId);
+    if (!userData) {
+        console.error('reGenerateKyb: checkKybStatus failed.');
+        return null;
+    }
+
+    const applicant = userData?.id || userData?.list?.items?.[0]?.id;
+    if (!applicant) {
+        console.error(`reGenerateKyb: No applicant found for externalUserId: ${companyId}`);
+        return null;
+    }
+
+    const resetResult = await resetKybProfile(applicant);
+    if (!resetResult) {
+        console.error('reGenerateKyb: resetKybProfile failed.');
+        return null;
+    }
+
+    const response = await getKybWebSDKLink(levelName, companyId);
+    if (response && response.url) {
+        return response.url;
+    }
+
+    console.error('reGenerateKyb: Failed to get KYB SDK link', response);
+    return null;
 }

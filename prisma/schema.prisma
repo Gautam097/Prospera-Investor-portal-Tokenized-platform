@@ -266,6 +266,7 @@ model UserBankAccount {
   nostroBankswiftCode     String?
   nostroBankswiftFee      String?
   nostroBankAccountNumber String?
+  bankId                  String?
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   microDeposits           MicroDeposit[]
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)

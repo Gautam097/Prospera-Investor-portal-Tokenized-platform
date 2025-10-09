@@ -17,7 +17,7 @@ import qrcode from 'qrcode';
 import { UAParser } from 'ua-parser-js';
 import geoip from 'geoip-lite';
 import { generateOTP, sendOTPByEmail, sendOTPBySms } from '../../utils/otp.js';
-import { generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
+import { generateKybUrl, generateKycUrl, getApplicantInfo } from '../../services/sumsub/index.js';
 import pkg from 'phone';
 import { getDefaultPerferedCurrency } from '../../models/wallet.models.js';
 import { createUserVault } from '../../services/fireblock/index.js';
@@ -1651,7 +1651,7 @@ export async function startKycRedirect(req, res) {
         }
 
         if (user.investorType !== 'ACCELERATE_INVESTOR') {
-            return sendError(res, 'Access denied', 'Only Accelerate Investors can proceed with KYC/KYB', 403);
+            return sendError(res, 'Only Accelerate Investors can proceed with KYC/KYB', 'Access denied', 403);
         }
 
         let verificationType = '';
@@ -1662,7 +1662,7 @@ export async function startKycRedirect(req, res) {
             redirectUrl = await generateKycUrl(userId); // you need to implement this
         } else if (user.userType === 'BUSINESS') {
             verificationType = 'KYB';
-            redirectUrl = 'kyb url'; // you need to implement this
+            redirectUrl = await generateKybUrl(userId);
         } else {
             return sendError(res, 'Invalid user type', 'Bad Request', 400);
         }

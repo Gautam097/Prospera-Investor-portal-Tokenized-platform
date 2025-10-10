@@ -13,6 +13,7 @@ import historyRoutes from './history.route.js';
 import buyToken from './buyToken.route.js';
 import withdrawRoutes from './withdraw.routes.js';
 import assetsRoutes from './assets.routes.js';
+import webhooksRoutes from './webhooks.routes.js';
 
 
 const router = express.Router();
@@ -33,5 +34,6 @@ router.use('/buytoken', buyToken);
 router.use('/withdraw', withdrawRoutes);
 router.use('/assets', assetsRoutes);
 
+router.use('/webhook', webhooksRoutes);
 
 export default router;

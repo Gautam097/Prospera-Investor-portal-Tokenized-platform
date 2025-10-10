@@ -1,0 +1,119 @@
+import prisma from "../../lib/prisma.js";
+import { sendError, sendSuccess } from "../../utils/sendResponse.js";
+import logger from "../../utils/winston.logger.js";
+
+
+export async function sumsubKYBWebhook(req, res) {
+    try {
+        const event = req.body;
+        const { applicantId, type, reviewResult, externalUserId } = event;
+
+        console.log("🔔 Received KYB webhook type:", type);
+        console.log("🔔 Received KYB webhook:", event);
+
+        const userProfile = await prisma.userProfile.findFirst({
+            where: { userId: externalUserId },
+        });
+
+        if (!userProfile) {
+            console.warn("⚠️ No user found for kyb:", externalUserId);
+            return sendError(res, 'No user found for kyb', 'No user found for kyb', 500);
+        }
+
+        const updateData = {
+            sumsubApplicantId: applicantId,
+            sumsubResponse: event,
+            kycStartedAt: userProfile.kycStartedAt ?? new Date(),
+            verificationType: "KYB",
+        };
+
+        let userVerificationStatus = "PENDING";
+
+        switch (type) {
+            // When applicant is first created
+            case "applicantCreated":
+                updateData.verificationStatus = "PENDING";
+                break;
+
+            // User submitted KYB, waiting for review
+            case "applicantPending":
+                updateData.verificationStatus = "IN_REVIEW";
+                break;
+
+            // When review result comes back
+            case "applicantReviewed":
+            case "applicantWorkflowCompleted": {
+                const answer = reviewResult?.reviewAnswer;
+                if (answer === "GREEN") {
+                    updateData.verificationStatus = "VERIFIED";
+                    updateData.sumsubReviewStatus = "GREEN";
+                    updateData.kycCompletedAt = new Date();
+                    userVerificationStatus = "KYB_VERIFIED";
+                } else if (answer === "RED") {
+                    updateData.verificationStatus = "REJECTED";
+                    updateData.sumsubReviewStatus = "RED";
+                    userVerificationStatus = "PENDING";
+                } else {
+                    updateData.verificationStatus = "PENDING";
+                    updateData.sumsubReviewStatus = "RETRY";
+                    userVerificationStatus = "PENDING";
+                }
+                break;
+            }
+
+            // Compliance puts on hold
+            case "applicantOnHold":
+                updateData.verificationStatus = "ON_HOLD";
+                userVerificationStatus = "PENDING";
+                break;
+
+            // Sumsub requests more data
+            case "applicantActionPending":
+                updateData.verificationStatus = "ACTION_REQUIRED";
+                userVerificationStatus = "PENDING";
+                break;
+
+            // User resubmitted the info
+            case "applicantActionReviewed":
+                updateData.verificationStatus = "IN_REVIEW";
+                userVerificationStatus = "PENDING";
+                break;
+
+            // Reset case — restart KYB flow
+            case "applicantReset":
+                updateData.verificationStatus = "RESET";
+                updateData.sumsubReviewStatus = null;
+                updateData.kycCompletedAt = null;
+                updateData.attempts = userProfile.attempts + 1; // each reset counts as new attempt
+                userVerificationStatus = "PENDING";
+                break;
+
+            case "companyStructureChanged":
+                updateData.verificationStatus = "ACTION_REQUIRED";
+                updateData.sumsubReviewStatus = "COMPANY_STRUCTURE_UPDATED";
+                userVerificationStatus = "PENDING";
+                break;
+
+            default:
+                console.log(`Unhandled KYB event type: ${type}`);
+                break;
+        }
+
+        await prisma.userProfile.update({
+            where: { id: userProfile.id },
+            data: updateData,
+        });
+
+        // Update User verification status
+        await prisma.user.update({
+            where: { id: userProfile.userId },
+            data: { verficationStatus: userVerificationStatus },
+        });
+
+        console.log("KYB webhook processed for user:", event);
+        return sendSuccess(res, null, 'SumSub Kyb Webhook handled');
+    } catch (error) {
+        logger.error('sumsubKYBWebhook error:', error);
+        return sendError(res, error.message, 'Webhook handling failed', 500);
+    }
+}

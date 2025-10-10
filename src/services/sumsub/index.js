@@ -183,47 +183,44 @@ export async function getApplicantInfo(applicantId) {
     return data;
 }
 
-// Update this model as below
-// model UserProfile {
-//   id                String    @id @default(cuid())
-//   userId            String    @unique
-//   dob               DateTime?
-//   address           String?
-//   state             String?
-//   zipCode           Int?
-//   kycStartedAt      DateTime?
-//   sumsubApplicantId String?
-//   sumsubResponse    String?
-//   verificationType   VerificationType?  // enum: KYC | KYB
-//   verificationStatus VerificationStatus @default(PENDING)
-//   sumsubReviewStatus String?            // e.g., "GREEN", "RED", "RETRY"
-//   kycCompletedAt     DateTime?
-//   country           String?
-//   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-//   @@map("user_profiles")
-// }
-
-
-// enum VerificationType {
-//   KYC
-//   KYB
-// }
-
-// enum VerificationStatus {
-//   UNVERIFIED
-//   PENDING
-//   VERIFIED
-//   REJECTED
-// }
-
-
-
-
 // ******************************************** KYB **************************************************
 
+async function ensureApplicantExists(externalUserId, levelName) {
+  const getUrl = `/resources/applicants/-;externalUserId=${externalUserId}`;
+  const getHeaders = createSignature(getUrl, "GET");
+
+  const check = await fetch(SUMSUB_BASE_URL + getUrl, {
+    method: "GET",
+    headers: getHeaders,
+  });
+
+  if (check.ok) {
+    return await check.json();
+  }
+
+  // If not found, create applicant
+  const createUrl = `/resources/applicants?levelName=${levelName}`;
+  const body = JSON.stringify({
+    externalUserId,
+    type: "company",
+  });
+
+  const createHeaders = {
+    ...createSignature(createUrl, "POST", body),
+    "Content-Type": "application/json",
+  };
+
+  const createRes = await fetch(SUMSUB_BASE_URL + createUrl, {
+    method: "POST",
+    headers: createHeaders,
+    body,
+  });
+
+  return await createRes.json();
+}
+
 async function getKybWebSDKLink(levelName, externalUserId) {
-    const urlPath = `/resources/sdkIntegrations/levels/-/websdkLink`;
+    const urlPath = `/resources/sdkIntegrations/levels/${levelName}/websdkLink?externalUserId=${externalUserId}`;
     const method = 'POST';
 
     const body = JSON.stringify({
@@ -308,6 +305,8 @@ async function checkKybStatus(companyId) {
 // ---- Generate KYB URL ----
 export async function generateKybUrl(companyId) {
     const levelName = env.SUMSUB.KYB_LEVEL_NAME; // <-- replace with your KYB level name from Sumsub
+    await ensureApplicantExists(companyId, levelName);
+
     const response = await getKybWebSDKLink(levelName, companyId);
 
     if (response && response.url) {

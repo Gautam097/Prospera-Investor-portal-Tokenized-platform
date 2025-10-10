@@ -1,0 +1,10 @@
+import express from 'express';
+
+const router = express.Router();
+
+import * as SumSubWebhooks from '../../../webhooks/sumsub/sumsub.webhook.js';
+
+// SUMSUB ROUTES
+router.route('/sumsub/kyb').post(SumSubWebhooks.sumsubKYBWebhook);
+
+export default router;

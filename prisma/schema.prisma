@@ -69,17 +69,22 @@ model User {
 }
 
 model UserProfile {
-  id                String    @id @default(cuid())
-  userId            String    @unique
-  dob               DateTime?
-  address           String?
-  state             String?
-  zipCode           Int?
-  kycStartedAt      DateTime?
-  sumsubApplicantId String?
-  sumsubResponse    Json?
-  country           String?
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  dob                DateTime?
+  address            String?
+  state              String?
+  zipCode            Int?
+  kycStartedAt       DateTime?
+  sumsubApplicantId  String?
+  sumsubResponse     Json?
+  attempts           Int?               @default(1)
+  verificationType   VerificationType? // enum: KYC | KYB
+  verificationStatus VerificationStatus @default(PENDING)
+  sumsubReviewStatus String? // e.g., "GREEN", "RED", "RETRY"
+  kycCompletedAt     DateTime?
+  country            String?
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
 }
@@ -354,7 +359,7 @@ model SupportedCurrency {
   id                      String                  @id @default(cuid())
   code                    String                  @unique @map("code")
   name                    String
-  symbol                  String
+  symbol                  String?
   isActive                Boolean                 @default(true)
   logoUrl                 String?
   isDeleted               Boolean                 @default(false)
@@ -1152,4 +1157,20 @@ enum BankStatus {
   ACTIVE
   INACTIVE
   SUSPENDED
+}
+
+enum VerificationType {
+  KYC
+  KYB
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  ON_HOLD
+  ACTION_REQUIRED
+  IN_REVIEW
+  RESET
 }

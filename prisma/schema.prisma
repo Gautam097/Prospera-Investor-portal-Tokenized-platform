@@ -77,7 +77,7 @@ model UserProfile {
   zipCode           Int?
   kycStartedAt      DateTime?
   sumsubApplicantId String?
-  sumsubResponse     Json?
+  sumsubResponse    Json?
   country           String?
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -774,29 +774,62 @@ model logs {
 }
 
 model Bank {
-  id           String   @id @default(cuid())
-  name         String
-  country      String
-  headquarters String
-  branchName   String
-  swiftCode    String?  @unique
-  address      String?
-  openingHours String?
-  telephone    String?
-  email        String?  @unique
-  website      String?
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                    String    @id @default(cuid())
+  name                  String // e.g., "HSBC Bank"
+  shortName             String? // e.g., "HSBC"
+  country               String // e.g., "US"
+  headquarters          String
+  branchName            String
+  address               String
+  city                  String?
+  state                 String?
+  postalCode            String?
+  phone                 String?
+  email                 String?
+  website               String?
+  contactPerson         String?
+  contactDesignation    String?
+  logoUrl               String?
+  //  Identifiers
+  swiftCode             String?   @unique // e.g., "HBUKGB4B"
+  ibanPrefix            String? // e.g., "GB82"
+  bicCode               String? // optional alternate SWIFT
+  routingNumber         String? // US-specific
+  sortCode              String? // UK
+  ifscCode              String? // India
+  abaNumber             String? // US ACH
+  leiCode               String? // Legal Entity Identifier (global compliance)
+  regulatorName         String? // e.g., "FCA"
+  regulatorId           String? // optional
+  //  Account information (for Admin/Nostro)
+  accountHolderName     String? // e.g., "Wiwi Technologies Inc."
+  accountNumber         String? // masked, non-sensitive
+  ibanNumber            String? // international format
+  accountType           String? // e.g., "Checking", "Savings", "Nostro"
+  currencyCode          String? // default currency (e.g., USD)
+  isNostroAccount       Boolean   @default(false)
+  nostroBankName        String?
+  nostroBankCountry     String?
+  nostroSwiftCode       String?
+  //  Operational
+  openingHours          String?
+  timezone              String?
+  supportedPaymentTypes String[]  @default(["WIRE", "ACH"]) // e.g., ["SEPA", "SWIFT", "ACH"]
+  // Status & Metadata
+  isActive              Boolean?  @default(true)
+  isVerified            Boolean?  @default(false)
+  verificationDate      DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 }
 
 model AdminFiatBanks {
   id           String             @id @default(cuid())
   name         String
   bankCode     String?            @unique // Internal code or short identifier (e.g. HSBC01)
-  country      String?            // Country of bank operation
-  contactEmail String?            // Support or admin contact email
-  contactPhone String?            // Support phone number for internal verification
+  country      String? // Country of bank operation
+  contactEmail String? // Support or admin contact email
+  contactPhone String? // Support phone number for internal verification
   status       BankStatus         @default(ACTIVE) // To enable/disable a bank
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt

@@ -77,13 +77,13 @@ model UserProfile {
   zipCode            Int?
   kycStartedAt       DateTime?
   sumsubApplicantId  String?
+  country            String?
   sumsubResponse     Json?
   attempts           Int?               @default(1)
-  verificationType   VerificationType? // enum: KYC | KYB
-  verificationStatus VerificationStatus @default(PENDING)
-  sumsubReviewStatus String? // e.g., "GREEN", "RED", "RETRY"
   kycCompletedAt     DateTime?
-  country            String?
+  sumsubReviewStatus String?
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationType   VerificationType?
   user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
@@ -202,6 +202,7 @@ model SecurityQuestion {
   id              String   @id @default(cuid())
   question        String   @db.VarChar(255)
   maxAnswerLength Int
+  isActive        Boolean                 @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
@@ -363,6 +364,7 @@ model SupportedCurrency {
   isActive                Boolean                 @default(true)
   logoUrl                 String?
   isDeleted               Boolean                 @default(false)
+  adminHoldings           AdminFiatHolding[]
   pricedAsCurrency        CurrencyPrice[]         @relation("PricedCurrency")
   usedAsReferenceCurrency CurrencyPrice[]         @relation("ReferenceCurrency")
   fiatHoldings            FiatHolding[]
@@ -370,7 +372,6 @@ model SupportedCurrency {
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   tokenPrices             TokenPrice[]            @relation("TokenPriceCurrency")
   preferredByUsers        User[]                  @relation("UserPreferredCurrency")
-  adminHoldings           AdminFiatHolding[]
 
   @@map("supported_currencies")
 }
@@ -780,65 +781,61 @@ model logs {
 
 model Bank {
   id                    String    @id @default(cuid())
-  name                  String // e.g., "HSBC Bank"
-  shortName             String? // e.g., "HSBC"
-  country               String // e.g., "US"
+  name                  String
+  country               String
   headquarters          String
   branchName            String
+  swiftCode             String?   @unique
   address               String
-  city                  String?
-  state                 String?
-  postalCode            String?
-  phone                 String?
+  openingHours          String?
   email                 String?
   website               String?
-  contactPerson         String?
-  contactDesignation    String?
-  logoUrl               String?
-  //  Identifiers
-  swiftCode             String?   @unique // e.g., "HBUKGB4B"
-  ibanPrefix            String? // e.g., "GB82"
-  bicCode               String? // optional alternate SWIFT
-  routingNumber         String? // US-specific
-  sortCode              String? // UK
-  ifscCode              String? // India
-  abaNumber             String? // US ACH
-  leiCode               String? // Legal Entity Identifier (global compliance)
-  regulatorName         String? // e.g., "FCA"
-  regulatorId           String? // optional
-  //  Account information (for Admin/Nostro)
-  accountHolderName     String? // e.g., "Wiwi Technologies Inc."
-  accountNumber         String? // masked, non-sensitive
-  ibanNumber            String? // international format
-  accountType           String? // e.g., "Checking", "Savings", "Nostro"
-  currencyCode          String? // default currency (e.g., USD)
-  isNostroAccount       Boolean   @default(false)
-  nostroBankName        String?
-  nostroBankCountry     String?
-  nostroSwiftCode       String?
-  //  Operational
-  openingHours          String?
-  timezone              String?
-  supportedPaymentTypes String[]  @default(["WIRE", "ACH"]) // e.g., ["SEPA", "SWIFT", "ACH"]
-  // Status & Metadata
   isActive              Boolean?  @default(true)
-  isVerified            Boolean?  @default(false)
-  verificationDate      DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  abaNumber             String?
+  accountHolderName     String?
+  accountNumber         String?
+  accountType           String?
+  bicCode               String?
+  city                  String?
+  contactDesignation    String?
+  contactPerson         String?
+  currencyCode          String?
+  ibanNumber            String?
+  ibanPrefix            String?
+  ifscCode              String?
+  isNostroAccount       Boolean   @default(false)
+  isVerified            Boolean?  @default(false)
+  leiCode               String?
+  logoUrl               String?
+  nostroBankCountry     String?
+  nostroBankName        String?
+  nostroSwiftCode       String?
+  phone                 String?
+  postalCode            String?
+  regulatorId           String?
+  regulatorName         String?
+  routingNumber         String?
+  shortName             String?
+  sortCode              String?
+  state                 String?
+  supportedPaymentTypes String[]  @default(["WIRE", "ACH"])
+  timezone              String?
+  verificationDate      DateTime?
 }
 
 model AdminFiatBanks {
   id           String             @id @default(cuid())
   name         String
-  bankCode     String?            @unique // Internal code or short identifier (e.g. HSBC01)
-  country      String? // Country of bank operation
-  contactEmail String? // Support or admin contact email
-  contactPhone String? // Support phone number for internal verification
-  status       BankStatus         @default(ACTIVE) // To enable/disable a bank
+  bankCode     String?            @unique
+  country      String?
+  contactEmail String?
+  contactPhone String?
+  status       BankStatus         @default(ACTIVE)
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
-  holdings     AdminFiatHolding[] // Relation to holdings
+  holdings     AdminFiatHolding[]
 
   @@map("admin_fiat_banks")
 }
@@ -852,8 +849,8 @@ model AdminFiatHolding {
   cardHoldings         Decimal           @default(0) @db.Decimal(36, 18)
   adminBankId          String            @map("admin_bank_id")
   updatedAt            DateTime          @default(now()) @updatedAt
-  currency             SupportedCurrency @relation(fields: [currencyId], references: [id])
   adminBank            AdminFiatBanks    @relation(fields: [adminBankId], references: [id], onDelete: Cascade)
+  currency             SupportedCurrency @relation(fields: [currencyId], references: [id])
 
   @@unique([adminBankId, currencyId], name: "adminBankId_currencyId")
   @@map("admin_fiat_holdings")
@@ -863,7 +860,7 @@ model ContractToken {
   id               String   @id @default(uuid())
   name             String
   symbol           String?
-  contract_address String
+  contract_address String   @unique(map: "ContractToken_contract_address_unique")
   decimals         String
   network          String?
   logoUrl          String?

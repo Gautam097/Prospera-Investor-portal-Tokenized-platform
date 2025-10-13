@@ -202,7 +202,7 @@ model SecurityQuestion {
   id              String   @id @default(cuid())
   question        String   @db.VarChar(255)
   maxAnswerLength Int
-  isActive        Boolean                 @default(true)
+  isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
@@ -336,6 +336,7 @@ model SupportedNetwork {
   depositAddresses      DepositAddress[]
   tokenNetworks         TokenNetwork[]
   supportedTokens       SupportedToken[] @relation("TokenNetworks")
+  contractTokens        ContractToken[]
 
   @@map("supported_networks")
 }
@@ -643,7 +644,7 @@ model Staking {
 }
 
 model Country {
-  id        String        @id @default(uuid())
+  id        String        @id @default(cuid())
   name      String        @unique
   code      String?
   status    CountryStatus @default(ACTIVE)
@@ -653,7 +654,7 @@ model Country {
 }
 
 model State {
-  id        String        @id @default(uuid())
+  id        String        @id @default(cuid())
   name      String
   status    CountryStatus @default(ACTIVE)
   countryId String
@@ -664,7 +665,7 @@ model State {
 }
 
 model City {
-  id        String        @id @default(uuid())
+  id        String        @id @default(cuid())
   name      String
   status    CountryStatus @default(ACTIVE)
   stateId   String
@@ -674,7 +675,7 @@ model City {
 }
 
 model NotificationSetting {
-  userId             String   @id
+  userId             String   @id @default(cuid())
   email              String   @default("on")
   phone              String   @default("on")
   createdAt          DateTime @default(now())
@@ -703,7 +704,7 @@ model EarlyWithdrawalSession {
 }
 
 model AdminActionLog {
-  id          String   @id
+  id          String   @id @default(cuid())
   adminId     String
   actionType  String
   targetId    String?
@@ -714,7 +715,7 @@ model AdminActionLog {
 }
 
 model LimitConfig {
-  id               String           @id
+  id               String           @id @default(cuid())
   type             LimitType        @unique
   limitAmount      Float?
   timeWindowHrs    Int?
@@ -726,7 +727,7 @@ model LimitConfig {
 }
 
 model LimitLog {
-  id        String    @id
+  id        String    @id @default(cuid())
   adminId   String
   action    LogAction
   type      LimitType
@@ -737,16 +738,17 @@ model LimitLog {
 }
 
 model SeonApprovalRule {
-  id           String           @id
+  id           String           @id @default(cuid())
   approvalType SeonApprovalType
   minScore     Int
   maxScore     Int
+  isActive     Boolean          @default(true)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime
 }
 
 model StakingConfig {
-  id                   String               @id
+  id                   String               @id @default(cuid())
   name                 String
   apr                  Float
   earlywithdrawAllowed Boolean              @default(true)
@@ -758,18 +760,20 @@ model StakingConfig {
 }
 
 model UserActionLog {
-  id                                 String   @id
+  id                                 String              @id @default(cuid())
   userId                             String
   action                             String
   reason                             String?
-  timestamp                          DateTime @default(now())
+  createdAt                          DateTime            @default(now())
+  updatedAt                          DateTime            @updatedAt
   adminId                            String
-  users_UserActionLog_adminIdTousers User     @relation("UserActionLog_adminIdTousers", fields: [adminId], references: [id], onDelete: Cascade)
-  users                              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status                             UserActionLogStatus
+  users_UserActionLog_adminIdTousers User                @relation("UserActionLog_adminIdTousers", fields: [adminId], references: [id], onDelete: Cascade)
+  users                              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model logs {
-  id        String   @id
+  id        String   @id @default(cuid())
   tableName String
   action    String
   recordId  String
@@ -857,16 +861,17 @@ model AdminFiatHolding {
 }
 
 model ContractToken {
-  id               String   @id @default(uuid())
+  id               String            @id @default(cuid())
   name             String
   symbol           String?
-  contract_address String   @unique(map: "ContractToken_contract_address_unique")
+  contract_address String            @unique(map: "ContractToken_contract_address_unique")
   decimals         String
   network          String?
   logoUrl          String?
-  isActive         Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  isActive         Boolean           @default(true)
+  supportedNetwork SupportedNetwork? @relation(fields: [network], references: [id])
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 }
 
 enum Role {
@@ -1183,4 +1188,9 @@ enum VerificationStatus {
   ACTION_REQUIRED
   IN_REVIEW
   RESET
+}
+
+enum UserActionLogStatus {
+  PENDING
+  COMPLETED
 }

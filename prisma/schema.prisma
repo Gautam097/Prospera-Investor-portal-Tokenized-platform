@@ -859,6 +859,19 @@ model AdminFiatHolding {
   @@map("admin_fiat_holdings")
 }
 
+model ContractToken {
+  id               String   @id @default(uuid())
+  name             String
+  symbol           String?
+  contract_address String
+  decimals         String
+  network          String?
+  logoUrl          String?
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
 enum Role {
   USER
   ADMIN

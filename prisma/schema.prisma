@@ -202,9 +202,9 @@ model SecurityQuestion {
   id              String   @id @default(cuid())
   question        String   @db.VarChar(255)
   maxAnswerLength Int
-  isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  isActive        Boolean  @default(true)
 }
 
 model UserCard {
@@ -742,9 +742,9 @@ model SeonApprovalRule {
   approvalType SeonApprovalType
   minScore     Int
   maxScore     Int
-  isActive     Boolean          @default(true)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime
+  isActive     Boolean          @default(true)
 }
 
 model StakingConfig {
@@ -764,10 +764,10 @@ model UserActionLog {
   userId                             String
   action                             String
   reason                             String?
-  createdAt                          DateTime            @default(now())
-  updatedAt                          DateTime            @updatedAt
   adminId                            String
+  createdAt                          DateTime            @default(now())
   status                             UserActionLogStatus
+  updatedAt                          DateTime            @updatedAt
   users_UserActionLog_adminIdTousers User                @relation("UserActionLog_adminIdTousers", fields: [adminId], references: [id], onDelete: Cascade)
   users                              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -866,7 +866,7 @@ model ContractToken {
   symbol           String?
   contract_address String
   decimals         String
-  network          String?
+  network          String
   logoUrl          String?
   isActive         Boolean           @default(true)
   supportedNetwork SupportedNetwork? @relation("NetworkRelation", fields: [network], references: [id])

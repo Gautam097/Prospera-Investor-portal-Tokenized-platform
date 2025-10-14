@@ -336,7 +336,7 @@ model SupportedNetwork {
   depositAddresses      DepositAddress[]
   tokenNetworks         TokenNetwork[]
   supportedTokens       SupportedToken[] @relation("TokenNetworks")
-  contractTokens        ContractToken[]
+  contractTokens        ContractToken[]  @relation("NetworkRelation")
 
   @@map("supported_networks")
 }
@@ -864,12 +864,12 @@ model ContractToken {
   id               String            @id @default(cuid())
   name             String
   symbol           String?
-  contract_address String            @unique(map: "ContractToken_contract_address_unique")
+  contract_address String
   decimals         String
   network          String?
   logoUrl          String?
   isActive         Boolean           @default(true)
-  supportedNetwork SupportedNetwork? @relation(fields: [network], references: [id])
+  supportedNetwork SupportedNetwork? @relation("NetworkRelation", fields: [network], references: [id])
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 }

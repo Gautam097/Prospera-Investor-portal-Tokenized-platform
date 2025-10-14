@@ -1,5 +1,6 @@
+import env from "../../config/env.js";
+import logger from "../../utils/winston.logger.js";
 import prisma from "../../lib/prisma.js";
-import { sendEmail } from "../email/index.js";
 import { createZohoContactCreatedTemplate } from "../email/templates/index.js";
 import api from "./client.js";
 
@@ -15,10 +16,10 @@ export async function findContactByEmail(email) {
 
 export async function zohoAccountCreation({ name, firstName, lastName, email, phone }) {
     try {
-        // Step 1: Check if contact exists
+        // Step 1: Check if contact exists by email
         let contactDetails = await findContactByEmail(email);
 
-        // Step 2: Create if not exists
+        // Step 2: Create contact if not exists
         if (!contactDetails) {
             try {
                 const newContact = await api.post("/contacts", {
@@ -34,31 +35,53 @@ export async function zohoAccountCreation({ name, firstName, lastName, email, ph
             }
         }
 
-        // Step 3: Generate template
-        let template;
+        // Step 3: Check if already an end user or portal user
         try {
-            template = await createZohoContactCreatedTemplate(name, contactDetails);
+            const contact = await api.get(`/contacts/${contactDetails.id}`);
+            const { isEndUser, isPortalUser } = contact.data;
+
+            if (isEndUser || isPortalUser) {
+                logger.info(`ℹ️ Contact ${contactDetails.id} is already an end user. Skipping invite.`);
+            } else {
+                // Fetch Help Center ID
+                const helpCenterId = env.ZOHO_HELP_CENTER_ID;
+                if (!helpCenterId) {
+                    logger.error("❌ No Help Center ID found in Zoho Desk.");
+                    return { success: false, error: "Help Center not configured in Zoho Desk" };
+                }
+
+                // Invite as End User
+                try {
+                    const invite = await api.post(
+                        `/contacts/${contactDetails.id}/inviteAsEndUser`,
+                        { helpCenterId }, // BODY, not headers
+                        {
+                            headers: {
+                                orgId: env.ZOHO_ORG_ID, // must be header
+                            },
+                        }
+                    );
+
+                } catch (inviteErr) {
+                    logger.error("❌ Zoho inviteAsEndUser error:", inviteErr.response?.data || inviteErr.message);
+                    return { success: false, error: "Failed to invite user as end user" };
+                }
+            }
         } catch (err) {
-            logger.error("Zoho template generation error:", err.message);
-            return { success: false, error: "Failed to create Zoho contact template" };
+            logger.error("❌ Zoho get contact details error:", err.response?.data || err.message);
         }
 
-        // Step 4: Send email
+        // Step 4: Generate the contact-created template
         try {
-            await sendEmail({
-                to: email,
-                subject: template.subject,
-                textBody: template.textBody,
-                htmlBody: template.htmlBody,
-            });
+            await createZohoContactCreatedTemplate(name, contactDetails);
         } catch (err) {
-            logger.error("Zoho contact email send error:", err.message);
-            return { success: false, error: "Failed to send Zoho contact email" };
+            logger.error("❌ Zoho template generation error:", err.message);
+            return { success: false, error: "Failed to create Zoho contact template" };
         }
 
         return { success: true, contactDetails };
     } catch (err) {
-        logger.error("zohoAccountCreation unexpected error:", err.message);
+        logger.error("❌ zohoAccountCreation unexpected error:", err.response?.data || err.message);
         return { success: false, error: "Zoho account creation failed due to unexpected error" };
     }
 }

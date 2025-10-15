@@ -40,10 +40,14 @@ model User {
   username                                   String?                   @unique
   userStatus                                 UserStatus?               @default(ACTIVE)
   AdminActionLog                             AdminActionLog[]
+  burningApproval                            BurningApproval[]
+  burningRequest                             BurningRequest[]
   cryptoWithdrawalRequest                    CryptoWithdrawalRequest[]
   depositAddresses                           DepositAddress[]
   earlyWithdrawalSessions                    EarlyWithdrawalSession[]
   LimitLog                                   LimitLog[]
+  mintingApprovals                           MintingApproval[]
+  mintingRequest                             MintingRequest[]
   NotificationSetting                        NotificationSetting?
   UserActionLog_UserActionLog_adminIdTousers UserActionLog[]           @relation("UserActionLog_adminIdTousers")
   UserActionLog                              UserActionLog[]
@@ -333,10 +337,10 @@ model SupportedNetwork {
   logoUrl               String?
   isActive              Boolean          @default(true)
   isDeleted             Boolean          @default(false)
+  contractTokens        ContractToken[]  @relation("NetworkRelation")
   depositAddresses      DepositAddress[]
   tokenNetworks         TokenNetwork[]
   supportedTokens       SupportedToken[] @relation("TokenNetworks")
-  contractTokens        ContractToken[]  @relation("NetworkRelation")
 
   @@map("supported_networks")
 }
@@ -365,6 +369,8 @@ model SupportedCurrency {
   isActive                Boolean                 @default(true)
   logoUrl                 String?
   isDeleted               Boolean                 @default(false)
+  burningRequest          BurningRequest[]
+  mintingRequest          MintingRequest[]
   adminHoldings           AdminFiatHolding[]
   pricedAsCurrency        CurrencyPrice[]         @relation("PricedCurrency")
   usedAsReferenceCurrency CurrencyPrice[]         @relation("ReferenceCurrency")
@@ -861,17 +867,91 @@ model AdminFiatHolding {
 }
 
 model ContractToken {
-  id               String            @id @default(cuid())
+  id               String           @id @default(cuid())
   name             String
   symbol           String?
   contract_address String
   decimals         String
   network          String
   logoUrl          String?
-  isActive         Boolean           @default(true)
-  supportedNetwork SupportedNetwork? @relation("NetworkRelation", fields: [network], references: [id])
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  isActive         Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  supportedNetwork SupportedNetwork @relation("NetworkRelation", fields: [network], references: [id])
+}
+
+model MintingRequest {
+  id                String            @id @default(cuid())
+  tokenAmount       Decimal
+  reserveType       String
+  chainType         String?
+  networkType       String?
+  description       String?
+  documentUrl       String?
+  requestedById     String
+  trnxHash          String?
+  trnxId            String?
+  createdAt         DateTime          @default(now())
+  submittedAt       DateTime?
+  updatedAt         DateTime          @updatedAt
+  status            MintingStatus     @default(PENDING)
+  expiryAt          DateTime?
+  approvals         MintingApproval[]
+  requestedBy       User              @relation(fields: [requestedById], references: [id])
+  supportedCurrency SupportedCurrency @relation(fields: [reserveType], references: [id])
+}
+
+model MintingApproval {
+  id               String         @id @default(cuid())
+  role             ApprovalRole
+  status           ApprovalStatus @default(PENDING)
+  comment          String?
+  approvedAt       DateTime?
+  mintingRequestId String
+  approvedById     String
+  approvedBy       User           @relation(fields: [approvedById], references: [id])
+  mintingRequest   MintingRequest @relation(fields: [mintingRequestId], references: [id])
+
+  @@index([mintingRequestId])
+  @@index([approvedById])
+}
+
+model BurningRequest {
+  id                String             @id @default(cuid())
+  tokenAmount       Decimal
+  reserveType       String?
+  chainType         String?
+  networkType       String?
+  burnReason        String?
+  documentUrl       String?
+  trnxHash          String?
+  trnxId            String?
+  requestedById     String
+  createdAt         DateTime           @default(now())
+  submittedAt       DateTime?
+  updatedAt         DateTime           @updatedAt
+  expiryAt          DateTime?
+  status            BurningStatus      @default(PENDING)
+  approvals         BurningApproval[]
+  requestedBy       User               @relation(fields: [requestedById], references: [id])
+  supportedCurrency SupportedCurrency? @relation(fields: [reserveType], references: [id])
+
+  @@index([requestedById])
+}
+
+model BurningApproval {
+  id               String         @id @default(cuid())
+  role             ApprovalRole
+  status           ApprovalStatus @default(PENDING)
+  comment          String?
+  approvedAt       DateTime?
+  burningRequestId String
+  approvedById     String
+  approvedBy       User           @relation(fields: [approvedById], references: [id])
+  burningRequest   BurningRequest @relation(fields: [burningRequestId], references: [id])
+
+  @@index([burningRequestId])
+  @@index([approvedById])
 }
 
 enum Role {
@@ -1193,4 +1273,30 @@ enum VerificationStatus {
 enum UserActionLogStatus {
   PENDING
   COMPLETED
+}
+
+enum BurningStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum MintingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalRole {
+  BANK
+  AUDITOR
+  ADMIN
 }

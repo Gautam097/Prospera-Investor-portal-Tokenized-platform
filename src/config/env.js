@@ -15,6 +15,7 @@ const env = {
     ZOHO_ACCESS_TOKEN: process.env.ZOHO_ACCESS_TOKEN,
     ZOHO_ORG_ID: process.env.ZOHO_ORG_ID,
     ZOHO_DESK_BASE_URL: process.env.ZOHO_DESK_BASE_URL,
+    ZOHO_HELP_CENTER_ID: process.env.ZOHO_HELP_CENTER_ID,
     ZOHO_DEPRTS:{
         SEON_REGISTER_DEPRT: "",
     },

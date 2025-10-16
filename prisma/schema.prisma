@@ -337,7 +337,6 @@ model SupportedNetwork {
   logoUrl               String?
   isActive              Boolean          @default(true)
   isDeleted             Boolean          @default(false)
-  contractTokens        ContractToken[]  @relation("NetworkRelation")
   depositAddresses      DepositAddress[]
   tokenNetworks         TokenNetwork[]
   supportedTokens       SupportedToken[] @relation("TokenNetworks")
@@ -868,16 +867,13 @@ model AdminFiatHolding {
 
 model ContractToken {
   id               String           @id @default(cuid())
-  name             String
-  symbol           String?
-  contract_address String
+  chainId          String
+  token_address    String
   decimals         String
   network          String
-  logoUrl          String?
   isActive         Boolean          @default(true)
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
-  supportedNetwork SupportedNetwork @relation("NetworkRelation", fields: [network], references: [id])
 }
 
 model MintingRequest {

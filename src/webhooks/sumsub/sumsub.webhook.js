@@ -117,3 +117,134 @@ export async function sumsubKYBWebhook(req, res) {
         return sendError(res, error.message, 'Webhook handling failed', 500);
     }
 }
+
+export async function sumsubKYCWebhook(req, res) {
+    try {
+        const event = req.body;
+        const { applicantId, type, reviewResult, externalUserId } = event;
+
+        console.log("🔔 Received KYC webhook type:", type);
+        console.log("🔔 Full KYC webhook event:", event);
+
+        // Fetch user and profile
+        const userProfile = await prisma.userProfile.findFirst({
+            where: { userId: externalUserId },
+            include: { user: true },
+        });
+
+        if (!userProfile) {
+            console.warn("⚠️ No user found for KYC:", externalUserId);
+            return sendError(res, 'No user found for KYC', 'No user found for KYC', 500);
+        }
+
+        const updateData = {
+            sumsubApplicantId: applicantId,
+            sumsubResponse: event,
+            kycStartedAt: userProfile.kycStartedAt ?? new Date(),
+            verificationType: "KYC",
+        };
+
+        let userVerificationStatus = "PENDING";
+
+        switch (type) {
+            case "applicantCreated":
+                updateData.verificationStatus = "PENDING";
+                break;
+
+            case "applicantPending":
+                updateData.verificationStatus = "IN_REVIEW";
+                break;
+
+            case "applicantReviewed":
+            case "applicantWorkflowCompleted": {
+                const answer = reviewResult?.reviewAnswer;
+                if (answer === "GREEN") {
+                    updateData.verificationStatus = "VERIFIED";
+                    updateData.sumsubReviewStatus = "GREEN";
+                    updateData.kycCompletedAt = new Date();
+                    userVerificationStatus = "KYC_VERIFIED";
+                } else if (answer === "RED") {
+                    updateData.verificationStatus = "REJECTED";
+                    updateData.sumsubReviewStatus = "RED";
+                    userVerificationStatus = "PENDING";
+                } else {
+                    updateData.verificationStatus = "PENDING";
+                    updateData.sumsubReviewStatus = "RETRY";
+                    userVerificationStatus = "PENDING";
+                }
+                break;
+            }
+
+            case "applicantOnHold":
+            case "applicantAwaitingService":
+            case "applicantAwaitingUser":
+            case "applicantActionPending":
+                updateData.verificationStatus = "ACTION_REQUIRED";
+                userVerificationStatus = "PENDING";
+                break;
+
+            case "applicantActionReviewed":
+                updateData.verificationStatus = "IN_REVIEW";
+                userVerificationStatus = "PENDING";
+                break;
+
+            case "applicantActivated":
+                updateData.verificationStatus = "ACTIVE";
+                userVerificationStatus = "KYC_VERIFIED";
+                break;
+
+            case "applicantDeactivated":
+                updateData.verificationStatus = "INACTIVE";
+                userVerificationStatus = "PENDING";
+                break;
+
+            case "applicantReset":
+                updateData.verificationStatus = "RESET";
+                updateData.sumsubReviewStatus = null;
+                updateData.kycCompletedAt = null;
+                updateData.attempts = userProfile.attempts + 1;
+                userVerificationStatus = "UNVERIFIED";
+                break;
+
+            case "applicantWorkflowFailed":
+                updateData.verificationStatus = "FAILED";
+                userVerificationStatus = "PENDING";
+                break;
+
+            case "applicantDeleted":
+                updateData.verificationStatus = "DELETED";
+                userVerificationStatus = "UNVERIFIED";
+                break;
+
+            case "applicantTagsChanged":
+            case "applicantLevelChanged":
+            case "applicantPersonalInfoChanged":
+            case "applicantPersonalDataDeleted":
+                updateData.verificationStatus = "UPDATED";
+                userVerificationStatus = "PENDING";
+                break;
+
+            default:
+                console.log(`Unhandled KYC event type: ${type}`);
+                break;
+        }
+
+        // Update the user profile
+        await prisma.userProfile.update({
+            where: { id: userProfile.id },
+            data: updateData,
+        });
+
+        // Update the main user’s verification status
+        await prisma.user.update({
+            where: { id: userProfile.userId },
+            data: { verficationStatus: userVerificationStatus },
+        });
+
+        console.log(`✅ KYC webhook processed for user ${externalUserId}, status: ${userVerificationStatus}`);
+        return sendSuccess(res, null, 'SumSub KYC webhook handled');
+    } catch (error) {
+        logger.error('sumsubKYCWebhook error:', error);
+        return sendError(res, error.message, 'Webhook handling failed', 500);
+    }
+}

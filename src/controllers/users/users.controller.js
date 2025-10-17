@@ -16,6 +16,8 @@ import env from '../../config/env.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice } from '../../models/wallet.models.js';
 import { resendOtpHelper } from '../../services/users/index.js';
+import api from '../../services/zoho/client.js';
+import { checkTranscationOnSeon } from '../../services/seon/checks.js';
 const phone = pkg.default;
 
 /**
@@ -2483,5 +2485,73 @@ export async function getUserDashboardDetail(req, res) {
     } catch (error) {
         logger.error('getUserDashboardDetail error:', error);
         return sendError(res, error.message || "Internal Server Error", 'Failed to update email', 500);
+    }
+}
+
+export async function listZohoTickets(req, res) {
+    try {
+        const response = await api.get("/tickets?include=contacts,assignee,departments,team,isRead");
+
+        // Send formatted response
+        return sendSuccess(res, "Tickets fetched successfully", response.data);
+    } catch (error) {
+        console.error("Error fetching Zoho tickets:", {
+            status: error.response?.status,
+            data: error.response?.data,
+            message: error.message,
+        });
+
+        return sendError(
+            res,
+            error.response?.data?.message || "Failed to fetch tickets",
+            error.response?.data,
+            error.response?.status || 500
+        );
+    }
+}
+
+
+export async function checktranscation(req, res) {
+    try {
+        const transactionId = "cmg1ylw2r0002bm0nxi8kxn3q";
+
+        const tx = await prisma.fiatTransaction.findUnique({
+            where: { id: transactionId },
+            include: { user: true, currency: true }
+        });
+
+        console.log(tx);
+
+
+        const response = await checkTranscationOnSeon({
+            action_type: "Deposits",
+            email: tx.user.email || null,
+            user_fullname: tx.user.name || null,
+            phone_number: tx.user.phoneNumber || null,
+            ip: "0.0.0.0" || null,
+            transaction_id: tx.id || null,
+            user_bank_account: tx.metadata.accountNumber || null,
+            user_bank_name: tx.metadata.bankName || null,
+            payment_mode: tx.paymentMethod || null,
+            transaction_type: tx.type || null,
+            transaction_amount: "10000" || null,
+            transaction_currency: tx.currency.code || null,
+            billing_country: "US" || null,
+        });
+
+        console.log(response);
+
+        return sendSuccess(res, { tx, response }, "transaction checked successfully");
+    } catch (error) {
+        console.error("Error fetching checktranscation:", {
+            error
+        });
+
+        return sendError(
+            res,
+            error.response?.data?.message || "Failed to fetch tickets",
+            "Failed to fetch tickets",
+            error.response?.status || 500
+        );
     }
 }

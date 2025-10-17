@@ -81,3 +81,30 @@ async function createSeonVerificationTicket({ email, phone, ip, fraudScore, zoho
         description: `User Regiatration score is ${fraudScore} review the user score.`,
     })
 }
+
+
+export async function checkTranscationOnSeon(data) {
+    try {
+        console.log("Checking transaction on SEON:", data);
+        
+        const result = await seon.checkFraud({
+            action_type: data.action_type || "withdrawal",
+            email: data.email || null,
+            user_fullname: data.user_fullname || null,
+            phone_number: data.phone_number || null,
+            ip: data.ip || null,
+            transaction_id: data.transaction_id || null,
+            user_bank_account: data.user_bank_account || null,
+            user_bank_name: data.user_bank_name || null,
+            payment_mode: data.payment_mode || null,
+            transaction_type: data.transaction_type || null,
+            transaction_amount: data.transaction_amount || null,
+            transaction_currency: data.transaction_currency || null,
+            billing_country: data.billing_country || null,
+        });
+
+        return result;
+    } catch (error) {
+
+    }
+}

@@ -21,7 +21,7 @@ model User {
   password                                   String
   isActive                                   Boolean                   @default(true)
   roleId                                     String?
-  Role                                       Role?                      @relation(fields: [roleId], references: [id])
+  Role                                       Role?                     @relation(fields: [roleId], references: [id])
   createdAt                                  DateTime                  @default(now())
   updatedAt                                  DateTime                  @updatedAt
   lastLogin                                  DateTime?
@@ -125,14 +125,15 @@ model OnboardingQuestionnaire {
 
 model Role {
   id          String     @id @default(cuid())
-  name        String     @unique // e.g. 'Admin', 'User', 'Auditor', 'BankAdmin'
-  description String? // brief explanation about what this role does
-  isDefault   Boolean    @default(false) // default role for new users
+  name        String     @unique
+  description String?
+  isDefault   Boolean    @default(false)
+  isBank      Boolean    @default(false) // :white_tick: NEW FIELD
   status      RoleStatus @default(ACTIVE)
-  permissions Json? // optional: store module-wise access control
+  permissions Json?
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
-  users       User[] // relation (assuming you have User model)
+  users       User[]
 }
 
 model PasswordChangeRequest {
@@ -293,6 +294,7 @@ model UserBankAccount {
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   microDeposits           MicroDeposit[]
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bank                    Bank?                   @relation("BankToUserBankAccounts",fields: [bankId], references: [id])
 
   @@index([userId])
   @@index([userId, isDefault])
@@ -802,19 +804,19 @@ model logs {
 }
 
 model Bank {
-  id                    String    @id @default(cuid())
+  id                    String            @id @default(cuid())
   name                  String
   country               String
   headquarters          String
   branchName            String
-  swiftCode             String?   @unique
+  swiftCode             String?           @unique
   address               String
   openingHours          String?
   email                 String?
   website               String?
-  isActive              Boolean?  @default(true)
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  isActive              Boolean?          @default(true)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
   abaNumber             String?
   accountHolderName     String?
   accountNumber         String?
@@ -827,8 +829,8 @@ model Bank {
   ibanNumber            String?
   ibanPrefix            String?
   ifscCode              String?
-  isNostroAccount       Boolean   @default(false)
-  isVerified            Boolean?  @default(false)
+  isNostroAccount       Boolean           @default(false)
+  isVerified            Boolean?          @default(false)
   leiCode               String?
   logoUrl               String?
   nostroBankCountry     String?
@@ -842,9 +844,11 @@ model Bank {
   shortName             String?
   sortCode              String?
   state                 String?
-  supportedPaymentTypes String[]  @default(["WIRE", "ACH"])
+  supportedPaymentTypes String[]          @default(["WIRE", "ACH"])
   timezone              String?
   verificationDate      DateTime?
+  UserBankAccount       UserBankAccount[]  @relation("BankToUserBankAccounts")
+
 }
 
 model AdminFiatBanks {

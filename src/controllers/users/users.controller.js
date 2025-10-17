@@ -423,6 +423,7 @@ export async function getUser(req, res) {
             include: {
                 profile: true,
                 preferredCurrency: true,
+                onboardingQuestionnaire: true,
             },
         });
 

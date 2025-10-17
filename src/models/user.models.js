@@ -53,3 +53,23 @@ export async function validateUsername(username) {
         throw error; // keep original error
     }
 }
+
+
+export async function getDefaultRoleForUser() {
+    try {
+        const defaultRole = await prisma.role.findFirst({
+            where: {
+                isDefault: true,
+                status: "ACTIVE",
+            },
+        });
+
+        if (!defaultRole) {
+            return null;
+        }
+
+        return defaultRole;
+    } catch (error) {
+        return null;
+    }
+}

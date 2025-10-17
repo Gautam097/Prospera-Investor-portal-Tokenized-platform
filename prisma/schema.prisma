@@ -20,7 +20,8 @@ model User {
   email                                      String                    @unique
   password                                   String
   isActive                                   Boolean                   @default(true)
-  role                                       Role                      @default(USER)
+  roleId                                     String?
+  Role                                       Role?                      @relation(fields: [roleId], references: [id])
   createdAt                                  DateTime                  @default(now())
   updatedAt                                  DateTime                  @updatedAt
   lastLogin                                  DateTime?
@@ -120,6 +121,18 @@ model OnboardingQuestionnaire {
   user                              User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("onboarding_questionnaires")
+}
+
+model Role {
+  id          String     @id @default(cuid())
+  name        String     @unique // e.g. 'Admin', 'User', 'Auditor', 'BankAdmin'
+  description String? // brief explanation about what this role does
+  isDefault   Boolean    @default(false) // default role for new users
+  status      RoleStatus @default(ACTIVE)
+  permissions Json? // optional: store module-wise access control
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  users       User[] // relation (assuming you have User model)
 }
 
 model PasswordChangeRequest {
@@ -866,14 +879,14 @@ model AdminFiatHolding {
 }
 
 model ContractToken {
-  id               String           @id @default(cuid())
-  chainId          String
-  token_address    String
-  decimals         String
-  network          String
-  isActive         Boolean          @default(true)
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  id            String   @id @default(cuid())
+  chainId       String
+  token_address String
+  decimals      String
+  network       String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model MintingRequest {
@@ -950,12 +963,6 @@ model BurningApproval {
   @@index([approvedById])
 }
 
-enum Role {
-  USER
-  ADMIN
-  MODERATOR
-}
-
 enum UserVerificationStatus {
   UNVERIFIED
   PENDING
@@ -988,6 +995,7 @@ enum OtpPurpose {
   FIAT_WITHDRAWAL
   EARLY_WITHDRAWAL
   ADMIN_USER_ACTION
+  ONE_TIME_OTP
 }
 
 enum UserStatus {
@@ -1295,4 +1303,10 @@ enum ApprovalRole {
   BANK
   AUDITOR
   ADMIN
+}
+
+enum RoleStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
 }

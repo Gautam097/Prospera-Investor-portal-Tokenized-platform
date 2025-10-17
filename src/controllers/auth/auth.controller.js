@@ -25,7 +25,7 @@ import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
 import { zohoAccountCreation } from '../../services/zoho/contacts.js';
 import { checkFraud } from '../../services/seon/checks.js';
-import { validateUsername } from '../../models/user.models.js';
+import { getDefaultRoleForUser, validateUsername } from '../../models/user.models.js';
 const phone = pkg.default;
 
 /**
@@ -1438,11 +1438,13 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
 
         const defaultCurrency = await getDefaultPerferedCurrency();
 
+        const role = await getDefaultRoleForUser();
+
         const user = await prisma.user.create({
             data: {
                 email: pending.email,
                 password: pending.password,
-                role: 'USER',
+                roleId: role.id,
                 name: pending.name,
                 phoneNumber: pending.phoneNumber,
                 mfaSecret: pending.mfaSecret,

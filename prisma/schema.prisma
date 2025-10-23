@@ -124,16 +124,30 @@ model OnboardingQuestionnaire {
 }
 
 model Role {
-  id          String     @id @default(cuid())
-  name        String     @unique
-  description String?
-  isDefault   Boolean    @default(false)
-  isBank      Boolean    @default(false) // :white_tick: NEW FIELD
-  status      RoleStatus @default(ACTIVE)
-  permissions Json?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  users       User[]
+  id           String                    @id @default(cuid())
+  name         String                    @unique
+  description  String?
+  isDefault    Boolean                   @default(false)
+  isBank       Boolean                   @default(false) // :white_tick: NEW FIELD
+  status       RoleStatus                @default(ACTIVE)
+  permissions  Json?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  users        User[]
+  invitations  RoleInvitation[]          @relation("RoleToInvitations")
+  pendingUsers PendingUserRegistration[] @relation("RoleToPendingUser")
+}
+
+model RoleInvitation {
+  id        String       @id @default(cuid())
+  email     String
+  roleId    String
+  token     String       @unique
+  status    InviteStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  role      Role         @relation("RoleToInvitations", fields: [roleId], references: [id])
 }
 
 model PasswordChangeRequest {
@@ -187,6 +201,9 @@ model PendingUserRegistration {
   zohoAccountId     String?
   username          String?          @unique
   userStatus        UserStatus?      @default(ACTIVE)
+  roleId            String?
+  inviteToken       String?
+  role              Role?            @relation("RoleToPendingUser", fields: [roleId], references: [id])
 }
 
 model LoginSession {
@@ -294,7 +311,7 @@ model UserBankAccount {
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   microDeposits           MicroDeposit[]
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  bank                    Bank?                   @relation("BankToUserBankAccounts",fields: [bankId], references: [id])
+  bank                    Bank?                   @relation("BankToUserBankAccounts", fields: [bankId], references: [id])
 
   @@index([userId])
   @@index([userId, isDefault])
@@ -327,19 +344,21 @@ model MicroDeposit {
 }
 
 model SupportedToken {
-  id                String             @id @default(cuid())
-  symbol            String
-  name              String
-  logoUrl           String?
-  isActive          Boolean            @default(true)
-  code              String             @unique @map("code")
-  isDeleted         Boolean            @default(false)
-  isLocked          Boolean?           @default(false)
-  depositAddresses  DepositAddress[]
-  cryptoHoldings    CryptoHolding[]
-  tokenNetworks     TokenNetwork[]
-  tokenPrices       TokenPrice[]
-  supportedNetworks SupportedNetwork[] @relation("TokenNetworks")
+  id                  String             @id @default(cuid())
+  symbol              String
+  name                String
+  logoUrl             String?
+  isActive            Boolean            @default(true)
+  code                String             @unique @map("code")
+  isDeleted           Boolean            @default(false)
+  isLocked            Boolean?           @default(false)
+  deletedAt           DateTime? // To store the actual deletion timestamp
+  deletionScheduledAt DateTime?
+  depositAddresses    DepositAddress[]
+  cryptoHoldings      CryptoHolding[]
+  tokenNetworks       TokenNetwork[]
+  tokenPrices         TokenPrice[]
+  supportedNetworks   SupportedNetwork[] @relation("TokenNetworks")
 
   @@map("supported_tokens")
 }
@@ -383,6 +402,8 @@ model SupportedCurrency {
   isActive                Boolean                 @default(true)
   logoUrl                 String?
   isDeleted               Boolean                 @default(false)
+  deletedAt               DateTime? // To store the actual deletion timestamp
+  deletionScheduledAt     DateTime?
   burningRequest          BurningRequest[]
   mintingRequest          MintingRequest[]
   adminHoldings           AdminFiatHolding[]
@@ -847,8 +868,7 @@ model Bank {
   supportedPaymentTypes String[]          @default(["WIRE", "ACH"])
   timezone              String?
   verificationDate      DateTime?
-  UserBankAccount       UserBankAccount[]  @relation("BankToUserBankAccounts")
-
+  UserBankAccount       UserBankAccount[] @relation("BankToUserBankAccounts")
 }
 
 model AdminFiatBanks {
@@ -1313,4 +1333,11 @@ enum RoleStatus {
   ACTIVE
   INACTIVE
   DELETED
+}
+
+enum InviteStatus {
+  PENDING
+  JOINED
+  EXPIRED
+  VERIFIED
 }

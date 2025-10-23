@@ -4,8 +4,8 @@ import bcrypt from 'bcrypt';
 const accessSecret = process.env.JWT_SECRET;
 const refreshSecret = process.env.JWT_REFRESH_SECRET;
 
-export const generateAccessToken = (userId, role, timeZone, sessionId) => {
-    return jwt.sign({ userId, role, timeZone, sessionId }, process.env.JWT_SECRET, {
+export const generateAccessToken = (userId, roleId, timeZone, sessionId) => {
+    return jwt.sign({ userId, roleId, timeZone, sessionId }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRES_IN || '15m',
     });
 };

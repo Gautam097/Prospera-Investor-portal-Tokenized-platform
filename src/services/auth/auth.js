@@ -77,7 +77,7 @@ export async function handleRefreshToken(req, res) {
             lastActive: new Date(),
         },
     });
-    const newAccessToken = generateAccessToken(userId, decoded.role, timeZone, session.id);
+    const newAccessToken = generateAccessToken(userId, decoded.roleId, timeZone, session.id);
 
     setCookie(res, 'refreshToken', newRefreshToken, {
         maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days

@@ -33,6 +33,7 @@ router.route('/forgot-password/reset').post(AuthController.resetPassword);
 // GET ROUTES
 router.route('/register/security-questions').get(AuthController.getSecurityQuestionsForRegisteration);
 router.route('/verify/:username').get(AuthController.checkUsername);
+router.route('/validate-invite/:inviteToken').get(AuthController.validateAndGetUserDetailByInviteToken);
 
 router.route('/refresh-token').get(AuthController.refreshAccessToken);
 

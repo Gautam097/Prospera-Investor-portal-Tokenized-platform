@@ -210,6 +210,12 @@ export async function registerInit(req, res) {
         const phoneOtp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
+        const existingPendingUser = await prisma.pendingUserRegistration.findUnique({
+            where: { email },
+        });
+
+        const role = await getDefaultRoleForUser();
+
         await prisma.pendingUserRegistration.upsert({
             where: { email },
             update: {
@@ -221,6 +227,7 @@ export async function registerInit(req, res) {
                 investorType,
                 securityQuestions: null,
                 mfaSecret: null,
+                roleId: existingPendingUser?.roleId || role.id,
                 currentStep: 'INITIATED',
             },
             create: {
@@ -231,6 +238,7 @@ export async function registerInit(req, res) {
                 password: hashedPassword,
                 userType,
                 investorType,
+                roleId: role.id,
             },
         });
 
@@ -420,6 +428,74 @@ export async function registerInitContactinfo(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /auth/verify/{username}:
+ *   get:
+ *     summary: Check if a username already exists
+ *     description: Validates whether a given username is already taken or available.
+ *     tags:
+ *       - auth
+ *     parameters:
+ *       - in: path
+ *         name: username
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The username to be checked for availability.
+ *     responses:
+ *       200:
+ *         description: Username availability checked successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Username available
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     exists:
+ *                       type: boolean
+ *                       example: false
+ *       400:
+ *         description: Missing required username parameter.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Missing required fields!
+ *                 error:
+ *                   type: string
+ *                   example: Bad Request
+ *       500:
+ *         description: Internal server error during username check.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unexpected error
+ *                 error:
+ *                   type: string
+ *                   example: Failed to check username
+ */
 export async function checkUsername(req, res) {
     try {
         const { username } = req.params;
@@ -435,6 +511,149 @@ export async function checkUsername(req, res) {
     } catch (err) {
         logger.error("checkUsername error:", err);
         return sendError(res, err.message || "Unexpected error", "Failed to check username", 500);
+    }
+}
+
+/**
+ * @swagger
+ * /auth/validate-invite/{inviteToken}:
+ *   get:
+ *     summary: Validate and fetch pending user details using an invite token
+ *     description: |
+ *       Validates the given invite token, checks its role association and expiry status, and returns the pending user's details.
+ *     tags:
+ *       - auth
+ *     parameters:
+ *       - in: path
+ *         name: inviteToken
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The unique invite token sent to the user via email.
+ *     responses:
+ *       200:
+ *         description: Pending user fetched successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Pending user fetched successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     email:
+ *                       type: string
+ *                       example: anshul@prospera.global
+ *                     roleId:
+ *                       type: string
+ *                       example: cmguhwspg0000tptgaz9w8et7
+ *       400:
+ *         description: Missing invite token in request.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Invite token is required
+ *                 error:
+ *                   type: string
+ *                   example: Bad Request
+ *       404:
+ *         description: Invalid or expired invite token, or role not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Invite token has expired
+ *                 error:
+ *                   type: string
+ *                   example: Not Found
+ *       500:
+ *         description: Internal server error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Unexpected error
+ *                 error:
+ *                   type: string
+ *                   example: Failed to validateAndGetUserDetailByInviteToken
+ */
+export async function validateAndGetUserDetailByInviteToken(req, res) {
+    try {
+        const { inviteToken } = req.params;
+
+        if (!inviteToken) {
+            return sendError(res, "Invite token is required", "Bad Request", 400);
+        }
+
+        // Find pending user by invite token
+        const pendingUser = await prisma.pendingUserRegistration.findFirst({
+            where: { inviteToken },
+            select: {
+                email: true,
+                roleId: true,
+            },
+        });
+
+        if (!pendingUser) {
+            return sendError(res, "Invalid or expired invite token", "Not Found", 404);
+        }
+
+        // Verify role existence
+        const roleCheck = await prisma.role.findUnique({
+            where: { id: pendingUser.roleId },
+        });
+
+        if (!roleCheck) {
+            return sendError(res, "Role associated with invite not found", "Not Found", 404);
+        }
+
+        // Check invitation validity (token match, role match, and not expired)
+        const checkValidity = await prisma.roleInvitation.findFirst({
+            where: {
+                token: inviteToken,
+                roleId: pendingUser.roleId,
+                expiresAt: { gt: new Date() },
+            },
+        });
+
+        if (!checkValidity) {
+            return sendError(res, "Invite token has expired", "Not Found", 404);
+        }
+
+        return sendSuccess(res, pendingUser, "Pending user fetched successfully");
+    } catch (error) {
+        logger.error("validateAndGetUserDetailByInviteToken error:", error);
+        return sendError(
+            res,
+            error.message || "Unexpected error",
+            "Failed to validateAndGetUserDetailByInviteToken",
+            500
+        );
     }
 }
 
@@ -1438,13 +1657,11 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
 
         const defaultCurrency = await getDefaultPerferedCurrency();
 
-        const role = await getDefaultRoleForUser();
-
         const user = await prisma.user.create({
             data: {
                 email: pending.email,
                 password: pending.password,
-                roleId: role.id,
+                roleId: pending.roleId,
                 name: pending.name,
                 phoneNumber: pending.phoneNumber,
                 mfaSecret: pending.mfaSecret,
@@ -1527,7 +1744,7 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
             data: { refreshToken: hashedRefreshToken },
         });
 
-        const accessToken = generateAccessToken(user.id, user.role, timeZone, session.id);
+        const accessToken = generateAccessToken(user.id, user.roleId, timeZone, session.id);
 
         await prisma.user.update({
             where: { email },
@@ -2357,7 +2574,7 @@ export async function verifyMfaAndLogin(req, res) {
             data: { refreshToken: hashedRefreshToken },
         });
 
-        const accessToken = generateAccessToken(user.id, user.role, timeZone, newSession.id);
+        const accessToken = generateAccessToken(user.id, user.roleId, timeZone, newSession.id);
 
         await prisma.user.update({
             where: { email },
@@ -2399,7 +2616,7 @@ export async function handleGoogleCallback(req, res) {
     try {
         const user = req.user;
 
-        const accessToken = generateAccessToken(user.id, user.role);
+        const accessToken = generateAccessToken(user.id, user.roleId);
         const refreshToken = generateRefreshToken(user.id);
 
         setCookie(res, 'accessToken', accessToken, {

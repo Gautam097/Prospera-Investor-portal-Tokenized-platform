@@ -18,7 +18,6 @@ FROM node:18-alpine
 RUN apk add --no-cache dumb-init aws-cli
 
 RUN addgroup -S nodejs -g 1001 && adduser -S nodejs -u 1001
-USER nodejs
 
 WORKDIR /app
 
@@ -27,14 +26,14 @@ COPY --from=prisma /app/node_modules/.prisma ./node_modules/.prisma
 COPY package.json ./
 COPY src ./src/
 COPY server.js ./
-# COPY .env .env
-# Copy encrypted environment file (safe to include)
 COPY .env.enc /app/.env.enc
 COPY keys ./keys/
 
-# Copy and set entrypoint script for runtime decryption
+# ✅ Copy and chmod entrypoint *before switching to non-root user*
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
+
+USER nodejs
 
 EXPOSE 8080
 

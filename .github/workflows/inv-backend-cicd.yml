@@ -163,9 +163,9 @@ jobs:
         run: |
           DEPLOY_ENV="${{ steps.deployment_env.outputs.deploymentEnv }}"
           if [[ "$DEPLOY_ENV" == "test" ]]; then
-            BASE_VALUES=./prosperaHelm/investor-portal-backend-values/values.yaml
+            BASE_VALUES=./prosperaHelm/investor-backend-values/values.yaml
           else
-            BASE_VALUES=./prosperaHelm/investor-portal-backend-values/prod-values.yaml
+            BASE_VALUES=./prosperaHelm/investor-backend-values/prod-values.yaml
           fi
           helm upgrade --install investor-portal-backend ./prosperaHelm \
             --namespace investor-portal-backend \

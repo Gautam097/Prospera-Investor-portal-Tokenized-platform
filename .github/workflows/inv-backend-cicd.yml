@@ -61,6 +61,12 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # ✅ Restore private key before Docker build
+      - name: Restore Private Key
+        run: |
+          mkdir -p keys
+          echo "${{ secrets.PRIVATE_KEY }}" > keys/prospera_fireblock_private.key
+
       - name: Build & Push Docker Image
         id: docker
         run: |
@@ -69,6 +75,11 @@ jobs:
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
+
+      # ✅ Cleanup sensitive files
+      - name: Clean up Private Key
+        if: always()
+        run: rm -rf keys
 
   # --------------------------------------
   # Stage 2: Deploy & Cleanup
@@ -95,7 +106,7 @@ jobs:
             echo "deploymentEnv=none" >> $GITHUB_OUTPUT
           fi
 
-      # Configure AWS for Target Cluster
+      # Configure AWS for Staging
       - name: Configure AWS for Staging
         if: steps.deployment_env.outputs.deploymentEnv == 'test'
         uses: aws-actions/configure-aws-credentials@v4
@@ -104,6 +115,7 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.STAGE_CLUSTER_REGION }}
 
+      # Configure AWS for Production
       - name: Configure AWS for Prod
         if: steps.deployment_env.outputs.deploymentEnv == 'prod'
         uses: aws-actions/configure-aws-credentials@v4
@@ -112,6 +124,7 @@ jobs:
           aws-secret-access-key: ${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.PROD_CLUSTER_REGION }}
 
+      # Update kubeconfig for target cluster
       - name: Update kubeconfig
         if: steps.deployment_env.outputs.deploymentEnv != 'none'
         run: |
@@ -121,12 +134,14 @@ jobs:
             aws eks update-kubeconfig --name ${{ env.PROD_CLUSTER_NAME }} --region ${{ env.PROD_CLUSTER_REGION }}
           fi
 
+      # Install Helm
       - name: Install Helm
         run: |
           curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3
           chmod 700 get_helm.sh
           ./get_helm.sh
 
+      # Checkout Helm Repository
       - name: Checkout Helm Repository
         uses: actions/checkout@v4
         with:
@@ -135,12 +150,14 @@ jobs:
           token: ${{ secrets.GH_PAT }}
           path: prosperaHelm
 
+      # Generate temp-values.yaml for Helm
       - name: Generate temp-values.yaml
         run: make generate-temp-values
         env:
           IMAGE_TAG: ${{ needs.build-test-push.outputs.image-tag }}
           ECR_REGISTRY: ${{ needs.build-test-push.outputs.ecr-registry }}
 
+      # Deploy via Helm
       - name: Deploy Helm Chart
         if: steps.deployment_env.outputs.deploymentEnv != 'none'
         run: |
@@ -156,6 +173,7 @@ jobs:
             -f temp-values.yaml \
             --atomic --timeout 5m --force
 
+      # Cleanup Docker and build artifacts
       - name: Clean Docker and Binaries
         run: |
           make docker-clean

@@ -435,7 +435,7 @@ export async function getUser(req, res) {
 
         const {
             password,
-            role,
+            roleId,
             mfaSecret,
             refreshToken,
             refreshTokenExp,

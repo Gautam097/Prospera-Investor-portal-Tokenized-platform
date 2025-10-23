@@ -33,6 +33,9 @@ COPY keys ./keys/
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
+# Fix permissions
+RUN chown -R nodejs:nodejs /app
+
 USER nodejs
 
 EXPOSE 8080

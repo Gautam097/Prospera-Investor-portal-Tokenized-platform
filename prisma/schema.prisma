@@ -21,7 +21,7 @@ model User {
   password                                   String
   isActive                                   Boolean                   @default(true)
   roleId                                     String?
-  Role                                       Role?                     @relation(fields: [roleId], references: [id])
+  role                                       Role?                     @relation(fields: [roleId], references: [id])
   createdAt                                  DateTime                  @default(now())
   updatedAt                                  DateTime                  @updatedAt
   lastLogin                                  DateTime?

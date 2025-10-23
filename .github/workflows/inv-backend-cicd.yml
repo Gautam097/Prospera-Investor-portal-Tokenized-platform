@@ -93,20 +93,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # -----------------------------
       # Determine Deployment Environment
+      # -----------------------------
       - name: Determine Deployment Environment
         id: deployment_env
         shell: bash
         run: |
           if [[ "$GITHUB_REF" == *-prod ]]; then
             echo "deploymentEnv=prod" >> $GITHUB_OUTPUT
-          elif [[ "$GITHUB_REF" == *staging* ]]; then
+          elif [[ "$GITHUB_REF" == *-test ]]; then
             echo "deploymentEnv=test" >> $GITHUB_OUTPUT
           else
             echo "deploymentEnv=none" >> $GITHUB_OUTPUT
           fi
 
-      # Configure AWS for Staging
+      # -----------------------------
+      # Configure AWS for Target Cluster
+      # -----------------------------
       - name: Configure AWS for Staging
         if: steps.deployment_env.outputs.deploymentEnv == 'test'
         uses: aws-actions/configure-aws-credentials@v4
@@ -115,7 +119,6 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.STAGE_CLUSTER_REGION }}
 
-      # Configure AWS for Production
       - name: Configure AWS for Prod
         if: steps.deployment_env.outputs.deploymentEnv == 'prod'
         uses: aws-actions/configure-aws-credentials@v4
@@ -124,24 +127,23 @@ jobs:
           aws-secret-access-key: ${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.PROD_CLUSTER_REGION }}
 
-      # Update kubeconfig for target cluster
-      - name: Update kubeconfig
-        if: steps.deployment_env.outputs.deploymentEnv != 'none'
-        run: |
-          if [[ "${{ steps.deployment_env.outputs.deploymentEnv }}" == "test" ]]; then
-            aws eks update-kubeconfig --name ${{ env.STAGE_CLUSTER_NAME }} --region ${{ env.STAGE_CLUSTER_REGION }}
-          else
-            aws eks update-kubeconfig --name ${{ env.PROD_CLUSTER_NAME }} --region ${{ env.PROD_CLUSTER_REGION }}
-          fi
+      - name: Update kubeconfig for Staging
+        if: steps.deployment_env.outputs.deploymentEnv == 'test'
+        run: aws eks update-kubeconfig --name ${{ env.STAGE_CLUSTER_NAME }} --region ${{ env.STAGE_CLUSTER_REGION }}
 
-      # Install Helm
+      - name: Update kubeconfig for Prod
+        if: steps.deployment_env.outputs.deploymentEnv == 'prod'
+        run: aws eks update-kubeconfig --name ${{ env.PROD_CLUSTER_NAME }} --region ${{ env.PROD_CLUSTER_REGION }}
+
+      # -----------------------------
+      # Helm Deployment
+      # -----------------------------
       - name: Install Helm
         run: |
           curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3
           chmod 700 get_helm.sh
           ./get_helm.sh
 
-      # Checkout Helm Repository
       - name: Checkout Helm Repository
         uses: actions/checkout@v4
         with:
@@ -150,14 +152,12 @@ jobs:
           token: ${{ secrets.GH_PAT }}
           path: prosperaHelm
 
-      # Generate temp-values.yaml for Helm
       - name: Generate temp-values.yaml
         run: make generate-temp-values
         env:
           IMAGE_TAG: ${{ needs.build-test-push.outputs.image-tag }}
           ECR_REGISTRY: ${{ needs.build-test-push.outputs.ecr-registry }}
 
-      # Deploy via Helm
       - name: Deploy Helm Chart
         if: steps.deployment_env.outputs.deploymentEnv != 'none'
         run: |
@@ -173,7 +173,9 @@ jobs:
             -f temp-values.yaml \
             --atomic --timeout 5m --force
 
-      # Cleanup Docker and build artifacts
+      # -----------------------------
+      # Cleanup
+      # -----------------------------
       - name: Clean Docker and Binaries
         run: |
           make docker-clean

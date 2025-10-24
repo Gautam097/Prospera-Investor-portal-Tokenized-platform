@@ -1,6 +1,6 @@
 # Node.js Backend API
 
-A scalable Node.js backend API built with Express, PostgreSQL, and Prisma.
+A scalable Node.js backend API's built with Express, PostgreSQL, and Prisma.
 
 ## Features
 

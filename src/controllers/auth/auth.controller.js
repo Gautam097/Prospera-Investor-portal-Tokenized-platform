@@ -1290,7 +1290,7 @@ export async function submitSecurityQuestions(req, res) {
         }
 
         const mfaSecret = speakeasy.generateSecret({
-            name: email,
+            name: `Prospera Investor Portal: ${email}`,
             issuer: 'Prospera Investor Portal',
         });
 

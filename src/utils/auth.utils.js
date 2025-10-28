@@ -34,12 +34,15 @@ export function verifyRefreshToken(token) {
 }
 
 export function setCookie(res, name, value, options = {}) {
+    const isProduction = process.env.NODE_ENV === 'production';
+
     const defaultOptions = {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'Strict',
+        secure: isProduction, // only true in production
+        sameSite: isProduction ? 'None' : 'Lax', // cross-domain in prod, normal in local
         path: '/',
-        maxAge: 7 * 24 * 60 * 60 * 1000, // Default: 7 days
+        domain: isProduction ? '.prospera.global' : undefined, // omit for localhost
+        maxAge: 7 * 24 * 60 * 60, // 7 days (in seconds)
     };
 
     const cookieOptions = { ...defaultOptions, ...options };

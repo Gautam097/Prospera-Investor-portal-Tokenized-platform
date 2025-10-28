@@ -220,7 +220,7 @@ export async function sumsubKYCWebhook(req, res) {
             case "applicantLevelChanged":
             case "applicantPersonalInfoChanged":
             case "applicantPersonalDataDeleted":
-                updateData.verificationStatus = "UPDATED";
+                updateData.verificationStatus = "PENDING";
                 userVerificationStatus = "PENDING";
                 break;
 

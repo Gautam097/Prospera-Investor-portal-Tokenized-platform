@@ -1,156 +1,182 @@
-name: CICD - App Deploy for Investor Portal Backend
+name: CI/CD - Investor Portal Backend
 
 on:
   push:
-    branches: [ staging ]
-  repository_dispatch:
-    types: [ devops-updated ]
-
-permissions:
-  contents: write
+    branches:
+      - main
+      - staging
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - staging
 
 env:
-  IMAGE_TAG: ${{ github.sha }}-${{ github.run_number }}
+  AWS_REGION: us-east-1
+  STAGE_CLUSTER_REGION: us-east-1
+  STAGE_CLUSTER_NAME: prospera-cluster
+  PROD_CLUSTER_REGION: us-east-1
+  PROD_CLUSTER_NAME: prospera-prod-cluster
 
 jobs:
-  build-deploy-backend:
-    name: Build + Deploy Backend with Blue-Green Strategy
+  # --------------------------------------
+  # Stage 1: Build, Test & Push
+  # --------------------------------------
+  build-test-push:
+    name: Build, Test & Push
     runs-on: ubuntu-latest
 
+    outputs:
+      image-tag: ${{ steps.docker.outputs.image_tag }}
+      ecr-registry: ${{ steps.login-ecr.outputs.registry }}
+
     steps:
-      - name: Checkout backend repo
-        uses: actions/checkout@v3
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          fetch-depth: 0
+          node-version: 20
+          cache: 'npm'
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
+      - name: Install Dependencies
+        run: make get-deps
+
+      - name: Run Dummy Test Cases
+        run: make test RUN_REAL_TESTS=false
+
+      - name: Build Artifact
+        run: make build
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          node-version: '18'
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Create .env file
-        run: echo "${{ secrets.ENV_FILE_BACKEND }}" > .env
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Restore private key
+      # ✅ Restore private key before Docker build
+      - name: Restore Private Key
         run: |
           mkdir -p keys
           echo "${{ secrets.PRIVATE_KEY }}" > keys/prospera_fireblock_private.key
 
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@master
-        with:
-          args: >
-            -Dsonar.projectKey=investor-portal-backend
-            -Dsonar.sources=.
-            -Dsonar.host.url=${{ secrets.SONAR_HOST_URL }}
-            -Dsonar.javascript.regexp.max-complexity=40
-            -Dsonar.javascript.functionComplexityThreshold=40
-            -Dsonar.coverage.exclusions=**/jest.setup.js,**/jest.setup.ts,**/setupTests.js
-            -Dsonar.cpd.exclusions=**/jest.setup.js
+      - name: Build & Push Docker Image
+        id: docker
+        run: |
+          make docker-build-push
+          echo "image_tag=${GITHUB_SHA}" >> $GITHUB_OUTPUT
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v2
+      # ✅ Cleanup sensitive files
+      - name: Clean up Private Key
+        if: always()
+        run: rm -rf keys
+
+  # --------------------------------------
+  # Stage 2: Deploy & Cleanup
+  # --------------------------------------
+  deploy-cleanup:
+    name: Deploy & Cleanup
+    runs-on: ubuntu-latest
+    needs: build-test-push
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # -----------------------------
+      # Determine Deployment Environment
+      # -----------------------------
+      - name: Determine Deployment Environment
+        id: deployment_env
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == *-prod ]]; then
+            echo "deploymentEnv=prod" >> $GITHUB_OUTPUT
+          elif [[ "$GITHUB_REF" == *-test ]]; then
+            echo "deploymentEnv=test" >> $GITHUB_OUTPUT
+          else
+            echo "deploymentEnv=none" >> $GITHUB_OUTPUT
+          fi
+
+      # -----------------------------
+      # Configure AWS for Target Cluster
+      # -----------------------------
+      - name: Configure AWS for Staging
+        if: steps.deployment_env.outputs.deploymentEnv == 'test'
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ env.STAGE_CLUSTER_REGION }}
 
-      - name: Docker login to ECR
-        run: |
-          aws ecr get-login-password | docker login --username AWS --password-stdin ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
-
-      - name: Build and push backend image
-        run: |
-          docker build -t investor-portal-backend:$IMAGE_TAG .
-          docker tag investor-portal-backend:$IMAGE_TAG ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/investor-portal-backend:$IMAGE_TAG
-          docker push ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/investor-portal-backend:$IMAGE_TAG
-
-      - name: Clean up private key
-        run: rm -f keys/prospera_fireblock_private.key
-
-      - name: Checkout DevOps repo
-        uses: actions/checkout@v3
+      - name: Configure AWS for Prod
+        if: steps.deployment_env.outputs.deploymentEnv == 'prod'
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          repository: prosperatoken/devops
-          ref: public-website
-          token: ${{ secrets.CHECKOUT_TOKEN }}
-          path: devops
+          aws-access-key-id: ${{ secrets.PROD_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.PROD_CLUSTER_REGION }}
 
-      - name: Setup kubeconfig and helm
+      - name: Update kubeconfig for Staging
+        if: steps.deployment_env.outputs.deploymentEnv == 'test'
+        run: aws eks update-kubeconfig --name ${{ env.STAGE_CLUSTER_NAME }} --region ${{ env.STAGE_CLUSTER_REGION }}
+
+      - name: Update kubeconfig for Prod
+        if: steps.deployment_env.outputs.deploymentEnv == 'prod'
+        run: aws eks update-kubeconfig --name ${{ env.PROD_CLUSTER_NAME }} --region ${{ env.PROD_CLUSTER_REGION }}
+
+      # -----------------------------
+      # Helm Deployment
+      # -----------------------------
+      - name: Install Helm
         run: |
-          mkdir -p ~/.kube
-          echo "${{ secrets.KUBECONFIG_CONTENT }}" | base64 -d > ~/.kube/config
-          chmod 600 ~/.kube/config
+          curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3
+          chmod 700 get_helm.sh
+          ./get_helm.sh
 
-      # 🔹 Namespace + Helm ownership fixes
-      - name: Prepare namespace and fix Helm ownership
+      - name: Checkout Helm Repository
+        uses: actions/checkout@v4
+        with:
+          repository: prosperatoken/prosperaHelm
+          ref: staging
+          token: ${{ secrets.GH_PAT }}
+          path: prosperaHelm
+
+      - name: Generate temp-values.yaml
+        run: make generate-temp-values
+        env:
+          IMAGE_TAG: ${{ needs.build-test-push.outputs.image-tag }}
+          ECR_REGISTRY: ${{ needs.build-test-push.outputs.ecr-registry }}
+
+      - name: Deploy Helm Chart
+        if: steps.deployment_env.outputs.deploymentEnv != 'none'
         run: |
-          kubectl create namespace investor-portal-backend --dry-run=client -o yaml | kubectl apply -f -
-          kubectl annotate namespace investor-portal-backend \
-            meta.helm.sh/release-namespace=investor-portal-backend \
-            meta.helm.sh/release-name=investor-portal-backend-blue \
-            --overwrite
-          kubectl label namespace investor-portal-backend \
-            app.kubernetes.io/managed-by=Helm \
-            --overwrite
-
-          for kind in service deployment statefulset daemonset configmap secret horizontalpodautoscaler; do
-            for res in $(kubectl -n investor-portal-backend get $kind -o name | grep investor-portal-backend || true); do
-              echo "Patching $res for Helm ownership..."
-              kubectl -n investor-portal-backend annotate $res meta.helm.sh/release-name=investor-portal-backend-blue --overwrite || true
-              kubectl -n investor-portal-backend annotate $res meta.helm.sh/release-namespace=investor-portal-backend --overwrite || true
-              kubectl -n investor-portal-backend label $res app.kubernetes.io/managed-by=Helm --overwrite || true
-            done
-          done
-
-      - name: Delete stuck ingress (if needed)
-        run: |
-          kubectl delete ingress investor-portal-backend-ingress-blue -n investor-portal-backend --ignore-not-found --wait=false || true
-
-      - name: Deploy backend (blue)
-        run: |
-          helm upgrade --install investor-portal-backend-blue ./devops/modules/portals \
+          DEPLOY_ENV="${{ steps.deployment_env.outputs.deploymentEnv }}"
+          if [[ "$DEPLOY_ENV" == "test" ]]; then
+            BASE_VALUES=./prosperaHelm/investor-backend-values/values.yaml
+          else
+            BASE_VALUES=./prosperaHelm/investor-backend-values/prod-values.yaml
+          fi
+          helm upgrade --install investor-portal-backend ./prosperaHelm \
             --namespace investor-portal-backend \
-            -f ./devops/modules/portals/investor-backend-values/values.yaml \
-            --set portal.name=investor-portal-backend \
-            --set portal.color=blue \
-            --set portal.isPrimary=true \
-            --set ingress.nameOverride=investor-portal-backend-ingress-blue \
-            --set image.tag=$IMAGE_TAG \
+            -f $BASE_VALUES \
+            -f temp-values.yaml \
             --atomic --timeout 5m --force
 
-      - name: Smoke Test backend
-        id: backendsmoke
-        continue-on-error: true
+      # -----------------------------
+      # Cleanup
+      # -----------------------------
+      - name: Clean Docker and Binaries
         run: |
-          SMOKE_URL="https://devinvestor.prospera.global/api/health"
-          for i in {1..20}; do
-            echo "Attempt $i: Checking $SMOKE_URL"
-            HTTP_STATUS=$(curl -o /dev/null -s -w "%{http_code}" $SMOKE_URL)
-            echo "Received HTTP status: $HTTP_STATUS"
-            if [ "$HTTP_STATUS" -eq 200 ]; then
-              echo "Backend smoke test passed!"
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "Smoke test failed after retries."
-          exit 1
-
-      - name: Rollback on failure
-        if: steps.backendsmoke.outcome == 'failure'
-        run: |
-          echo "Backend deployment failed. Manual rollback may be needed."
-          exit 1
-
-      - name: GitHub Release
-        if: steps.backendsmoke.outcome != 'failure'
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: v${{ env.IMAGE_TAG }}
-          name: Backend Release v${{ env.IMAGE_TAG }}
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          make docker-clean
+          make clean

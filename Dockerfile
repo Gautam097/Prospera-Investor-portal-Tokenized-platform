@@ -15,11 +15,9 @@ RUN rm -rf node_modules/.bin prisma
 
 # Final stage
 FROM node:18-alpine
-
-RUN apk add --no-cache dumb-init
+RUN apk add --no-cache dumb-init aws-cli
 
 RUN addgroup -S nodejs -g 1001 && adduser -S nodejs -u 1001
-USER nodejs
 
 WORKDIR /app
 
@@ -28,9 +26,19 @@ COPY --from=prisma /app/node_modules/.prisma ./node_modules/.prisma
 COPY package.json ./
 COPY src ./src/
 COPY server.js ./
-COPY .env .env
+COPY .env.enc /app/.env.enc
 COPY keys ./keys/
+
+# ✅ Copy and chmod entrypoint *before switching to non-root user*
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+# Fix permissions
+RUN chown -R nodejs:nodejs /app
+
+USER nodejs
 
 EXPOSE 8080
 
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["dumb-init", "node", "server.js"]

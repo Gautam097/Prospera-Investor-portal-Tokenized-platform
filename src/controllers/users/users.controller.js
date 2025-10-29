@@ -2424,8 +2424,7 @@ export async function getUserDashboardDetail(req, res) {
 
         const grandTotal =
             Number(totalFiatValue) +
-            Number(cryptoTotalValue) +
-            Number(tokenHoldings.total);
+            Number(cryptoTotalValue);
 
         if (grandTotal > 0) {
             // Fiat Holdings

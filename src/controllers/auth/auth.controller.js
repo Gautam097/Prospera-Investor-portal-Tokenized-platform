@@ -2710,7 +2710,7 @@ export async function getSecurityQuestionsForRegisteration(req, res) {
  *       Generates a new access and refresh token if the provided refresh token is valid and not expired.  
  *       The refresh token can be sent either as an HTTP-only cookie or in the `Authorization` header as a Bearer token.
  *     security:
- *       - {}
+ *       - bearerAuth: []
  *     responses:
  *       '200':
  *         description: New access and refresh tokens generated

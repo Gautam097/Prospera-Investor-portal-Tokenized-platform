@@ -15,45 +15,6 @@ import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
 import { validateCardTrnxData } from '../../utils/card.encryption.js';
 import { getActiveAdminBank } from '../../models/adminBank.model.js';
 
-// remove for production
-export const seedWalletForUser = async (req, res) => {
-    try {
-        const { userId } = req.query;
-
-        // Seed TokenHoldings if not already present
-        const tokenHoldings = await prisma.tokenHoldings.findUnique({
-            where: { userId },
-        });
-
-        if (!tokenHoldings) {
-            await prisma.tokenHoldings.create({
-                data: {
-                    userId,
-                    liquidTokens: new Decimal('1000'),
-                    stakedTokens: new Decimal('0'),
-                },
-            });
-            console.log(`Seeded TokenHoldings for user ${userId}`);
-        } else {
-            await prisma.tokenHoldings.update({
-                where: { userId },
-                data: {
-                    liquidTokens: new Decimal('1000'),
-                    stakedTokens: new Decimal('0'),
-                },
-            });
-            console.log(`Updated TokenHoldings for user ${userId}`);
-        }
-
-
-        return res.status(200).json({ message: 'Wallet seeded' });
-    } catch (error) {
-        console.error('Error seeding wallet for user:', error);
-        return res.status(500).json({ error: 'Failed to seed wallet for user' });
-    }
-}
-
-
 /**
  * @swagger
  * /wallet:

@@ -10,7 +10,6 @@ router.route('/prospera-trns/request').post(userAuth, WithdrawController.initiat
 router.route('/verify-email').post(userAuth, WithdrawController.verifyWithdrawalEmailOtp);
 router.route('/verify-mfa').post(userAuth, WithdrawController.verifyWithdrawalMfa);
 router.route('/resend-email-otp').post(userAuth, WithdrawController.resendWithdrawalEmailOtp);
-router.route('/prospera-trns/request-complete').post(userAuth, WithdrawController.approveProsperaTransferRequest);
 
 router.route('/crypto/request').post(userAuth, isUserFreezed, WithdrawController.initiateCryptoWithdrawal);
 router.route('/crypto/request-complete').post(userAuth, WithdrawController.approveCryptoWithdrawalRequest);

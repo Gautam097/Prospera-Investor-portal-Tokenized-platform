@@ -2,6 +2,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import env from '../config/env.js';
 import prisma from '../lib/prisma.js';
 import logger from '../utils/winston.logger.js';
+import { createUserWallet } from '../services/fireblock/index.js';
 
 export async function getDefaultPerferedCurrency() {
     try {
@@ -117,6 +118,7 @@ export async function getPusdTokenNetworkId() {
 
 export async function getUserWallet(userId, tokenNetworkId) {
     try {
+        // Fetch the user's vault
         const userVault = await prisma.userVault.findFirst({
             where: {
                 userId,
@@ -126,7 +128,8 @@ export async function getUserWallet(userId, tokenNetworkId) {
             return null;
         }
 
-        const wallet = await prisma.wallet.findUnique({
+        // Try to find an existing wallet
+        let wallet = await prisma.wallet.findUnique({
             where: {
                 userVaultId_tokenNetworkId: {
                     userVaultId: userVault.id,
@@ -134,9 +137,27 @@ export async function getUserWallet(userId, tokenNetworkId) {
                 },
             },
             include: {
-                tokenNetwork: true, // optional if you want network details
+                tokenNetwork: true,
             },
         });
+
+        // If wallet doesn't exist, create it
+        if (!wallet) {
+            wallet = await createUserWallet(userId, tokenNetworkId);
+
+            // Optionally re-fetch the wallet with relations
+            wallet = await prisma.wallet.findUnique({
+                where: {
+                    userVaultId_tokenNetworkId: {
+                        userVaultId: userVault.id,
+                        tokenNetworkId,
+                    },
+                },
+                include: {
+                    tokenNetwork: true,
+                },
+            });
+        }
 
         return wallet;
     } catch (error) {
@@ -269,4 +290,67 @@ export async function convertToken({ fromTokenId, amount, toTokenId }) {
     }
 
     return { convertedAmount: convertedAmount, fromUsdValue: usdValue };
+}
+
+export async function updateUserPusdWalletBalance(userId, amount, operation) {
+    try {
+        if(!userId || !amount || isNaN(amount) || parseFloat(amount) <= 0 || !['ADD', 'SUBTRACT'].includes(operation)) {
+            throw new Error("Invalid parameters for updating PUSD wallet balance");
+        }
+
+        const { token, network } = await getProsperaToken();
+        const tokenNetwork = await getTokenNetwork(token.id, network.id);
+        const userWallet = await getUserWallet(userId, tokenNetwork.id);
+
+        if (!userWallet) {
+            throw new Error("User PUSD wallet not found");
+        }
+
+        return await prisma.$transaction(async (tx) => {
+            let newBalance;
+
+            if (operation === 'ADD') {
+                newBalance = new Decimal(userWallet.amount).add(new Decimal(amount));
+            } else if (operation === 'SUBTRACT') {
+                newBalance = new Decimal(userWallet.amount).sub(new Decimal(amount));
+                if (newBalance.lt(0)) {
+                    throw new Error("Insufficient balance in PUSD wallet");
+                }
+            } else {
+                throw new Error("Invalid operation type");
+            }
+
+            // Update wallet balance
+            const updatedWallet = await tx.wallet.update({
+                where: { id: userWallet.id },
+                data: { amount: newBalance.toFixed() },
+            });
+
+            // Update tokenHoldings
+            if (operation === 'ADD') {
+                await tx.tokenHoldings.upsert({
+                    where: { userId },
+                    create: {
+                        userId,
+                        liquidTokens: amount,
+                    },
+                    update: {
+                        liquidTokens: { increment: amount },
+                    },
+                });
+            } else if (operation === 'SUBTRACT') {
+                await tx.tokenHoldings.update({
+                    where: { userId },
+                    data: {
+                        liquidTokens: { decrement: amount },
+                    },
+                });
+            }
+
+            return updatedWallet;
+        });
+    } catch (error) {
+        console.error('Error updating user PUSD wallet balance:', error);
+        throw new Error('Failed to update user PUSD wallet balance');
+    }
 }

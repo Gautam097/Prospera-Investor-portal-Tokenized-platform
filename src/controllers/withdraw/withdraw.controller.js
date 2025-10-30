@@ -5,7 +5,7 @@ import { sendError, sendSuccess } from '../../utils/sendResponse.js';
 import { generateOTP, sendOTPByEmail } from '../../utils/otp.js';
 import { Prisma } from '@prisma/client';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
-import { getCryptoExchangeRate, getProsperaTokenprice, getPusdTokenNetworkId, getTokenNetwork } from '../../models/wallet.models.js';
+import { getCryptoExchangeRate, getProsperaTokenprice, getPusdTokenNetworkId, getTokenNetwork, updateUserPusdWalletBalance } from '../../models/wallet.models.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getEncryptedCardById, getDecryptedCard } from '../../models/payment.model.js';
@@ -321,11 +321,12 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 throw new Error("Insufficient balance");
             }
 
-            // 🔹 Fetch recipient user by prosperaId
+            // Fetch recipient user by prosperaId
             const recipientUser = await tx.user.findUnique({
                 where: { prosperaId: wr.destination },
                 select: { id: true },
             });
+
             if (!recipientUser) {
                 await tx.cryptoWithdrawalRequest.update({
                     where: { id: wr.id },
@@ -334,10 +335,11 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 throw new Error("Recipient account not found");
             }
 
-            // 🔹 Fetch recipient vault
+            // Fetch recipient vault
             const recipientVault = await tx.userVault.findFirst({
                 where: { userId: recipientUser.id },
             });
+
             if (!recipientVault) {
                 await tx.cryptoWithdrawalRequest.update({
                     where: { id: wr.id },
@@ -346,18 +348,9 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                 throw new Error("Recipient vault not found");
             }
 
-            // Deduct from sender
-            await tx.tokenHoldings.update({
-                where: { userId: senderId },
-                data: { liquidTokens: { decrement: transferAmount } },
-            });
-
-            // Credit recipient
-            await tx.tokenHoldings.upsert({
-                where: { userId: recipientUser.id },
-                update: { liquidTokens: { increment: transferAmount } },
-                create: { userId: recipientUser.id, liquidTokens: transferAmount },
-            });
+            // ✅ Use your wallet balance function for both sender and recipient
+            await updateUserPusdWalletBalance(senderId, transferAmount, 'SUBTRACT');
+            await updateUserPusdWalletBalance(recipientUser.id, transferAmount, 'ADD');
 
             // Mark withdrawal request completed
             await tx.cryptoWithdrawalRequest.update({
@@ -375,7 +368,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
                     status: "COMPLETED",
                     updatedAt: new Date(),
                     metadata: {
-                        ...(wr.transaction?.metadata ?? {})
+                        ...(wr.transaction?.metadata ?? {}),
                     },
                 },
             });
@@ -396,7 +389,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
         },
         {
             maxWait: 10000,
-            timeout: 20000,
+            timeout: 30000,
         }
     );
 }
@@ -404,12 +397,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
 async function executeCryptoConversion({ withdrawal }) {
     return prisma.$transaction(async (tx) => {
         // Deduct from PUSD holdings
-        await tx.tokenHoldings.update({
-            where: { userId: withdrawal.userId },
-            data: {
-                liquidTokens: { decrement: withdrawal.amount },
-            },
-        });
+        await updateUserPusdWalletBalance(withdrawal.userId, withdrawal.amount, 'SUBTRACT');
 
         // Fetch linked transaction
         const transaction = await tx.cryptoTransaction.findUnique({
@@ -1285,233 +1273,6 @@ export async function verifyWithdrawalMfa(req, res) {
     } catch (error) {
         console.error(error);
         return sendError(res, error.message || "Internal Server Error", "Server Error", 500);
-    }
-}
-
-/**
- * @swagger
- * /withdraw/prospera-trns/request-complete:
- *   post:
- *     summary: Approve a crypto withdrawal request
- *     description: >
- *       Admin-only endpoint to approve and execute a pending withdrawal request.  
- *       This deducts the requested amount from the sender’s holdings and credits it to the recipient.  
- *       Only withdrawal requests in **AWAITING_ADMIN_APPROVAL** state with both **Email OTP** and **MFA verified** can be approved.
- *     tags:
- *       - withdraw
- *     security:
- *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - withdrawalRequestId
- *             properties:
- *               withdrawalRequestId:
- *                 type: string
- *                 description: The ID of the withdrawal request to approve
- *                 example: "wr_1234567890abcdef"
- *     responses:
- *       200:
- *         description: Withdrawal approved and completed successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 message:
- *                   type: string
- *                   example: Transfer executed and completed
- *                 data:
- *                   type: object
- *                   properties:
- *                     withdrawalRequestId:
- *                       type: string
- *                       example: "wr_1234567890abcdef"
- *       400:
- *         description: Invalid request state / Missing fields / Not verified / Insufficient balance
- *       401:
- *         description: Unauthorized (user not logged in or not admin)
- *       404:
- *         description: Withdrawal request not found / Recipient not found / Sender vault not found
- *       500:
- *         description: Internal server error
- */
-export async function approveProsperaTransferRequest(req, res) {
-    try {
-        const { userId } = req.user;
-        const { withdrawalRequestId } = req.body;
-
-        if (!userId) return sendError(res, "Unauthorized", "Unauthorized", 401);
-        if (!withdrawalRequestId) {
-            return sendError(res, "withdrawalRequestId is required", "Missing fields", 400);
-        }
-
-        // Load request
-        const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findUnique({
-            where: { id: withdrawalRequestId },
-        });
-
-        if (!withdrawalRequest) {
-            return sendError(res, "Withdrawal request not found", "Not Found", 404);
-        }
-
-        if (withdrawalRequest.requestType !== "TRANSFER") {
-            return sendError(res, "Only TRANSFER type withdrawals can be approved here", "Invalid Request", 400);
-        }
-
-        // Ensure it's ready for admin approval
-        if (withdrawalRequest.status !== "AWAITING_ADMIN_APPROVAL") {
-            return sendError(
-                res,
-                `Withdrawal must be in AWAITING_ADMIN_APPROVAL state. Current state: ${withdrawalRequest.status}`,
-                "Invalid Request",
-                400
-            );
-        }
-
-        if (!withdrawalRequest.emailVerified) {
-            return sendError(res, "Email OTP not verified", "Not Verified", 400);
-        }
-
-        if (!withdrawalRequest.mfaVerified) {
-            return sendError(res, "MFA not verified", "Not Verified", 400);
-        }
-
-        const senderUser = await prisma.user.findUnique({
-            where: { id: withdrawalRequest.userId },
-            select: { prosperaId: true },
-        });
-
-        if (!senderUser || !senderUser.prosperaId) {
-            return sendError(res, "Sender account not found", "Bad Request", 400);
-        }
-        // fetch sender vault
-        const senderVault = await prisma.userVault.findFirst({
-            where: { userId: withdrawalRequest.userId },
-        });
-        if (!senderVault) {
-            return sendError(res, "Sender vault not found", "Bad Request", 400);
-        }
-
-        // fetch recipient user first
-        const recipientUser = await prisma.user.findUnique({
-            where: { prosperaId: withdrawalRequest.destination },
-            select: { id: true },
-        });
-        if (!recipientUser) {
-            return sendError(res, "Recipient account not found", "Bad Request", 400);
-        }
-
-        // fetch recipient vault
-        const recipientVault = await prisma.userVault.findFirst({
-            where: { userId: recipientUser.id },
-        });
-        if (!recipientVault) {
-            return sendError(res, "Recipient vault not found", "Bad Request", 400);
-        }
-
-
-        // Execute transfer atomically
-        await prisma.$transaction(async (tx) => {
-            // re-read inside transaction (best practice)
-            const wr = await tx.cryptoWithdrawalRequest.findUnique({
-                where: { id: withdrawalRequestId },
-                include: { transaction: true }
-            });
-
-            const transferAmount = wr.amount; // Prisma Decimal
-            const senderId = wr.userId;
-            const recipientId = recipientUser.id;
-
-            // ensure sender holdings exist
-            const sender = await tx.tokenHoldings.findUnique({
-                where: { userId: senderId },
-                select: { liquidTokens: true },
-            });
-
-            if (!sender) {
-                // mark failed and abort
-                await tx.cryptoWithdrawalRequest.update({
-                    where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
-                });
-                throw new Error("Sender token account not found");
-            }
-
-            if (sender.liquidTokens.lt(transferAmount)) {
-                await tx.cryptoWithdrawalRequest.update({
-                    where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
-                });
-                throw new Error("Insufficient balance");
-            }
-
-            // Deduct from sender
-            await tx.tokenHoldings.update({
-                where: { userId: senderId },
-                data: { liquidTokens: { decrement: transferAmount } },
-            });
-
-            // Credit recipient (upsert)
-            await tx.tokenHoldings.upsert({
-                where: { userId: recipientId },
-                update: { liquidTokens: { increment: transferAmount } },
-                create: {
-                    userId: recipientId,
-                    liquidTokens: transferAmount,
-                },
-            });
-
-            // Mark request completed and add internal txId
-            await tx.cryptoWithdrawalRequest.update({
-                where: { id: wr.id },
-                data: {
-                    status: "COMPLETED",
-                    updatedAt: new Date(),
-                },
-            });
-
-            await tx.cryptoTransaction.update({
-                where: { id: wr.transactionId },
-                data: {
-                    status: "COMPLETED",
-                    updatedAt: new Date(),
-                    metadata: {
-                        ...(wr.transaction?.metadata ?? {}),
-                        approvedBy: "ADMIN",
-                    },
-                },
-            });
-
-            await createTransaction({
-                userId: recipientId,
-                vaultId: recipientVault.id,
-                tokenNetworkId: wr.tokenNetworkId,
-                type: "TRANSFER",
-                status: "COMPLETED",
-                amount: transferAmount,
-                metadata: {
-                    withdrawalRequestId: wr.id,
-                    role: "RECIPIENT",
-                    approvedBy: "ADMIN",
-                },
-            });
-        }, {
-            maxWait: 10000,   // how long to wait to acquire a transaction (default 2000ms)
-            timeout: 20000,   // transaction must finish within 20s (default 5000ms)
-        });
-
-        return sendSuccess(res, { withdrawalRequestId }, "Transfer executed and completed");
-    } catch (error) {
-        console.error(error);
-        return sendError(res, "Server Error", "Something went wrong", 500);
     }
 }
 

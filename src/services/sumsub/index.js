@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fetch from 'node-fetch';
 import dotenv from 'dotenv';
 import env from '../../config/env.js';
+import prisma from '../../lib/prisma.js';
 
 dotenv.config();
 
@@ -24,6 +25,119 @@ function createSignature(url, method, data = null) {
         'X-App-Token': SUMSUB_APP_TOKEN,
         'Accept': '*/*'
     };
+}
+
+export async function createApplicant(userId) {
+    try {
+        // 🟩 Step 1: Fetch user data
+        const userData = await prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                email: true,
+                phoneNumber: true,
+                name: true,
+                profile: {
+                    select: {
+                        sumsubApplicantId: true,
+                        dob: true,
+                        country: true,
+                        state: true,
+                    },
+                },
+            },
+        });
+
+        if (!userData) {
+            throw new Error(`User with ID ${userId} not found in database.`);
+        }
+
+        if( userData.profile?.sumsubApplicantId ) {
+            return {
+                success: true,
+                status: 200,
+                data: { id: userData.profile.sumsubApplicantId, externalUserId: userId }
+            };
+        }
+        const [firstName, ...lastNameParts] = (userData.name || '').split(' ');
+        const lastName = lastNameParts.join(' ') || '-';
+
+        console.log(userData);
+
+        // 🟩 Step 2: Build request payload
+        const body = JSON.stringify({
+            externalUserId: userId,
+            email: userData.email || undefined,
+            phone: userData.phone || undefined,
+            fixedInfo: {
+                firstName: firstName || 'N/A',
+                lastName: lastName || '-',
+                dob: userData.profile?.dob || undefined, // YYYY-MM-DD
+                country: userData.profile?.country || undefined,
+            },
+        });
+
+        console.log(body);
+
+
+        // 🟩 Step 3: Prepare headers
+        const url = `/resources/applicants?levelName=${encodeURIComponent(env.SUMSUB.KYC_LEVEL_NAME)}`;
+        const method = 'POST';
+        const headers = {
+            ...createSignature(url, method, body),
+            'Content-Type': 'application/json',
+        };
+        console.log(`${SUMSUB_BASE_URL + url}?levelName=${env.SUMSUB.KYC_LEVEL_NAME}`);
+
+        // 🟩 Step 4: Make API call
+        const response = await fetch(SUMSUB_BASE_URL + url, { method, headers, body });
+
+        // Attempt to parse JSON even if not ok
+        let data;
+        try {
+            data = await response.json();
+        } catch {
+            data = null;
+        }
+
+        // 🟥 Step 5: Handle errors cleanly
+        if (!response.ok) {
+            const errorMessage =
+                data?.description ||
+                data?.message ||
+                `Sumsub API error (status: ${response.status})`;
+            console.error('❌ Sumsub createApplicant Error:', {
+                status: response.status,
+                error: errorMessage,
+                details: data,
+            });
+            return {
+                success: false,
+                status: response.status,
+                error: errorMessage,
+                data,
+            };
+        }
+
+        // 🟩 Step 6: Success
+        console.log('✅ Sumsub Applicant Created:', {
+            applicantId: data?.id,
+            externalUserId: data?.externalUserId,
+        });
+
+        return {
+            success: true,
+            status: response.status,
+            data,
+        };
+    } catch (err) {
+        // 🟥 Catch unexpected runtime errors
+        console.error('⚠️ createApplicant Internal Error:', err);
+        return {
+            success: false,
+            status: 500,
+            error: err.message || 'Internal error while creating applicant',
+        };
+    }
 }
 
 async function getWebSDKLink(levelName, userId) {
@@ -119,6 +233,12 @@ export async function generateKycUrl(userId) {
     const externalUserId = userId;
     const levelName = 'prospera-investor-liveness-id-and-email';
 
+    const result = await createApplicant(userId);
+    if (!result.success) {
+        console.error('generate: createApplicant failed.', result.error);
+        return null;
+    }
+
     const response = await getWebSDKLink(levelName, externalUserId);
     if (response && response.url) {
         return response.url;
@@ -186,37 +306,37 @@ export async function getApplicantInfo(applicantId) {
 // ******************************************** KYB **************************************************
 
 async function ensureApplicantExists(externalUserId, levelName) {
-  const getUrl = `/resources/applicants/-;externalUserId=${externalUserId}`;
-  const getHeaders = createSignature(getUrl, "GET");
+    const getUrl = `/resources/applicants/-;externalUserId=${externalUserId}`;
+    const getHeaders = createSignature(getUrl, "GET");
 
-  const check = await fetch(SUMSUB_BASE_URL + getUrl, {
-    method: "GET",
-    headers: getHeaders,
-  });
+    const check = await fetch(SUMSUB_BASE_URL + getUrl, {
+        method: "GET",
+        headers: getHeaders,
+    });
 
-  if (check.ok) {
-    return await check.json();
-  }
+    if (check.ok) {
+        return await check.json();
+    }
 
-  // If not found, create applicant
-  const createUrl = `/resources/applicants?levelName=${levelName}`;
-  const body = JSON.stringify({
-    externalUserId,
-    type: "company",
-  });
+    // If not found, create applicant
+    const createUrl = `/resources/applicants?levelName=${levelName}`;
+    const body = JSON.stringify({
+        externalUserId,
+        type: "company",
+    });
 
-  const createHeaders = {
-    ...createSignature(createUrl, "POST", body),
-    "Content-Type": "application/json",
-  };
+    const createHeaders = {
+        ...createSignature(createUrl, "POST", body),
+        "Content-Type": "application/json",
+    };
 
-  const createRes = await fetch(SUMSUB_BASE_URL + createUrl, {
-    method: "POST",
-    headers: createHeaders,
-    body,
-  });
+    const createRes = await fetch(SUMSUB_BASE_URL + createUrl, {
+        method: "POST",
+        headers: createHeaders,
+        body,
+    });
 
-  return await createRes.json();
+    return await createRes.json();
 }
 
 async function getKybWebSDKLink(levelName, externalUserId) {

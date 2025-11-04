@@ -237,7 +237,6 @@ export async function generateKycUrl(userId) {
         console.error('generate: createApplicant failed.', result.error);
         return null;
     }
-console.log(result);
 
     const response = await getWebSDKLink(levelName, externalUserId);
     if (response && response.url) {

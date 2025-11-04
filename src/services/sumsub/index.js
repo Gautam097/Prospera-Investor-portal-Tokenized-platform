@@ -72,7 +72,6 @@ export async function createApplicant(userId) {
                 firstName: firstName || 'N/A',
                 lastName: lastName || '-',
                 dob: userData.profile?.dob || undefined, // YYYY-MM-DD
-                country: userData.profile?.country || undefined,
             },
         });
 

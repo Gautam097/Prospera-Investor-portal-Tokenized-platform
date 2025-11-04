@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import { createFiatTransaction, createTransaction } from '../../models/transaction.model.js';
 import { getCryptoExchangeRate, getProsperaTokenprice, getPusdTokenNetworkId, getTokenNetwork, updateUserPusdWalletBalance } from '../../models/wallet.models.js';
 import { Decimal } from '@prisma/client/runtime/library';
-import { fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
+import { createUserWallet, fireblocks, getAdminVaultId } from '../../services/fireblock/index.js';
 import { getBankAccountById, getEncryptedCardById, getDecryptedCard } from '../../models/payment.model.js';
 import { getTimezone } from '../../utils/index.js';
 import { getUserLatestSession } from '../../models/user.models.js';
@@ -417,7 +417,7 @@ async function executeCryptoConversion({ withdrawal }) {
             throw new Error("User vault not found");
         }
 
-        const receivingWallet = await tx.wallet.findUnique({
+        let receivingWallet = await tx.wallet.findUnique({
             where: {
                 userVaultId_tokenNetworkId: {
                     userVaultId: vault.id,
@@ -427,7 +427,7 @@ async function executeCryptoConversion({ withdrawal }) {
         });
 
         if (!receivingWallet) {
-            throw new Error("Receiving wallet not found");
+            receivingWallet = await createUserWallet(withdrawal.userId, transaction.tokenNetworkId);
         }
 
         // Credit converted token to receiving wallet

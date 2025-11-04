@@ -427,7 +427,15 @@ async function executeCryptoConversion({ withdrawal }) {
         });
 
         if (!receivingWallet) {
-            receivingWallet = await createUserWallet(withdrawal.userId, transaction.tokenNetworkId);
+            await createUserWallet(withdrawal.userId, transaction.tokenNetworkId);
+            receivingWallet = await tx.wallet.findUnique({
+                where: {
+                    userVaultId_tokenNetworkId: {
+                        userVaultId: vault.id,
+                        tokenNetworkId: withdrawal.destination, // destination is tokenNetworkId
+                    },
+                },
+            });
         }
 
         // Credit converted token to receiving wallet

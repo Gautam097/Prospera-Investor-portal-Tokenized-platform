@@ -463,7 +463,7 @@ async function executeCryptoConversion({ withdrawal }) {
     },
         {
             maxWait: 10000,
-            timeout: 20000,
+            timeout: 30000,
         }
     );
 }

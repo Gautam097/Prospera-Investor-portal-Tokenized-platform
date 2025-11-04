@@ -72,7 +72,6 @@ export async function createApplicant(userId) {
                 firstName: firstName || 'N/A',
                 lastName: lastName || '-',
                 dob: userData.profile?.dob || undefined, // YYYY-MM-DD
-                country: userData.profile?.country || undefined,
             },
         });
 
@@ -238,6 +237,7 @@ export async function generateKycUrl(userId) {
         console.error('generate: createApplicant failed.', result.error);
         return null;
     }
+console.log(result);
 
     const response = await getWebSDKLink(levelName, externalUserId);
     if (response && response.url) {

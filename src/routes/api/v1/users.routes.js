@@ -21,6 +21,8 @@ router.route('/').get(userAuth, UserController.getUser);
 router.route('/assets/details').get(userAuth, UserController.getUserDashboardDetail);
 
 // PUT ROUTES
+router.route('/update/onboarding-questionnaire').put(userAuth, UserController.updateOnboardingQuestionnaire);
+
 router.route('/update/personal-info').put(userAuth, UserController.updateUserPersonalInfo);
 
 router.route('/update/email/verify-mfa').put(userAuth, UserController.verifyCurrentMfaForEmailChange);

@@ -2487,6 +2487,303 @@ export async function getUserDashboardDetail(req, res) {
     }
 }
 
+/**
+ * @swagger
+ * /users/update/onboarding-questionnaire:
+ *   put:
+ *     summary: Update onboarding questionnaire for the authenticated user
+ *     description: >
+ *       Updates the onboarding questionnaire fields for the authenticated user.
+ *       Only provided fields are updated; missing ones retain their previous values.
+ *     tags:
+ *       - users
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               employmentStatus:
+ *                 type: string
+ *                 enum:
+ *                   - BUSINESS_OWNER
+ *                   - SENIOR_EXECUTIVE
+ *                   - PROFESSIONAL
+ *                   - INVESTOR
+ *                   - RETIRED
+ *                   - TRUST_BENEFICIARY
+ *                   - FAMILY_OFFICE_REPRESENTATIVE
+ *                   - OTHER
+ *                 example: BUSINESS_OWNER
+ *               annualIncome:
+ *                 type: string
+ *                 enum:
+ *                   - BETWEEN_250K_500K
+ *                   - BETWEEN_500K_1M
+ *                   - BETWEEN_1M_5M
+ *                   - ABOVE_5M
+ *                 example: BETWEEN_500K_1M
+ *               netWorth:
+ *                 type: string
+ *                 enum:
+ *                   - BETWEEN_1M_5M
+ *                   - BETWEEN_5M_10M
+ *                   - BETWEEN_10M_25M
+ *                   - ABOVE_25M
+ *                 example: BETWEEN_5M_10M
+ *               expectedInvestedVolume:
+ *                 type: string
+ *                 enum:
+ *                   - BETWEEN_100K_250K
+ *                   - BETWEEN_250K_500K
+ *                   - BETWEEN_500K_1M
+ *                   - ABOVE_1M
+ *                 example: BETWEEN_250K_500K
+ *               sourceOfFunds:
+ *                 type: string
+ *                 enum:
+ *                   - BUSINESS_INCOME
+ *                   - SALE_OF_ASSETS
+ *                   - INVESTMENT_RETURNS
+ *                   - REAL_ESTATE_SALE
+ *                   - INHERITANCE
+ *                   - PRIVATE_EQUITY_EXIT
+ *                   - CRYPTO_LIQUIDITY_EVENT
+ *                   - OTHER
+ *                 example: BUSINESS_INCOME
+ *               riskTolerance:
+ *                 type: string
+ *                 enum:
+ *                   - LOW
+ *                   - MODERATE
+ *                   - HIGH
+ *                 example: MODERATE
+ *               proofOfFundBankStatementUrl:
+ *                 type: string
+ *                 format: uri
+ *                 example: https://s3.amazonaws.com/uploads/proof-bank.pdf
+ *               proofOfFundInvestmentStatementUrl:
+ *                 type: string
+ *                 format: uri
+ *                 example: https://s3.amazonaws.com/uploads/proof-investment.pdf
+ *     responses:
+ *       200:
+ *         description: Onboarding questionnaire updated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Onboarding questionnaire updated successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: d5e8f6a7-1234-4bcd-8f9a-0abc1234def5
+ *                     employmentStatus:
+ *                       type: string
+ *                       example: BUSINESS_OWNER
+ *                     annualIncome:
+ *                       type: string
+ *                       example: BETWEEN_500K_1M
+ *                     netWorth:
+ *                       type: string
+ *                       example: BETWEEN_5M_10M
+ *                     expectedInvestedVolume:
+ *                       type: string
+ *                       example: BETWEEN_250K_500K
+ *                     sourceOfFunds:
+ *                       type: string
+ *                       example: BUSINESS_INCOME
+ *                     riskTolerance:
+ *                       type: string
+ *                       example: MODERATE
+ *                     proofOfFundBankStatementUrl:
+ *                       type: string
+ *                       example: https://s3.amazonaws.com/uploads/proof-bank.pdf
+ *                     proofOfFundInvestmentStatementUrl:
+ *                       type: string
+ *                       example: https://s3.amazonaws.com/uploads/proof-investment.pdf
+ *       400:
+ *         description: Bad Request — Invalid input or missing questionnaire
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Invalid annual income
+ *       404:
+ *         description: User or questionnaire not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: User not found
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Failed to update Onboarding Questionnaire
+ */
+export async function updateOnboardingQuestionnaire(req, res) {
+    try {
+        const { userId } = req.user;
+        const {
+            employmentStatus,
+            annualIncome,
+            netWorth,
+            expectedInvestedVolume,
+            sourceOfFunds,
+            riskTolerance,
+            proofOfFundBankStatementUrl,
+            proofOfFundInvestmentStatementUrl,
+        } = req.body;
+
+        if (!userId) {
+            return sendError(res, 'User ID is required', 'Bad Request', 400);
+        }
+
+        const allowedEmploymentStatuses = [
+            'BUSINESS_OWNER',
+            'SENIOR_EXECUTIVE',
+            'PROFESSIONAL',
+            'INVESTOR',
+            'RETIRED',
+            'TRUST_BENEFICIARY',
+            'FAMILY_OFFICE_REPRESENTATIVE',
+            'OTHER',
+        ];
+
+        const allowedAnnualIncomes = [
+            'BETWEEN_250K_500K',
+            'BETWEEN_500K_1M',
+            'BETWEEN_1M_5M',
+            'ABOVE_5M',
+        ];
+
+        const allowedNetWorths = [
+            'BETWEEN_1M_5M',
+            'BETWEEN_5M_10M',
+            'BETWEEN_10M_25M',
+            'ABOVE_25M',
+        ];
+
+        const allowedInvestedVolumes = [
+            'BETWEEN_100K_250K',
+            'BETWEEN_250K_500K',
+            'BETWEEN_500K_1M',
+            'ABOVE_1M',
+        ];
+
+        const allowedSourcesOfFunds = [
+            'BUSINESS_INCOME',
+            'SALE_OF_ASSETS',
+            'INVESTMENT_RETURNS',
+            'REAL_ESTATE_SALE',
+            'INHERITANCE',
+            'PRIVATE_EQUITY_EXIT',
+            'CRYPTO_LIQUIDITY_EVENT',
+            'OTHER',
+        ];
+
+        const allowedRiskTolerances = ['LOW', 'MODERATE', 'HIGH'];
+
+        // Validate enums only if provided
+        if (employmentStatus && !allowedEmploymentStatuses.includes(employmentStatus)) {
+            return sendError(res, 'Invalid employment status', 'Bad Request', 400);
+        }
+        if (annualIncome && !allowedAnnualIncomes.includes(annualIncome)) {
+            return sendError(res, 'Invalid annual income', 'Bad Request', 400);
+        }
+        if (netWorth && !allowedNetWorths.includes(netWorth)) {
+            return sendError(res, 'Invalid net worth', 'Bad Request', 400);
+        }
+        if (expectedInvestedVolume && !allowedInvestedVolumes.includes(expectedInvestedVolume)) {
+            return sendError(res, 'Invalid expected invested volume', 'Bad Request', 400);
+        }
+        if (sourceOfFunds && !allowedSourcesOfFunds.includes(sourceOfFunds)) {
+            return sendError(res, 'Invalid source of funds', 'Bad Request', 400);
+        }
+        if (riskTolerance && !allowedRiskTolerances.includes(riskTolerance)) {
+            return sendError(res, 'Invalid risk tolerance', 'Bad Request', 400);
+        }
+
+        // Check if user and onboarding questionnaire exist
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            include: { onboardingQuestionnaire: true },
+        });
+
+        if (!user) {
+            return sendError(res, 'User not found', 'Not Found', 404);
+        }
+
+        if (!user.onboardingQuestionnaire) {
+            return sendError(
+                res,
+                'Onboarding questionnaire not found for user',
+                'Bad Request',
+                400
+            );
+        }
+
+        // Preserve existing proofOfFund URLs if not provided
+        const updatedData = {
+            employmentStatus: employmentStatus ?? user.onboardingQuestionnaire.employmentStatus,
+            annualIncome: annualIncome ?? user.onboardingQuestionnaire.annualIncome,
+            netWorth: netWorth ?? user.onboardingQuestionnaire.netWorth,
+            expectedInvestedVolume:
+                expectedInvestedVolume ?? user.onboardingQuestionnaire.expectedInvestedVolume,
+            sourceOfFunds: sourceOfFunds ?? user.onboardingQuestionnaire.sourceOfFunds,
+            riskTolerance: riskTolerance ?? user.onboardingQuestionnaire.riskTolerance,
+            proofOfFundBankStatementUrl:
+                proofOfFundBankStatementUrl ??
+                user.onboardingQuestionnaire.proofOfFundBankStatementUrl,
+            proofOfFundInvestmentStatementUrl:
+                proofOfFundInvestmentStatementUrl ??
+                user.onboardingQuestionnaire.proofOfFundInvestmentStatementUrl,
+        };
+
+        const updatedQuestionnaire = await prisma.onboardingQuestionnaire.update({
+            where: { id: user.onboardingQuestionnaire.id },
+            data: updatedData,
+        });
+
+        return sendSuccess(res, updatedQuestionnaire, 'Onboarding questionnaire updated successfully', 200);
+    } catch (error) {
+        logger.error('updateOnboardingQuestionnaire error:', error);
+        return sendError(res, error.message || "Internal Server Error", 'Failed to update Onboarding Questionnaire', 500);
+    }
+}
+
 export async function listZohoTickets(req, res) {
     try {
         const response = await api.get("/tickets?include=contacts,assignee,departments,team,isRead");

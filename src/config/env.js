@@ -5,6 +5,7 @@ dotenv.config();
 const env = {
     NODE_ENV: process.env.NODE_ENV || 'development',
     PORT: process.env.PORT || 3000,
+    APP_URL: 'https://devinvestor.prospera.global/dashboard',
     JWT_SECRET: process.env.JWT_SECRET || 'your-secret-key',
     JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
     DATABASE_URL: process.env.DATABASE_URL,
@@ -28,6 +29,12 @@ const env = {
     SUMSUB: {
         KYC_LEVEL_NAME: "prospera-investor-liveness-id-and-email",
         KYB_LEVEL_NAME: "basic-kyb-level",
+    },
+    CURRENCY_ISSUSING_PORTAL: {
+        APP_URL: 'https://devcip.prospera.global/dashboard',
+    },
+    ADMIN_PORTAL: {
+        APP_URL: 'https://adminstg.prospera.global/dashboard',
     },
 };
 

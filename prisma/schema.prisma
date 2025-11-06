@@ -20,7 +20,8 @@ model User {
   email                                      String                    @unique
   password                                   String
   isActive                                   Boolean                   @default(true)
-  role                                       Role                      @default(USER)
+  roleId                                     String?
+  role                                       Role?                     @relation(fields: [roleId], references: [id])
   createdAt                                  DateTime                  @default(now())
   updatedAt                                  DateTime                  @updatedAt
   lastLogin                                  DateTime?
@@ -40,10 +41,14 @@ model User {
   username                                   String?                   @unique
   userStatus                                 UserStatus?               @default(ACTIVE)
   AdminActionLog                             AdminActionLog[]
+  burningApproval                            BurningApproval[]
+  burningRequest                             BurningRequest[]
   cryptoWithdrawalRequest                    CryptoWithdrawalRequest[]
   depositAddresses                           DepositAddress[]
   earlyWithdrawalSessions                    EarlyWithdrawalSession[]
   LimitLog                                   LimitLog[]
+  mintingApprovals                           MintingApproval[]
+  mintingRequest                             MintingRequest[]
   NotificationSetting                        NotificationSetting?
   UserActionLog_UserActionLog_adminIdTousers UserActionLog[]           @relation("UserActionLog_adminIdTousers")
   UserActionLog                              UserActionLog[]
@@ -69,16 +74,22 @@ model User {
 }
 
 model UserProfile {
-  id                String    @id @default(cuid())
-  userId            String    @unique
-  dob               DateTime?
-  address           String?
-  state             String?
-  zipCode           Int?
-  kycStartedAt      DateTime?
-  sumsubApplicantId String?
-  country           String?
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  dob                DateTime?
+  address            String?
+  state              String?
+  zipCode            Int?
+  kycStartedAt       DateTime?
+  sumsubApplicantId  String?
+  country            String?
+  sumsubResponse     Json?
+  attempts           Int?               @default(1)
+  kycCompletedAt     DateTime?
+  sumsubReviewStatus String?
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationType   VerificationType?
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
 }
@@ -110,6 +121,33 @@ model OnboardingQuestionnaire {
   user                              User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("onboarding_questionnaires")
+}
+
+model Role {
+  id           String                    @id @default(cuid())
+  name         String                    @unique
+  description  String?
+  isDefault    Boolean                   @default(false)
+  isBank       Boolean                   @default(false) // :white_tick: NEW FIELD
+  status       RoleStatus                @default(ACTIVE)
+  permissions  Json?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  users        User[]
+  invitations  RoleInvitation[]          @relation("RoleToInvitations")
+  pendingUsers PendingUserRegistration[] @relation("RoleToPendingUser")
+}
+
+model RoleInvitation {
+  id        String       @id @default(cuid())
+  email     String
+  roleId    String
+  token     String       @unique
+  status    InviteStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  role      Role         @relation("RoleToInvitations", fields: [roleId], references: [id])
 }
 
 model PasswordChangeRequest {
@@ -163,6 +201,9 @@ model PendingUserRegistration {
   zohoAccountId     String?
   username          String?          @unique
   userStatus        UserStatus?      @default(ACTIVE)
+  roleId            String?
+  inviteToken       String?
+  role              Role?            @relation("RoleToPendingUser", fields: [roleId], references: [id])
 }
 
 model LoginSession {
@@ -173,7 +214,7 @@ model LoginSession {
   mfaVerified   Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  userAction    Boolean  @default(false)
+  userActionId  String?
 
   @@index([email])
 }
@@ -198,6 +239,7 @@ model SecurityQuestion {
   maxAnswerLength Int
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  isActive        Boolean  @default(true)
 }
 
 model UserCard {
@@ -265,9 +307,11 @@ model UserBankAccount {
   nostroBankswiftCode     String?
   nostroBankswiftFee      String?
   nostroBankAccountNumber String?
+  bankId                  String?
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   microDeposits           MicroDeposit[]
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bank                    Bank?                   @relation("BankToUserBankAccounts", fields: [bankId], references: [id])
 
   @@index([userId])
   @@index([userId, isDefault])
@@ -300,18 +344,21 @@ model MicroDeposit {
 }
 
 model SupportedToken {
-  id                String             @id @default(cuid())
-  symbol            String
-  name              String
-  logoUrl           String?
-  isActive          Boolean            @default(true)
-  code              String             @unique @map("code")
-  isDeleted         Boolean            @default(false)
-  depositAddresses  DepositAddress[]
-  cryptoHoldings    CryptoHolding[]
-  tokenNetworks     TokenNetwork[]
-  tokenPrices       TokenPrice[]
-  supportedNetworks SupportedNetwork[] @relation("TokenNetworks")
+  id                  String             @id @default(cuid())
+  symbol              String
+  name                String
+  logoUrl             String?
+  isActive            Boolean            @default(true)
+  code                String             @unique @map("code")
+  isDeleted           Boolean            @default(false)
+  isLocked            Boolean?           @default(false)
+  deletedAt           DateTime? // To store the actual deletion timestamp
+  deletionScheduledAt DateTime?
+  depositAddresses    DepositAddress[]
+  cryptoHoldings      CryptoHolding[]
+  tokenNetworks       TokenNetwork[]
+  tokenPrices         TokenPrice[]
+  supportedNetworks   SupportedNetwork[] @relation("TokenNetworks")
 
   @@map("supported_tokens")
 }
@@ -351,10 +398,15 @@ model SupportedCurrency {
   id                      String                  @id @default(cuid())
   code                    String                  @unique @map("code")
   name                    String
-  symbol                  String
+  symbol                  String?
   isActive                Boolean                 @default(true)
   logoUrl                 String?
   isDeleted               Boolean                 @default(false)
+  deletedAt               DateTime? // To store the actual deletion timestamp
+  deletionScheduledAt     DateTime?
+  burningRequest          BurningRequest[]
+  mintingRequest          MintingRequest[]
+  adminHoldings           AdminFiatHolding[]
   pricedAsCurrency        CurrencyPrice[]         @relation("PricedCurrency")
   usedAsReferenceCurrency CurrencyPrice[]         @relation("ReferenceCurrency")
   fiatHoldings            FiatHolding[]
@@ -633,7 +685,7 @@ model Staking {
 }
 
 model Country {
-  id        String        @id @default(uuid())
+  id        String        @id @default(cuid())
   name      String        @unique
   code      String?
   status    CountryStatus @default(ACTIVE)
@@ -643,7 +695,7 @@ model Country {
 }
 
 model State {
-  id        String        @id @default(uuid())
+  id        String        @id @default(cuid())
   name      String
   status    CountryStatus @default(ACTIVE)
   countryId String
@@ -654,7 +706,7 @@ model State {
 }
 
 model City {
-  id        String        @id @default(uuid())
+  id        String        @id @default(cuid())
   name      String
   status    CountryStatus @default(ACTIVE)
   stateId   String
@@ -664,7 +716,7 @@ model City {
 }
 
 model NotificationSetting {
-  userId             String   @id
+  userId             String   @id @default(cuid())
   email              String   @default("on")
   phone              String   @default("on")
   createdAt          DateTime @default(now())
@@ -693,7 +745,7 @@ model EarlyWithdrawalSession {
 }
 
 model AdminActionLog {
-  id          String   @id
+  id          String   @id @default(cuid())
   adminId     String
   actionType  String
   targetId    String?
@@ -704,7 +756,7 @@ model AdminActionLog {
 }
 
 model LimitConfig {
-  id               String           @id
+  id               String           @id @default(cuid())
   type             LimitType        @unique
   limitAmount      Float?
   timeWindowHrs    Int?
@@ -716,7 +768,7 @@ model LimitConfig {
 }
 
 model LimitLog {
-  id        String    @id
+  id        String    @id @default(cuid())
   adminId   String
   action    LogAction
   type      LimitType
@@ -727,16 +779,17 @@ model LimitLog {
 }
 
 model SeonApprovalRule {
-  id           String           @id
+  id           String           @id @default(cuid())
   approvalType SeonApprovalType
   minScore     Int
   maxScore     Int
   createdAt    DateTime         @default(now())
   updatedAt    DateTime
+  isActive     Boolean          @default(true)
 }
 
 model StakingConfig {
-  id                   String               @id
+  id                   String               @id @default(cuid())
   name                 String
   apr                  Float
   earlywithdrawAllowed Boolean              @default(true)
@@ -748,18 +801,20 @@ model StakingConfig {
 }
 
 model UserActionLog {
-  id                                 String   @id
+  id                                 String              @id @default(cuid())
   userId                             String
   action                             String
   reason                             String?
-  timestamp                          DateTime @default(now())
   adminId                            String
-  users_UserActionLog_adminIdTousers User     @relation("UserActionLog_adminIdTousers", fields: [adminId], references: [id], onDelete: Cascade)
-  users                              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt                          DateTime            @default(now())
+  status                             UserActionLogStatus
+  updatedAt                          DateTime            @updatedAt
+  users_UserActionLog_adminIdTousers User                @relation("UserActionLog_adminIdTousers", fields: [adminId], references: [id], onDelete: Cascade)
+  users                              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model logs {
-  id        String   @id
+  id        String   @id @default(cuid())
   tableName String
   action    String
   recordId  String
@@ -770,26 +825,166 @@ model logs {
 }
 
 model Bank {
-  id           String   @id @default(cuid())
-  name         String
-  country      String
-  headquarters String
-  branchName   String
-  swiftCode    String?  @unique
-  address      String?
-  openingHours String?
-  telephone    String?
-  email        String?  @unique
-  website      String?
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                    String            @id @default(cuid())
+  name                  String
+  country               String
+  headquarters          String
+  branchName            String
+  swiftCode             String?           @unique
+  address               String
+  openingHours          String?
+  email                 String?
+  website               String?
+  isActive              Boolean?          @default(true)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  abaNumber             String?
+  accountHolderName     String?
+  accountNumber         String?
+  accountType           String?
+  bicCode               String?
+  city                  String?
+  contactDesignation    String?
+  contactPerson         String?
+  currencyCode          String?
+  ibanNumber            String?
+  ibanPrefix            String?
+  ifscCode              String?
+  isNostroAccount       Boolean           @default(false)
+  isVerified            Boolean?          @default(false)
+  leiCode               String?
+  logoUrl               String?
+  nostroBankCountry     String?
+  nostroBankName        String?
+  nostroSwiftCode       String?
+  phone                 String?
+  postalCode            String?
+  regulatorId           String?
+  regulatorName         String?
+  routingNumber         String?
+  shortName             String?
+  sortCode              String?
+  state                 String?
+  supportedPaymentTypes String[]          @default(["WIRE", "ACH"])
+  timezone              String?
+  verificationDate      DateTime?
+  UserBankAccount       UserBankAccount[] @relation("BankToUserBankAccounts")
 }
 
-enum Role {
-  USER
-  ADMIN
-  MODERATOR
+model AdminFiatBanks {
+  id           String             @id @default(cuid())
+  name         String
+  bankCode     String?            @unique
+  country      String?
+  contactEmail String?
+  contactPhone String?
+  status       BankStatus         @default(ACTIVE)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  holdings     AdminFiatHolding[]
+
+  @@map("admin_fiat_banks")
+}
+
+model AdminFiatHolding {
+  id                   String            @id @default(cuid())
+  currencyId           String            @map("currency_id")
+  amount               Decimal           @default(0) @db.Decimal(36, 18)
+  applePayHoldings     Decimal           @default(0) @db.Decimal(36, 18)
+  banktransferHoldings Decimal           @default(0) @db.Decimal(36, 18)
+  cardHoldings         Decimal           @default(0) @db.Decimal(36, 18)
+  adminBankId          String            @map("admin_bank_id")
+  updatedAt            DateTime          @default(now()) @updatedAt
+  adminBank            AdminFiatBanks    @relation(fields: [adminBankId], references: [id], onDelete: Cascade)
+  currency             SupportedCurrency @relation(fields: [currencyId], references: [id])
+
+  @@unique([adminBankId, currencyId], name: "adminBankId_currencyId")
+  @@map("admin_fiat_holdings")
+}
+
+model ContractToken {
+  id            String   @id @default(cuid())
+  chainId       String
+  token_address String
+  decimals      String
+  network       String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model MintingRequest {
+  id                String            @id @default(cuid())
+  tokenAmount       Decimal
+  reserveType       String
+  chainType         String?
+  networkType       String?
+  description       String?
+  documentUrl       String?
+  requestedById     String
+  trnxHash          String?
+  trnxId            String?
+  createdAt         DateTime          @default(now())
+  submittedAt       DateTime?
+  updatedAt         DateTime          @updatedAt
+  status            MintingStatus     @default(PENDING)
+  expiryAt          DateTime?
+  approvals         MintingApproval[]
+  requestedBy       User              @relation(fields: [requestedById], references: [id])
+  supportedCurrency SupportedCurrency @relation(fields: [reserveType], references: [id])
+}
+
+model MintingApproval {
+  id               String         @id @default(cuid())
+  role             ApprovalRole
+  status           ApprovalStatus @default(PENDING)
+  comment          String?
+  approvedAt       DateTime?
+  mintingRequestId String
+  approvedById     String
+  approvedBy       User           @relation(fields: [approvedById], references: [id])
+  mintingRequest   MintingRequest @relation(fields: [mintingRequestId], references: [id])
+
+  @@index([mintingRequestId])
+  @@index([approvedById])
+}
+
+model BurningRequest {
+  id                String             @id @default(cuid())
+  tokenAmount       Decimal
+  reserveType       String?
+  chainType         String?
+  networkType       String?
+  burnReason        String?
+  documentUrl       String?
+  trnxHash          String?
+  trnxId            String?
+  requestedById     String
+  createdAt         DateTime           @default(now())
+  submittedAt       DateTime?
+  updatedAt         DateTime           @updatedAt
+  expiryAt          DateTime?
+  status            BurningStatus      @default(PENDING)
+  approvals         BurningApproval[]
+  requestedBy       User               @relation(fields: [requestedById], references: [id])
+  supportedCurrency SupportedCurrency? @relation(fields: [reserveType], references: [id])
+
+  @@index([requestedById])
+}
+
+model BurningApproval {
+  id               String         @id @default(cuid())
+  role             ApprovalRole
+  status           ApprovalStatus @default(PENDING)
+  comment          String?
+  approvedAt       DateTime?
+  burningRequestId String
+  approvedById     String
+  approvedBy       User           @relation(fields: [approvedById], references: [id])
+  burningRequest   BurningRequest @relation(fields: [burningRequestId], references: [id])
+
+  @@index([burningRequestId])
+  @@index([approvedById])
 }
 
 enum UserVerificationStatus {
@@ -824,6 +1019,7 @@ enum OtpPurpose {
   FIAT_WITHDRAWAL
   EARLY_WITHDRAWAL
   ADMIN_USER_ACTION
+  ONE_TIME_OTP
 }
 
 enum UserStatus {
@@ -1032,7 +1228,6 @@ enum TokenPurchaseStatus {
   COMPLETED
 }
 
-
 enum RewardClaimingType {
   MANUAL
   DIRECTLY_TO_ACCOUNT
@@ -1079,4 +1274,70 @@ enum StakingConfigStatus {
   ACTIVE
   INACTIVE
   DELETED
+}
+
+enum BankStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum VerificationType {
+  KYC
+  KYB
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  ON_HOLD
+  ACTION_REQUIRED
+  IN_REVIEW
+  RESET
+}
+
+enum UserActionLogStatus {
+  PENDING
+  COMPLETED
+}
+
+enum BurningStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum MintingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalRole {
+  BANK
+  AUDITOR
+  ADMIN
+}
+
+enum RoleStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+enum InviteStatus {
+  PENDING
+  JOINED
+  EXPIRED
+  VERIFIED
 }

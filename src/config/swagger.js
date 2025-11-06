@@ -28,12 +28,16 @@ Useful links:
         },
         servers: [
             {
-                url: 'http://localhost:8080/api/v1',
-                description: 'Local development server',
-            },
-            {
                 url: 'https://devinvestor.prospera.global/api/v1',
                 description: 'Staging server',
+            },
+            {
+                url: 'https://devapiinvestor.prospera.global/api/v1',
+                description: 'Staging server',
+            },
+            {
+                url: 'http://localhost:8080/api/v1',
+                description: 'Local development server',
             },
         ],
         tags: [

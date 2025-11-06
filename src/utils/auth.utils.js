@@ -4,8 +4,8 @@ import bcrypt from 'bcrypt';
 const accessSecret = process.env.JWT_SECRET;
 const refreshSecret = process.env.JWT_REFRESH_SECRET;
 
-export const generateAccessToken = (userId, role, timeZone, sessionId) => {
-    return jwt.sign({ userId, role, timeZone, sessionId }, process.env.JWT_SECRET, {
+export const generateAccessToken = (userId, roleId, timeZone, sessionId) => {
+    return jwt.sign({ userId, roleId, timeZone, sessionId }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRES_IN || '15m',
     });
 };
@@ -34,12 +34,15 @@ export function verifyRefreshToken(token) {
 }
 
 export function setCookie(res, name, value, options = {}) {
+    const isProduction = process.env.NODE_ENV === 'production';
+
     const defaultOptions = {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'Strict',
+        secure: isProduction, // only true in production
+        sameSite: isProduction ? 'None' : 'Lax', // cross-domain in prod, normal in local
         path: '/',
-        maxAge: 7 * 24 * 60 * 60 * 1000, // Default: 7 days
+        domain: isProduction ? '.prospera.global' : undefined, // omit for localhost
+        maxAge: 7 * 24 * 60 * 60, // 7 days (in seconds)
     };
 
     const cookieOptions = { ...defaultOptions, ...options };

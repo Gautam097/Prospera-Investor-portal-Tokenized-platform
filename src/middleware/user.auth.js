@@ -68,3 +68,20 @@ export default async function userAuth(req, res, next) {
         return sendError(res, error.message, 'Authentication failed', 401);
     }
 }
+
+export async function isUserFreezed(req, res, next) {
+    try {
+        const { userId } = req.user;
+        const user = await prisma.user.findUnique({ where: { id: userId } });
+        if (!user) {
+            return sendError(res, 'User not found', null, 401);
+        }
+        if (user.userStatus === "FREEZE") {
+            return sendError(res, 'User account is freezed. Please contact support.', null, 403);
+        }
+        next();
+    } catch (error) {
+        logger.error('User freeze check error:', error);
+        return sendError(res, 'User status check failed', error.message, 500);
+    }
+}

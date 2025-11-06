@@ -12,7 +12,8 @@ import {
   getDefaultPerferedCurrency,
   getTokenNetwork,
   getPusdTokenNetworkId,
-  getUserWallet
+  getUserWallet,
+  updateUserPusdWalletBalance
 } from '../../models/wallet.models.js';
 import { generateTxHash } from '../../utils/index.js';
 import { v4 as uuidv4 } from 'uuid'; // For generating referenceId if needed
@@ -731,16 +732,7 @@ export async function buyTokenFiat(req, res) {
       });
 
       // Update or create token holdings
-      await tx.tokenHoldings.upsert({
-        where: { userId },
-        create: {
-          userId,
-          liquidTokens: amountToken
-        },
-        update: {
-          liquidTokens: { increment: amountToken }
-        }
-      });
+      await updateUserPusdWalletBalance(userId, amountToken, 'ADD');
 
       return { fiatTransaction, tokenPurchase };
     }, {
@@ -921,16 +913,7 @@ export async function buyTokenCrypto(req, res) {
         }
       });
 
-      await tx.tokenHoldings.upsert({
-        where: { userId },
-        create: {
-          userId,
-          liquidTokens: amountToken.toFixed(8),
-        },
-        update: {
-          liquidTokens: { increment: amountToken.toFixed(8) },
-        }
-      });
+      await updateUserPusdWalletBalance(userId, amountToken, 'ADD');
 
       // Create email template
       const template = await createPurchaseNotificationTemplate(user.email, {

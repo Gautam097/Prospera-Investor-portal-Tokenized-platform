@@ -15,6 +15,7 @@ const env = {
     ZOHO_ACCESS_TOKEN: process.env.ZOHO_ACCESS_TOKEN,
     ZOHO_ORG_ID: process.env.ZOHO_ORG_ID,
     ZOHO_DESK_BASE_URL: process.env.ZOHO_DESK_BASE_URL,
+    ZOHO_HELP_CENTER_ID: process.env.ZOHO_HELP_CENTER_ID,
     ZOHO_DEPRTS:{
         SEON_REGISTER_DEPRT: "",
     },
@@ -23,6 +24,11 @@ const env = {
     PROSPERA_TOKEN_CODE: "PUSD",
     PROSPERA_NETWORK_CODE: "PUSD",
     DEFAULT_CURRENCY: "USD",
+    ACTIVE_BANK_CODE: "HSBC01",
+    SUMSUB: {
+        KYC_LEVEL_NAME: "prospera-investor-liveness-id-and-email",
+        KYB_LEVEL_NAME: "basic-kyb-level",
+    },
 };
 
 export default env;

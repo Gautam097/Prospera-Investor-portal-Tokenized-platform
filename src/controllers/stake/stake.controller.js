@@ -18,6 +18,7 @@ import env from '../../config/env.js';
 import dayjs from "dayjs";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter.js";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore.js";
+import { getProsperaToken, getTokenNetwork, getUserWallet } from '../../models/wallet.models.js';
 
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
@@ -206,28 +207,49 @@ export const createStakingForUser = async (req, res) => {
         const stakeId = await generateUniqueStakeId();
         const currentValue = amountToStake;
 
-        // Create staking entry in DB
-        const staking = await createStaking({
-            userId,
-            stakeId,
-            assetName: env.PROSPERA_TOKEN_CODE,
-            currentValue,
-            interestPeriod: config.name, // you can store config.name or config.id
-            amountToStake,
-            rewardClaiming,
-            stakeStartDate,
-            stakeEndDate,
-            estAPY,
-            estimatedInterests,
-        });
+        // 🔹 Fetch PUSD token & network
+        const { token, network } = await getProsperaToken();
+        const tokenNetwork = await getTokenNetwork(token.id, network.id);
+        const userWallet = await getUserWallet(userId, tokenNetwork.id);
 
-        // Update token holdings after staking
-        await prisma.tokenHoldings.update({
-            where: { userId },
-            data: {
-                liquidTokens: new Decimal(tokenHoldings.liquidTokens).minus(amountToStake),
-                stakedTokens: new Decimal(tokenHoldings.stakedTokens).plus(amountToStake),
-            },
+        if (!userWallet) {
+            throw new Error("User PUSD wallet not found");
+        }
+
+        // Create staking entry in DB
+        const staking = await prisma.$transaction(async (tx) => {
+            // Create staking entry
+            const newStake = await createStaking({
+                userId,
+                stakeId,
+                assetName: env.PROSPERA_TOKEN_CODE,
+                currentValue,
+                interestPeriod: config.name,
+                amountToStake,
+                rewardClaiming,
+                stakeStartDate,
+                stakeEndDate,
+                estAPY,
+                estimatedInterests,
+            });
+
+            // Update token holdings
+            await tx.tokenHoldings.update({
+                where: { userId },
+                data: {
+                    liquidTokens: new Decimal(tokenHoldings.liquidTokens).minus(amountToStake),
+                    stakedTokens: new Decimal(tokenHoldings.stakedTokens).plus(amountToStake),
+                },
+            });
+
+            // 🔹 Update wallet balance (subtract staked amount)
+            const newBalance = new Decimal(userWallet.amount).sub(new Decimal(amountToStake));
+            await tx.wallet.update({
+                where: { id: userWallet.id },
+                data: { amount: newBalance.toFixed() },
+            });
+
+            return newStake;
         });
 
         return sendSuccess(res, staking, 'Staking created successfully', 201);
@@ -1317,6 +1339,22 @@ export async function proceedWithEarlyWithdrawal(req, res) {
                     liquidTokens: { increment: netWithdrawable },
                     stakedTokens: { decrement: earlyWithdrawalAmount }
                 }
+            });
+
+            // 🔹 Fetch PUSD token & network (assumes helper functions exist)
+            const { token, network } = await getProsperaToken();
+            const tokenNetwork = await getTokenNetwork(token.id, network.id);
+            const userWallet = await getUserWallet(userId, tokenNetwork.id);
+
+            if (!userWallet) {
+                throw new Error("User PUSD wallet not found");
+            }
+
+            // 🔹 Update wallet balance directly
+            const newBalance = new Decimal(userWallet.amount).add(netWithdrawable);
+            await tx.wallet.update({
+                where: { id: userWallet.id },
+                data: { amount: newBalance.toFixed() },
             });
 
             return { updatedStake, updatedHoldings };

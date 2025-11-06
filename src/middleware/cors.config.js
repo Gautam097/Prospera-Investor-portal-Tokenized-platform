@@ -1,5 +1,6 @@
 const allowedOrigins = [
     'http://localhost:3000',
+    'https://devapiinvestor.prospera.global',
     'https://devinvestor.prospera.global',
     'https://prospera.global',
 ];

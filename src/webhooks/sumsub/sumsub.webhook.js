@@ -1,3 +1,5 @@
+import jwt from 'jsonwebtoken';
+import env from "../../config/env.js";
 import prisma from "../../lib/prisma.js";
 import { sendError, sendSuccess } from "../../utils/sendResponse.js";
 import logger from "../../utils/winston.logger.js";
@@ -50,6 +52,7 @@ export async function sumsubKYBWebhook(req, res) {
                     updateData.kycCompletedAt = new Date();
                     userVerificationStatus = "KYB_VERIFIED";
                 } else if (answer === "RED") {
+                    updateData.attempts = userProfile.attempts + 1;
                     updateData.verificationStatus = "REJECTED";
                     updateData.sumsubReviewStatus = "RED";
                     userVerificationStatus = "PENDING";
@@ -164,6 +167,7 @@ export async function sumsubKYCWebhook(req, res) {
                     updateData.kycCompletedAt = new Date();
                     userVerificationStatus = "KYC_VERIFIED";
                 } else if (answer === "RED") {
+                    updateData.attempts = userProfile.attempts + 1;
                     updateData.verificationStatus = "REJECTED";
                     updateData.sumsubReviewStatus = "RED";
                     userVerificationStatus = "PENDING";
@@ -246,5 +250,47 @@ export async function sumsubKYCWebhook(req, res) {
     } catch (error) {
         logger.error('sumsubKYCWebhook error:', error);
         return sendError(res, error.message, 'Webhook handling failed', 500);
+    }
+}
+
+export async function sumSubRedirect(req, res) {
+    try {
+        const { jwt: token } = req.query;
+        if (!token) {
+            return res.status(400).json({ error: 'Missing jwt query param' });
+        }
+
+        const decoded = jwt.decode(token);
+        if (!decoded?.sub) {
+            return res.status(400).json({ error: 'Invalid or missing applicantId in token' });
+        }
+
+        const externalUserId = decoded.sub;
+        console.log('🔹 Fetching applicant from Sumsub:', externalUserId);
+
+        const user = await prisma.user.findUnique({
+            where: { id: externalUserId },
+            include: { role: true },
+        });
+
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        let redirectUrl = '';
+        if (user?.role?.name === 'CIP') {
+            redirectUrl = env.CURRENCY_ISSUSING_PORTAL.APP_URL;
+        }
+        else if (user?.role?.name === 'ADMIN') {
+            redirectUrl = env.ADMIN_PORTAL.APP_URL;
+        }
+        else {
+            redirectUrl = env.APP_URL
+        }
+
+        return res.redirect(302, redirectUrl);
+    } catch (error) {
+        logger.error('sumSubRedirect error:', error);
+        return sendError(res, error.message, 'Redirect handling failed', 500);
     }
 }

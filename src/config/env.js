@@ -31,10 +31,10 @@ const env = {
         KYB_LEVEL_NAME: "basic-kyb-level",
     },
     CURRENCY_ISSUSING_PORTAL: {
-        APP_URL: 'https://devcip.prospera.global/dashboard',
+        APP_URL: 'https://devcip.prospera.global/verifying-profile',
     },
     ADMIN_PORTAL: {
-        APP_URL: 'https://adminstg.prospera.global/dashboard',
+        APP_URL: 'https://adminstg.prospera.global/verifying-profile',
     },
 };
 

@@ -182,10 +182,10 @@ export async function registerInit(req, res) {
             return sendError(res, 'User already exists', 'Conflict', 409);
         }
 
-        const existingPhoneNumberUser = await prisma.user.findFirst({ where: { phoneNumber } });
-        if (existingPhoneNumberUser) {
-            return sendError(res, 'User already exists', 'Conflict', 409);
-        }
+        // const existingPhoneNumberUser = await prisma.user.findFirst({ where: { phoneNumber } });
+        // if (existingPhoneNumberUser) {
+        //     return sendError(res, 'User already exists', 'Conflict', 409);
+        // }
 
         if (!validatePassword(password)) {
             return sendError(

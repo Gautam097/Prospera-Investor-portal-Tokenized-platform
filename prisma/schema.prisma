@@ -20,8 +20,6 @@ model User {
   email                                      String                    @unique
   password                                   String
   isActive                                   Boolean                   @default(true)
-  roleId                                     String?
-  role                                       Role?                     @relation(fields: [roleId], references: [id])
   createdAt                                  DateTime                  @default(now())
   updatedAt                                  DateTime                  @updatedAt
   lastLogin                                  DateTime?
@@ -40,6 +38,8 @@ model User {
   zohoAccountId                              String?
   username                                   String?                   @unique
   userStatus                                 UserStatus?               @default(ACTIVE)
+  roleId                                     String?
+  registrationType                           RegistrationType?         @default(DIRECT)
   AdminActionLog                             AdminActionLog[]
   burningApproval                            BurningApproval[]
   burningRequest                             BurningRequest[]
@@ -68,6 +68,7 @@ model User {
   profile                                    UserProfile?
   securityQuestions                          UserSecurityQuestion[]
   preferredCurrency                          SupportedCurrency?        @relation("UserPreferredCurrency", fields: [preferredCurrencyId], references: [id])
+  role                                       Role?                     @relation(fields: [roleId], references: [id])
 
   @@index([email])
   @@map("users")
@@ -124,30 +125,31 @@ model OnboardingQuestionnaire {
 }
 
 model Role {
-  id           String                    @id @default(cuid())
-  name         String                    @unique
-  description  String?
-  isDefault    Boolean                   @default(false)
-  isBank       Boolean                   @default(false) // :white_tick: NEW FIELD
-  status       RoleStatus                @default(ACTIVE)
-  permissions  Json?
-  createdAt    DateTime                  @default(now())
-  updatedAt    DateTime                  @updatedAt
-  users        User[]
-  invitations  RoleInvitation[]          @relation("RoleToInvitations")
-  pendingUsers PendingUserRegistration[] @relation("RoleToPendingUser")
+  id             String                    @id @default(cuid())
+  name           String                    @unique
+  description    String?
+  isDefault      Boolean                   @default(false)
+  status         RoleStatus                @default(ACTIVE)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  isBank         Boolean                   @default(false)
+  pendingUsers   PendingUserRegistration[] @relation("RoleToPendingUser")
+  invitations    RoleInvitation[]          @relation("RoleToInvitations")
+  RolePermission RolePermission[]
+  users          User[]
 }
 
 model RoleInvitation {
-  id        String       @id @default(cuid())
-  email     String
-  roleId    String
-  token     String       @unique
-  status    InviteStatus @default(PENDING)
-  expiresAt DateTime
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-  role      Role         @relation("RoleToInvitations", fields: [roleId], references: [id])
+  id             String           @id @default(cuid())
+  email          String
+  roleId         String
+  token          String           @unique
+  status         InviteStatus     @default(PENDING)
+  expiresAt      DateTime
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  role           Role             @relation("RoleToInvitations", fields: [roleId], references: [id])
+  RolePermission RolePermission[]
 }
 
 model PasswordChangeRequest {
@@ -201,8 +203,9 @@ model PendingUserRegistration {
   zohoAccountId     String?
   username          String?          @unique
   userStatus        UserStatus?      @default(ACTIVE)
-  roleId            String?
   inviteToken       String?
+  roleId            String?
+  registrationType  RegistrationType @default(DIRECT)
   role              Role?            @relation("RoleToPendingUser", fields: [roleId], references: [id])
 }
 
@@ -310,8 +313,8 @@ model UserBankAccount {
   bankId                  String?
   fiatwithdrawalRequests  FiatWithdrawalRequest[]
   microDeposits           MicroDeposit[]
-  user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   bank                    Bank?                   @relation("BankToUserBankAccounts", fields: [bankId], references: [id])
+  user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([userId, isDefault])
@@ -352,7 +355,7 @@ model SupportedToken {
   code                String             @unique @map("code")
   isDeleted           Boolean            @default(false)
   isLocked            Boolean?           @default(false)
-  deletedAt           DateTime? // To store the actual deletion timestamp
+  deletedAt           DateTime?
   deletionScheduledAt DateTime?
   depositAddresses    DepositAddress[]
   cryptoHoldings      CryptoHolding[]
@@ -402,7 +405,7 @@ model SupportedCurrency {
   isActive                Boolean                 @default(true)
   logoUrl                 String?
   isDeleted               Boolean                 @default(false)
-  deletedAt               DateTime? // To store the actual deletion timestamp
+  deletedAt               DateTime?
   deletionScheduledAt     DateTime?
   burningRequest          BurningRequest[]
   mintingRequest          MintingRequest[]
@@ -789,15 +792,18 @@ model SeonApprovalRule {
 }
 
 model StakingConfig {
-  id                   String               @id @default(cuid())
-  name                 String
-  apr                  Float
-  earlywithdrawAllowed Boolean              @default(true)
-  minAmount            Float
-  lockPeriod           Int
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime
-  status               StakingConfigStatus? @default(INACTIVE)
+  id                          String               @id @default(cuid())
+  name                        String
+  apr                         Float
+  earlywithdrawAllowed        Boolean              @default(false)
+  minAmount                   Float
+  lockPeriod                  Int
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime
+  status                      StakingConfigStatus? @default(INACTIVE)
+  interestPayoutPeriod        Float?
+  withdrawalPenaltyPercentage Float?
+  withdrawalTimeThreshold     String?
 }
 
 model UserActionLog {
@@ -904,13 +910,13 @@ model AdminFiatHolding {
 
 model ContractToken {
   id            String   @id @default(cuid())
-  chainId       String
-  token_address String
   decimals      String
   network       String
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  chainId       String
+  token_address String
 }
 
 model MintingRequest {
@@ -985,6 +991,28 @@ model BurningApproval {
 
   @@index([burningRequestId])
   @@index([approvedById])
+}
+
+model Permission {
+  id             String           @id
+  name           String           @unique
+  description    String?
+  isActive       Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime
+  RolePermission RolePermission[]
+}
+
+model RolePermission {
+  id               String          @id
+  roleId           String
+  permissionId     String
+  roleInvitationId String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime
+  Permission       Permission      @relation(fields: [permissionId], references: [id])
+  Role             Role            @relation(fields: [roleId], references: [id])
+  RoleInvitation   RoleInvitation? @relation(fields: [roleInvitationId], references: [id])
 }
 
 enum UserVerificationStatus {
@@ -1340,4 +1368,9 @@ enum InviteStatus {
   JOINED
   EXPIRED
   VERIFIED
+}
+
+enum RegistrationType {
+  DIRECT
+  INVITED
 }

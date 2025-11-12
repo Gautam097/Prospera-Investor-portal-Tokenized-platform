@@ -543,3 +543,147 @@ The Prospera Team
 	// TODO: actually send via your email service here
 	return { subject, textBody, htmlBody };
 }
+
+export async function createWelcomeEmailTemplate(name) {
+	const subject = `Welcome to Prospera`;
+
+	const textBody = `Dear ${name},
+
+You’ve successfully registered with Prospera. Your secure digital wallet is now ready.
+
+Access your dashboard and start exploring.
+
+Best Regards,
+Prospera Team
+`;
+
+	const htmlBody = `
+  <!DOCTYPE html>
+  <html>
+  <head>
+      <style>
+          p {
+              margin: 0;
+              font-size: 14px;
+              line-height: 24px;
+              font-weight: 400;
+              color: #333333;
+          }
+          p + p {
+              margin-top: 15px;
+          }
+      </style>
+  </head>
+  <body style="background-color: #F6F8FC;">
+      <table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+          <tbody>
+              <!-- Header -->
+              <tr>
+                  <td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+                      <table style="width: 100%; border-collapse: collapse;">
+                          <tbody>
+                              <tr>
+                                  <td style="width: 100%; text-align:center;">
+                                      <a href="https://prospera.com" style="display: inline-block;">
+                                          <img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;" alt="Prospera Logo">
+                                      </a>
+                                  </td>
+                              </tr>
+                          </tbody>
+                      </table>
+                  </td>
+              </tr>
+              
+              <!-- Title -->
+              <tr>
+                  <td style="width: 100%; padding: 30px 50px; text-align: center;">
+                      <p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+                          Registration Complete: <br> Welcome to Prospera
+                      </p>
+                  </td>
+              </tr>
+
+              <!-- Image -->
+              <tr>
+                  <td style="width: 100%; text-align:center; padding: 10px 50px;">
+                      <img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/register-complete-media.png" style="max-width: 450px; height: auto;" alt="Registration Complete">
+                  </td>
+              </tr>
+
+              <!-- Content -->
+              <tr>
+                  <td style="width: 100%; padding: 20px 150px;">
+                      <table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+                          <tbody>
+                              <tr>
+                                  <td style="width: 100%;">
+                                      <p style="font-size: 22px; font-weight: 400; line-height: 30px; color: #000;">
+                                          Dear <b>${name},</b>
+                                      </p>
+                                      <p>
+                                          You’ve successfully registered with Prospera. Your secure digital wallet is now ready.
+                                      </p>
+                                      <div style="max-width:420px; margin: 20px auto; padding: 20px 0; background: #fff; border: 1px solid #D9D9D9; border-radius: 12px;">
+                                          <p style="margin-bottom: 10px;">Access your dashboard here</p>
+                                          <a target="_blank" href="https://prospera.com/login" style="display: inline-block; text-decoration:none; text-align: center; padding: 12px 30px; background: #005C4D; border-radius: 8px; font-size: 14px; font-weight: 400; color: #fff; text-transform: capitalize; letter-spacing: 0.5px;">Log in</a>
+                                      </div>
+                                      <p>
+                                          Need help or have questions? Contact support anytime.
+                                      </p>
+                                  </td>
+                              </tr>
+                          </tbody>
+                      </table>
+                  </td>
+              </tr>
+
+              <!-- Signature -->
+              <tr>
+                  <td style="width: 100%; padding: 30px 50px; text-align:center;">
+                      <p style="font-size:16px; font-weight: 400;">Best Regards</p>
+                      <p style="margin: 0; font-size:16px; color:#005C4D; font-weight: bold;">Prospera Team</p>
+                  </td>
+              </tr>
+
+              <!-- Footer -->
+              <tr>
+                  <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                      <ul style="margin: 0; padding: 0; list-style: none; text-align: center;">
+                          <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;">
+                              <a href="https://prospera.com/privacy-policy" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a>
+                          </li>
+                          <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;">
+                              <a href="https://prospera.com/help-center" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a>
+                          </li>
+                          <li style="display: inline-block; line-height: 1; padding: 0 15px;">
+                              <a href="https://prospera.com/terms" style="text-decoration: none; font-size:14px; color: #426474;">Terms of Service</a>
+                          </li>
+                      </ul>
+                  </td>
+              </tr>
+              <tr>
+                  <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                      <table style="width: 100%; border-collapse: collapse;">
+                          <tbody>
+                              <tr>
+                                  <td style="width: 60%; text-align: left; padding: 15px;">
+                                      <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;">
+                                          © copyright 2025 
+                                          <a href="https://prospera.com" style="color:#fff; text-decoration: underline;">prospera.com</a> 
+                                          All Rights Reserved
+                                      </p>
+                                  </td>
+                                  <td style="width: 40%;"></td>
+                              </tr>
+                          </tbody>
+                      </table>
+                  </td>
+              </tr>
+          </tbody>
+      </table>
+  </body>
+  </html>
+  `;
+
+	return { subject, textBody, htmlBody };
+}

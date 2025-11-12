@@ -1763,6 +1763,20 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
 
         await createUserVault(user.id);
 
+        // Here I am sending Welcome Email to the user 
+        const welcomeEmailResult = await sendOTPByEmail(
+            user.email,
+            null,            // otp not needed
+            null,            // expiresAt not needed
+            'WELCOME',       // purpose
+            null,            // timezone not required here
+            user.name        // pass name here
+        );
+
+        if (!welcomeEmailResult.success) {
+            console.error('Failed to send welcome email:', welcomeEmailResult.error);
+        }
+
         return sendSuccess(
             res,
             {

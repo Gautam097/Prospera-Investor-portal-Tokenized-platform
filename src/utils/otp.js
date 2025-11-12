@@ -1,5 +1,5 @@
 import { sendEmail } from '../services/email/index.js';
-import { createCryptoWithdrawalOtpTemplate, createFiatWithdrawalOtpTemplate, createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createNewEmailOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate, createEarlyWithdrawalTemplate } from '../services/email/templates/index.js';
+import {createWelcomeEmailTemplate, createCryptoWithdrawalOtpTemplate, createFiatWithdrawalOtpTemplate, createForgotPasswordOtpTemplate, createLoginOtpTemplate, createMfaUpdateOtpTemplate, createNewEmailOtpTemplate, createPasswordResetOtpTemplate, createRegistrationEmailOtpTemplate, createEarlyWithdrawalTemplate } from '../services/email/templates/index.js';
 import { sendMessage } from '../services/twilio/twilio.js';
 import prisma from '../lib/prisma.js';
 import { convertUTCToTimezone } from './index.js';
@@ -32,7 +32,7 @@ export function generateOTP(length = 6) {
         .slice(0, length);
 }
 
-export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER', timezone = 'UTC') {
+export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER', timezone = 'UTC', name = '') {
     try {
         console.log(`Sending OTP ${otp} to ${email} for ${purpose}`);
 
@@ -62,6 +62,10 @@ export async function sendOTPByEmail(email, otp, expiresAt, purpose = 'REGISTER'
                 break;
             case 'EARLY_WITHDRAWAL': 
                 template = await createEarlyWithdrawalTemplate(otp, expiresAt);
+                break;
+            case 'WELCOME': 
+                template = await createWelcomeEmailTemplate(name);
+                break;
             case 'REGISTER':
             default:
                 template = await createRegistrationEmailOtpTemplate(otp, expiresAt, timezone);

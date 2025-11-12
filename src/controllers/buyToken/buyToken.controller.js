@@ -505,26 +505,21 @@ export async function initiateBuyToken(req, res) {
   try {
     const { userId } = req.user;
     const { tokenId, networkId, amountToken } = req.body;
-
     if (!tokenId || !networkId || !amountToken) {
       return sendError(res, "Missing fields", "Bad Request", 400);
     }
-
     if (isNaN(amountToken) || parseFloat(amountToken) <= 0) {
       return sendError(res, "Invalid amount", "Bad Request", 400);
     }
-
     // 1. Validate tokenNetwork
     const tokenNetwork = await prisma.tokenNetwork.findUnique({
       where: { tokenId_networkId: { tokenId: tokenId, networkId: networkId } },
       include: { token: true, network: true },
     });
     console.log("tokenNetwork =====>>>>>", tokenNetwork)
-
     if (!tokenNetwork) {
       throw new Error(`TokenNetwork not found for id: ${tokenId}`);
     }
-
     // 2. Get user vault
     const userVault = await prisma.userVault.findUnique({
       where: { userId },
@@ -532,7 +527,6 @@ export async function initiateBuyToken(req, res) {
     if (!userVault) {
       throw new Error("User vault not found for this user");
     }
-
     console.log("user vault 712 ====>>", userVault);
     // 3. Create Fireblocks deposit address (unique for this purchase)
     const fbDeposit = await fireblocks.generateNewAddress(
@@ -541,13 +535,10 @@ export async function initiateBuyToken(req, res) {
       `Deposit address for token purchase`,
       `buy-${userId}-${Date.now()}`
     );
-
     console.log("Generated address:", fbDeposit);
-
     if (!fbDeposit?.address) {
       return sendError(res, "Failed to create deposit address", "Fireblocks Error", 500);
     }
-
     // 4. Create pending purchase record
     const purchase = await prisma.tokenPurchase.create({
       data: {
@@ -558,7 +549,6 @@ export async function initiateBuyToken(req, res) {
         depositAddress: fbDeposit.address,
       },
     });
-
     return sendSuccess(res, {
       purchaseId: purchase.id,
       depositAddress: fbDeposit.address,
@@ -570,6 +560,7 @@ export async function initiateBuyToken(req, res) {
     return sendError(res, "Server Error", "Failed to initiate buy token", 500);
   }
 }
+
 
 export async function buyTokenFiat(req, res) {
   try {

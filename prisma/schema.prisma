@@ -88,7 +88,7 @@ model UserProfile {
   attempts           Int?               @default(1)
   kycCompletedAt     DateTime?
   sumsubReviewStatus String?
-  verificationStatus VerificationStatus @default(PENDING)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
   verificationType   VerificationType?
   user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 

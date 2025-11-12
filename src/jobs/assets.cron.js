@@ -8,6 +8,6 @@ cron.schedule("*/15 * * * *", async () => {
 });
 
 
-cron.schedule("0 0 * * *", async () => {
-    await updateTokenListings();
-});
+// cron.schedule("0 0 * * *", async () => {
+//     await updateTokenListings();
+// });

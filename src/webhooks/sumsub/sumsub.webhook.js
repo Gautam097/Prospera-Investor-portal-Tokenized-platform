@@ -3,7 +3,7 @@ import env from "../../config/env.js";
 import prisma from "../../lib/prisma.js";
 import { sendError, sendSuccess } from "../../utils/sendResponse.js";
 import logger from "../../utils/winston.logger.js";
-
+import { getBeneficiaryAndCompanyApplicants } from "../../services/sumsub/index.js";
 
 export async function sumsubKYBWebhook(req, res) {
     try {
@@ -52,7 +52,6 @@ export async function sumsubKYBWebhook(req, res) {
                     updateData.kycCompletedAt = new Date();
                     userVerificationStatus = "KYB_VERIFIED";
                 } else if (answer === "RED") {
-                    updateData.attempts = userProfile.attempts + 1;
                     updateData.verificationStatus = "REJECTED";
                     updateData.sumsubReviewStatus = "RED";
                     userVerificationStatus = "PENDING";
@@ -87,7 +86,6 @@ export async function sumsubKYBWebhook(req, res) {
                 updateData.verificationStatus = "RESET";
                 updateData.sumsubReviewStatus = null;
                 updateData.kycCompletedAt = null;
-                updateData.attempts = userProfile.attempts + 1; // each reset counts as new attempt
                 userVerificationStatus = "PENDING";
                 break;
 
@@ -167,7 +165,6 @@ export async function sumsubKYCWebhook(req, res) {
                     updateData.kycCompletedAt = new Date();
                     userVerificationStatus = "KYC_VERIFIED";
                 } else if (answer === "RED") {
-                    updateData.attempts = userProfile.attempts + 1;
                     updateData.verificationStatus = "REJECTED";
                     updateData.sumsubReviewStatus = "RED";
                     userVerificationStatus = "PENDING";
@@ -206,7 +203,6 @@ export async function sumsubKYCWebhook(req, res) {
                 updateData.verificationStatus = "RESET";
                 updateData.sumsubReviewStatus = null;
                 updateData.kycCompletedAt = null;
-                updateData.attempts = userProfile.attempts + 1;
                 userVerificationStatus = "UNVERIFIED";
                 break;
 
@@ -265,8 +261,25 @@ export async function sumSubRedirect(req, res) {
             return res.status(400).json({ error: 'Invalid or missing applicantId in token' });
         }
 
-        const externalUserId = decoded.sub;
-        console.log('🔹 Fetching applicant from Sumsub:', externalUserId);
+        const applicantId = decoded.sub;
+        let externalUserId = applicantId;
+        console.log('🔹 Fetching applicant from Sumsub:', applicantId);
+
+        // Handle associated-party / beneficiary flow
+        if (applicantId.startsWith('beneficiary-')) {
+            console.log('🔹 Beneficiary flow detected...');
+
+            // Fetch both beneficiary and parent company data from Sumsub
+            const applicantData = await getBeneficiaryAndCompanyApplicants(applicantId);
+            const { beneficiary, company } = applicantData || {};
+
+            if (beneficiary && company?.id) {
+                externalUserId = company.externalUserId; // parent company applicantId
+                console.log('🔹 Found parent applicantId:', externalUserId);
+            } else {
+                return res.status(400).json({ error: 'Parent company not found for beneficiary' });
+            }
+        }
 
         const user = await prisma.user.findUnique({
             where: { id: externalUserId },

@@ -51,7 +51,7 @@ export async function createApplicant(userId) {
             throw new Error(`User with ID ${userId} not found in database.`);
         }
 
-        if( userData.profile?.sumsubApplicantId ) {
+        if (userData.profile?.sumsubApplicantId) {
             return {
                 success: true,
                 status: 200,
@@ -465,4 +465,67 @@ export async function reGenerateKyb(companyId) {
 
     console.error('reGenerateKyb: Failed to get KYB SDK link', response);
     return null;
+}
+
+export async function getBeneficiaryAndCompanyApplicants(externalUserId) {
+    // Step 1: Fetch Beneficiary Applicant
+    const beneficiaryUrlPath = `/resources/applicants/-;externalUserId=${encodeURIComponent(externalUserId)}/one`;
+    const beneficiaryHeaders = {
+        ...createSignature(beneficiaryUrlPath, 'GET'),
+        Accept: 'application/json',
+    };
+
+    try {
+        const beneficiaryResponse = await fetch(SUMSUB_BASE_URL + beneficiaryUrlPath, {
+            method: 'GET',
+            headers: beneficiaryHeaders,
+        });
+
+        const beneficiaryData = await beneficiaryResponse.json();
+
+        if (!beneficiaryResponse.ok) {
+            console.error('❌ Sumsub Beneficiary Fetch Error:', beneficiaryData);
+            throw new Error(`Sumsub Error: ${beneficiaryResponse.status} ${JSON.stringify(beneficiaryData)}`);
+        }
+
+        console.log('✅ Retrieved Beneficiary from Sumsub:', beneficiaryData);
+
+        // Step 2: Extract company applicantId (if exists)
+        const companyApplicantId = beneficiaryData?.memberOf?.[0]?.applicantId;
+        if (!companyApplicantId) {
+            console.warn('⚠️ No company applicant found in memberOf for this beneficiary.');
+            return { beneficiary: beneficiaryData, company: null };
+        }
+
+        // Step 3: Fetch Company Applicant
+        const companyUrlPath = `/resources/applicants/${companyApplicantId}/one`;
+        const companyHeaders = {
+            ...createSignature(companyUrlPath, 'GET'),
+            Accept: 'application/json',
+        };
+
+        const companyResponse = await fetch(SUMSUB_BASE_URL + companyUrlPath, {
+            method: 'GET',
+            headers: companyHeaders,
+        });
+
+        const companyData = await companyResponse.json();
+
+        if (!companyResponse.ok) {
+            console.error('❌ Sumsub Company Fetch Error:', companyData);
+            throw new Error(`Sumsub Error: ${companyResponse.status} ${JSON.stringify(companyData)}`);
+        }
+
+        console.log('🏢 Retrieved Company Applicant from Sumsub:', companyData);
+
+        // Step 4: Return both
+        return {
+            beneficiary: beneficiaryData,
+            company: companyData,
+        };
+
+    } catch (error) {
+        console.error('❌ getBeneficiaryAndCompanyApplicants Error:', error.message);
+        throw error;
+    }
 }

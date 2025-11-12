@@ -1886,7 +1886,12 @@ export async function startKycRedirect(req, res) {
             return sendError(res, 'Invalid user type', 'Bad Request', 400);
         }
 
-        // If user is UNVERIFIED, update to PENDING and log start time
+        // Prepare profile update data
+        const profileUpdateData = {
+            attempts: { increment: 1 }, // ✅ increment attempt count by +1
+        };
+
+        // If user is UNVERIFIED, mark as PENDING and record start time
         if (user.verficationStatus === 'UNVERIFIED') {
             await prisma.user.update({
                 where: { id: userId },
@@ -1894,8 +1899,19 @@ export async function startKycRedirect(req, res) {
                     verficationStatus: 'PENDING',
                     profile: {
                         update: {
+                            ...profileUpdateData,
                             kycStartedAt: new Date(),
                         },
+                    },
+                },
+            });
+        } else {
+            // If already PENDING or FAILED, just increment attempts
+            await prisma.user.update({
+                where: { id: userId },
+                data: {
+                    profile: {
+                        update: profileUpdateData,
                     },
                 },
             });

@@ -7,8 +7,8 @@ import userAuth from '../../../middleware/user.auth.js';
 import { bankAccountSeonMiddleware, cardSeonMiddleware, sanitizeBankInput, validateBankAccountData } from '../../../middleware/bank.middleware.js';
 
 // POST ROUTES
-router.route('/card/new').post(userAuth, cardSeonMiddleware, PaymentMethodController.addUserCard);
-router.route('/bank-account/new').post(userAuth, validateBankAccountData, sanitizeBankInput, bankAccountSeonMiddleware, PaymentMethodController.addUserBankAccount);
+router.route('/card/new').post(userAuth, PaymentMethodController.addUserCard);
+router.route('/bank-account/new').post(userAuth, validateBankAccountData, sanitizeBankInput, PaymentMethodController.addUserBankAccount);
 
 // GET ROUTES
 router.route('/card').get(userAuth, PaymentMethodController.getUserCards);

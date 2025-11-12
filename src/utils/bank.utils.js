@@ -175,10 +175,10 @@ export async function validateBankAccountData(data) {
 export async function validateBankAccountTrnxData(data) {
     if (!data) return false;
 
-    const score = getRandomSeonScore();
-    if (score < 80) {
-        return { valid: false, message: `Bank account Seon security score is too low: ${score}` };
-    }
+    // const score = getRandomSeonScore();
+    // if (score < 80) {
+    //     return { valid: false, message: `Bank account Seon security score is too low: ${score}` };
+    // }
 
     const requiredBaseFields = [
         "bankName",

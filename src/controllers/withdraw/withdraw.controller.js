@@ -3218,7 +3218,7 @@ export async function verifyFiatWithdrawalEmailOtp(req, res) {
 
             extraData.transaction = transaction;
 
-            message = "Email and MFA both verified. Ready for admin approval.";
+            message = "Email and MFA both verified.";
         } else {
             message = updatedWithdrawal.mfaVerified
                 ? "Email verified successfully. MFA already verified."
@@ -3563,7 +3563,7 @@ export async function verifyFiatWithdrawalMfa(req, res) {
 
             extraData.transaction = transaction;
 
-            message = "Email and MFA both verified. Ready for admin approval.";
+            message = "Email and MFA both verified.";
         } else {
             message = updatedWithdrawal.emailVerified
                 ? "MFA verified successfully. Email OTP already verified."

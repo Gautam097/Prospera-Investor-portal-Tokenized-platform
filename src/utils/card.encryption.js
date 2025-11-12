@@ -56,10 +56,10 @@ export async function sanitizeCard(card, maskedNumber) {
 export async function validateCardTrnxData(data) {
     if (!data) return { valid: false, message: "Card data is required" };
 
-    const score = getRandomSeonScore();
-    if (score < 80) {
-        return { valid: false, message: `Card Seon security score is too low: ${score}` };
-    }
+    // const score = getRandomSeonScore();
+    // if (score < 80) {
+    //     return { valid: false, message: `Card Seon security score is too low: ${score}` };
+    // }
 
     // ---- Basic required field validation ----
     const requiredFields = [

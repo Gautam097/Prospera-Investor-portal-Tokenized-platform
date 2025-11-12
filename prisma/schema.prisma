@@ -85,7 +85,7 @@ model UserProfile {
   sumsubApplicantId  String?
   country            String?
   sumsubResponse     Json?
-  attempts           Int?               @default(1)
+  attempts           Int?               @default(0)
   kycCompletedAt     DateTime?
   sumsubReviewStatus String?
   verificationStatus VerificationStatus @default(UNVERIFIED)

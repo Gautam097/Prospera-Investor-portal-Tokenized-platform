@@ -52,7 +52,6 @@ export async function sumsubKYBWebhook(req, res) {
                     updateData.kycCompletedAt = new Date();
                     userVerificationStatus = "KYB_VERIFIED";
                 } else if (answer === "RED") {
-                    updateData.attempts = userProfile.attempts + 1;
                     updateData.verificationStatus = "REJECTED";
                     updateData.sumsubReviewStatus = "RED";
                     userVerificationStatus = "PENDING";
@@ -87,7 +86,6 @@ export async function sumsubKYBWebhook(req, res) {
                 updateData.verificationStatus = "RESET";
                 updateData.sumsubReviewStatus = null;
                 updateData.kycCompletedAt = null;
-                updateData.attempts = userProfile.attempts + 1; // each reset counts as new attempt
                 userVerificationStatus = "PENDING";
                 break;
 
@@ -167,7 +165,6 @@ export async function sumsubKYCWebhook(req, res) {
                     updateData.kycCompletedAt = new Date();
                     userVerificationStatus = "KYC_VERIFIED";
                 } else if (answer === "RED") {
-                    updateData.attempts = userProfile.attempts + 1;
                     updateData.verificationStatus = "REJECTED";
                     updateData.sumsubReviewStatus = "RED";
                     userVerificationStatus = "PENDING";
@@ -206,7 +203,6 @@ export async function sumsubKYCWebhook(req, res) {
                 updateData.verificationStatus = "RESET";
                 updateData.sumsubReviewStatus = null;
                 updateData.kycCompletedAt = null;
-                updateData.attempts = userProfile.attempts + 1;
                 userVerificationStatus = "UNVERIFIED";
                 break;
 

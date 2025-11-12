@@ -1024,12 +1024,11 @@ export async function downloadPurchaseReceipt(req, res) {
   }
 
   try {
+    // === Fetch purchase with all related data ===
     const purchase = await prisma.tokenPurchase.findUnique({
       where: { id: purchaseId },
       include: {
-        tokenNetwork: {
-          include: { token: true }
-        },
+        tokenNetwork: { include: { token: true, network: true } },
         fiatTransaction: true,
         cryptoTransaction: true,
       },
@@ -1039,69 +1038,121 @@ export async function downloadPurchaseReceipt(req, res) {
       return sendError(res, new Error("Purchase not found"), "Not Found", 404);
     }
 
-    // Generate PDF file path
+    // === Prepare temp file path ===
     const fileName = `receipt_${purchaseId}_${Date.now()}.pdf`;
-    const filePath = path.join(process.cwd(), 'temp', fileName); // better to store in 'temp'
-
-    // Ensure temp directory exists
+    const filePath = path.join(process.cwd(), "temp", fileName);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
-    // Create PDF document
-    const doc = new PDFDocument();
+    // === Initialize PDF document ===
+    const doc = new PDFDocument({ margin: 50 });
     const writeStream = fs.createWriteStream(filePath);
     doc.pipe(writeStream);
 
-    doc.fontSize(18).text("Transaction Receipt", { align: "center" });
-    doc.moveDown();
+    // === HEADER ===
+    doc.fontSize(22).font("Helvetica-Bold").text("Transaction Receipt", {
+      align: "center",
+      underline: true,
+    });
+    doc.moveDown(1.5);
 
-    doc.fontSize(12).text(`Receipt ID: ${purchase.id}`);
-    doc.text(`User ID: ${purchase.userId}`);
-    doc.text(`Token: ${purchase.tokenNetwork?.token?.name || ""}`);
-    doc.text(`Network: ${purchase.tokenNetwork?.networkId || ""}`);
-    doc.text(`Amount Purchased: ${purchase.amountToken.toString()}`);
-    doc.text(`Price Per Token: ${purchase.tokenPrice.toString()}`);
-    doc.text(`Total Cost: ${purchase.totalCost.toString()}`);
-    doc.text(`Status: ${purchase.status}`);
-    doc.text(`Date: ${new Date(purchase.createdAt).toISOString()}`);;
-    doc.moveDown();
+    // === Helper: Add a labeled row with optional wrapping ===
+    const addRow = (label, value, options = {}) => {
+      const { isLong = false } = options;
+      const labelX = 50;
+      const valueX = 250;
+      const baseHeight = 25;
+      const rowHeight = isLong ? baseHeight * 2.5 : baseHeight;
+      const startY = doc.y;
 
+      // Border box
+      doc.rect(labelX - 5, startY - 3, 500, rowHeight).strokeColor("#ddd").stroke();
+
+      // Label
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(11)
+        .fillColor("#333")
+        .text(label, labelX, startY + 5, { width: 180 });
+
+      // Value (with wrapping)
+      doc
+        .font("Helvetica")
+        .fontSize(11)
+        .fillColor("#000")
+        .text(value || "-", valueX, startY + 5, {
+          width: 280,
+          height: rowHeight - 10,
+        });
+
+      doc.y = startY + rowHeight + 3;
+    };
+
+    // === Section: Main Purchase Details ===
+    doc.fontSize(14).font("Helvetica-Bold").text("Purchase Details", { underline: true });
+    doc.moveDown(0.8);
+
+    addRow("Receipt ID", purchase.id);
+    addRow("Token", purchase.tokenNetwork?.token?.name || "N/A");
+    addRow("Network", purchase.tokenNetwork?.network?.name || "N/A");
+    addRow("Amount Purchased", purchase.amountToken?.toString() || "-");
+    addRow("Price Per Token", purchase.tokenPrice?.toString() || "-");
+    addRow("Total Cost", purchase.totalCost?.toString() || "-");
+    addRow("Status", purchase.status);
+    addRow("Date", new Date(purchase.createdAt).toLocaleString());
+
+    doc.moveDown(1.5);
+
+    // === Section: Fiat Transaction ===
     if (purchase.fiatTransaction) {
-      doc.text(`Fiat Transaction ID: ${purchase.fiatTransactionId}`);
-      doc.text(`Payment Method: ${purchase.fiatTransaction?.paymentMethod}`);
+      doc.fontSize(14).font("Helvetica-Bold").text("Fiat Transaction Details", { underline: true });
+      doc.moveDown(0.6);
+
+      addRow("Transaction ID", purchase.fiatTransactionId);
+      addRow("Payment Method", purchase.fiatTransaction?.paymentMethod || "-");
+      addRow("Currency", purchase.fiatTransaction?.currency || "-");
+      addRow("Amount", purchase.fiatTransaction?.amount?.toString() || "-");
+      doc.moveDown(1);
     }
 
+    // === Section: Crypto Transaction ===
     if (purchase.cryptoTransaction) {
-      doc.text(`Crypto Transaction ID: ${purchase.cryptoTransactionId}`);
-      doc.text(`Tx Hash: ${purchase.cryptoTransaction?.txHash}`);
+      doc.fontSize(14).font("Helvetica-Bold").text("Crypto Transaction Details", { underline: true });
+      doc.moveDown(0.6);
+
+      addRow("Transaction ID", purchase.cryptoTransactionId);
+      addRow("Tx Hash", purchase.cryptoTransaction?.txHash, { isLong: true });
+      addRow("Network", purchase.cryptoTransaction?.network || "-");
+      addRow("Amount", purchase.cryptoTransaction?.amount?.toString() || "-");
     }
 
-    doc.end();
+    // === FOOTER ===
+    doc.moveDown(2);
+    doc
+      .fontSize(10)
+      .fillColor("gray")
+      .text("This is a system-generated receipt. No signature is required.", {
+        align: "center",
+      });
 
-    // Wait for PDF file to be fully written
+    // === Finalize PDF ===
+    doc.end();
     await new Promise((resolve, reject) => {
-      writeStream.on('finish', resolve);
-      writeStream.on('error', reject);
+      writeStream.on("finish", resolve);
+      writeStream.on("error", reject);
     });
 
-    // Upload to S3
+    // === Upload to S3 & return signed URL ===
     const s3Key = await uploadFile(filePath, fileName, "token_purchase_receipts");
     const cdnUrl = await generatePresignedUrl(s3Key);
 
-    // Send response first
     sendSuccess(res, cdnUrl, "Receipt generated successfully");
 
-    // Then delete the local file asynchronously, without blocking response
-    unlinkAsync(filePath)
-      .then(() => {
-        console.log(`Deleted file: ${filePath}`);
-      })
-      .catch((err) => {
-        console.error(`Failed to delete file: ${filePath}`, err);
-      });
-
+    // Cleanup temp file
+    unlinkAsync(filePath).catch((err) =>
+      console.error(`Failed to delete temp file ${filePath}:`, err)
+    );
   } catch (error) {
-    console.error("Error generating receipt:", error);
-    logger.error("Download Purchase Receipt Error:", error);
-    return sendError(res, error, "Error generating receipt");
+    console.error("❌ Error generating purchase receipt:", error);
+    sendError(res, error, "Error generating receipt");
   }
 }

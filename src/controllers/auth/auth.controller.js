@@ -216,6 +216,19 @@ export async function registerInit(req, res) {
 
         const role = await getDefaultRoleForUser();
 
+        const timezone = getTimezone(req);
+        const resultEmail = await sendOTPByEmail(email, emailOtp, expiresAt, 'REGISTER', timezone);
+        const resultSms = await sendOTPBySms(phoneNumber, phoneOtp, expiresAt, 'REGISTER', timezone);
+        console.log(resultSms);
+
+        if (!resultEmail.success) {
+            return sendError(res, 'Failed to send OTP on Email', 'Email Error', 500);
+        }
+
+        if (!resultSms.success) {
+            return sendError(res, 'Failed to send OTP on SMS', 'SMS Error', 500);
+        }
+
         await prisma.pendingUserRegistration.upsert({
             where: { email },
             update: {
@@ -241,19 +254,6 @@ export async function registerInit(req, res) {
                 roleId: role.id,
             },
         });
-
-        const timezone = getTimezone(req);
-        const resultEmail = await sendOTPByEmail(email, emailOtp, expiresAt, 'REGISTER', timezone);
-        const resultSms = await sendOTPBySms(phoneNumber, phoneOtp, expiresAt, 'REGISTER', timezone);
-        console.log(resultSms);
-
-        if (!resultEmail.success) {
-            return sendError(res, 'Failed to send OTP on Email', 'Email Error', 500);
-        }
-
-        if (!resultSms.success) {
-            return sendError(res, 'Failed to send OTP on SMS', 'SMS Error', 500);
-        }
 
         await prisma.$transaction([
             prisma.userOtp.upsert({

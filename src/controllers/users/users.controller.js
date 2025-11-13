@@ -2480,6 +2480,7 @@ export async function getUserDashboardDetail(req, res) {
             totaltokenEarned: "0",
             profitLoss,
             allocations,
+            fiatHoldings: fiatHoldingsWithValue,
         });
     } catch (error) {
         logger.error('getUserDashboardDetail error:', error);

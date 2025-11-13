@@ -680,6 +680,7 @@ model Staking {
   stakeId                 String                   @unique
   accruedInterest         Decimal                  @default(0) @db.Decimal(10, 3)
   currentProgress         Decimal                  @default(0) @db.Decimal(5, 2)
+  earlywithdrawAllowed    Boolean                  @default(false)
   earlyWithdrawalSessions EarlyWithdrawalSession[]
   user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -804,6 +805,7 @@ model StakingConfig {
   interestPayoutPeriod        Float?
   withdrawalPenaltyPercentage Float?
   withdrawalTimeThreshold     String?
+  thresholdType               Int?
 }
 
 model UserActionLog {

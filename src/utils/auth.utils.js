@@ -34,7 +34,7 @@ export function verifyRefreshToken(token) {
 }
 
 export function setCookie(res, name, value, options = {}) {
-    const isProduction = process.env.NODE_ENV === 'production';
+    const isProduction = process.env.NODE_ENV !== 'development';
 
     const defaultOptions = {
         httpOnly: true,

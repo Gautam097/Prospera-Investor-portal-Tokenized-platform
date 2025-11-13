@@ -225,6 +225,7 @@ export const createStakingForUser = async (req, res) => {
                 assetName: env.PROSPERA_TOKEN_CODE,
                 currentValue,
                 interestPeriod: config.name,
+                earlywithdrawAllowed: config.earlywithdrawAllowed,
                 amountToStake,
                 rewardClaiming,
                 stakeStartDate,
@@ -854,6 +855,10 @@ export async function proceedWithEarlyWithdrawalStart(req, res) {
         });
         if (!stake) {
             return sendError(res, null, 'Active stake not found', 404);
+        }
+
+        if(stake.earlywithdrawAllowed !== true) {
+            return sendError(res, null, 'Early withdrawal not allowed for this stake', 400);
         }
 
         const user = await prisma.user.findUnique({

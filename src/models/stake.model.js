@@ -15,6 +15,7 @@ export async function createStaking(data) {
         estAPY,
         estimatedInterests,
         status = 'ACTIVE',
+        earlywithdrawAllowed = false,
         redemptionDate = null
     } = data;
 
@@ -33,6 +34,7 @@ export async function createStaking(data) {
                 estAPY: new Decimal(estAPY),
                 estimatedInterests: new Decimal(estimatedInterests),
                 status,
+                earlywithdrawAllowed,
                 redemptionDate
             }
         });

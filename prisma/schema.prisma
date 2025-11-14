@@ -671,6 +671,8 @@ model Staking {
   stakeEndDate            DateTime
   redemptionDate          DateTime?
   interestPeriod          String?
+  totalInterestPeriod     Int?
+  interestPayoutPeriod    Int?
   estAPY                  Decimal                  @db.Decimal(10, 3)
   estimatedInterests      Decimal                  @db.Decimal(10, 3)
   status                  Status                   @default(ACTIVE)
@@ -681,6 +683,9 @@ model Staking {
   accruedInterest         Decimal                  @default(0) @db.Decimal(10, 3)
   currentProgress         Decimal                  @default(0) @db.Decimal(5, 2)
   earlywithdrawAllowed    Boolean                  @default(false)
+  withdrawalThresholdType String?
+  withdrawalTimeThreshold Int?
+  withdrawalPenaltyPerc   Decimal?                 @db.Decimal(5, 2)
   earlyWithdrawalSessions EarlyWithdrawalSession[]
   user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -183,15 +183,57 @@ export const createStakingForUser = async (req, res) => {
         // Calculate stake dates
         const stakeStartDate = new Date();
         const stakeEndDate = new Date(stakeStartDate);
-        stakeEndDate.setDate(stakeEndDate.getDate() + config.lockPeriod);
+
+        switch (config.name.toLowerCase()) {
+            case "day":
+            case "days":
+                stakeEndDate.setDate(stakeEndDate.getDate() + Number(config.lockPeriod));
+                break;
+
+            case "month":
+            case "months":
+                stakeEndDate.setMonth(stakeEndDate.getMonth() + Number(config.lockPeriod));
+                break;
+
+            case "year":
+            case "years":
+                stakeEndDate.setFullYear(stakeEndDate.getFullYear() + Number(config.lockPeriod));
+                break;
+
+            default:
+                throw new Error("Invalid staking period type in config.name");
+        }
 
         // estAPY comes from config
         const estAPY = config.apr;
 
         // Calculate estimated interests
+        let durationInYears;
+
+        switch (config.name.toLowerCase()) {
+            case "day":
+            case "days":
+                durationInYears = new Decimal(config.lockPeriod).div(365);
+                break;
+
+            case "month":
+            case "months":
+                durationInYears = new Decimal(config.lockPeriod).div(12);
+                break;
+
+            case "year":
+            case "years":
+                durationInYears = new Decimal(config.lockPeriod);
+                break;
+
+            default:
+                throw new Error("Invalid staking period type in config.name");
+        }
+
         const estimatedInterests = new Decimal(amountToStake)
             .times(estAPY)
             .div(100)
+            .times(durationInYears)
             .toFixed(3);
 
         // Check token holdings
@@ -225,7 +267,12 @@ export const createStakingForUser = async (req, res) => {
                 assetName: env.PROSPERA_TOKEN_CODE,
                 currentValue,
                 interestPeriod: config.name,
+                totalInterestPeriod: config.lockPeriod,
+                interestPayoutPeriod: config.interestPayoutPeriod,
                 earlywithdrawAllowed: config.earlywithdrawAllowed,
+                withdrawalThresholdType: config.withdrawalTimeThreshold,
+                withdrawalTimeThreshold: config.thresholdType,
+                withdrawalPenaltyPerc: config.withdrawalPenaltyPercentage || 0,
                 amountToStake,
                 rewardClaiming,
                 stakeStartDate,
@@ -440,68 +487,54 @@ export const simulateStakingForUser = async (req, res) => {
 
 export async function listStakings(req, res) {
     try {
-        let data = req.body;
         const { userId } = req.user;
 
         if (!userId) {
             return sendError(res, 'Unauthorized', 'Unauthorized', 401);
         }
 
-        // Require limit and pageNo
-        if (!data.limit || !data.pageNo) {
-            return sendError(res, 'Required Fields', "limit and pageNo are required", 404);
-        }
+        // Extract from req.query (all optional)
+        const {
+            limit = 10,
+            pageNo = 1,
+            orderBy = "createdAt",
+            order = "desc",   // latest first
+            status = null
+        } = req.query;
 
         // Pagination
-        let pageSize = parseInt(data.limit) || 10;
-        let pageNo = parseInt(data.pageNo) || 1;
-        let sortByField = data.orderBy || "createdAt";
-        let sortOrder = data.order === -1 ? "desc" : "asc";
+        const pageSize = parseInt(limit);
+        const page = parseInt(pageNo);
 
-        // Where clause (like $match)
+        // Sorting (default: latest first)
+        const sortOrder = (order === "-1" || order === "desc") ? "desc" : "asc";
+
+        // Base where clause
         let whereClause = { userId };
 
-        // Filtering by a specific fieldName & fieldValue (like $regex in Mongo)
-        if (data.fieldName && data.fieldValue) {
-            whereClause[data.fieldName] = {
-                contains: data.fieldValue,
-                mode: 'insensitive'
-            };
+        // Optional status filter
+        if (status && ['ACTIVE', 'COMPLETED', 'CANCELLED', 'WITHDRAW'].includes(status)) {
+            whereClause.status = status;
         }
 
-        // Searching multiple fields ($or in Mongo)
-        if (data.search) {
-            whereClause.OR = [
-                { status: { contains: data.search.trim(), mode: 'insensitive' } },
-                { assetName: { contains: data.search.trim(), mode: 'insensitive' } },
-            ];
-        }
-
-        // Exact status filter
-        if (data.status) {
-            whereClause.status = data.status;
-        }
-
-        let count = await prisma.staking.count({
+        // Count total records
+        const count = await prisma.staking.count({
             where: whereClause
         });
 
-        // AggregateList equivalent (findMany + orderBy + skip + take)
-        let aggregateList = await prisma.staking.findMany({
+        // Fetch paginated list
+        const stakingList = await prisma.staking.findMany({
             where: whereClause,
-            orderBy: { [sortByField]: sortOrder },
-            skip: (pageNo - 1) * pageSize,
+            orderBy: { [orderBy]: sortOrder },  // createdAt desc by default
+            skip: (page - 1) * pageSize,
             take: pageSize
         });
 
-        if (!aggregateList.length) {
-            return sendSuccess(res, { data: [], count: 0 }, "No staking records found");
-        }
-
-        return sendSuccess(res, { data: aggregateList, count }, "Staking records fetched successfully");
-
-        // Return without extra "data" wrapper
-        // return sendSuccess(res, ...aggregateList, "Staking records fetched successfully");
+        return sendSuccess(
+            res,
+            { stakingList, count },
+            stakingList.length ? "Staking records fetched successfully" : "No staking records found"
+        );
 
     } catch (error) {
         logger.error('listStakings error:', error);
@@ -857,10 +890,83 @@ export async function proceedWithEarlyWithdrawalStart(req, res) {
             return sendError(res, null, 'Active stake not found', 404);
         }
 
-        if(stake.earlywithdrawAllowed !== true) {
+        if (stake.earlywithdrawAllowed !== true) {
             return sendError(res, null, 'Early withdrawal not allowed for this stake', 400);
         }
 
+        // 🔹 Threshold validation
+        const now = new Date();
+        const thresholdType = stake.withdrawalThresholdType?.toLowerCase();
+        const thresholdValue = Number(stake.withdrawalTimeThreshold);
+
+        if (thresholdType && thresholdValue > 0) {
+            const allowedDate = new Date(stake.stakeStartDate);
+
+            switch (thresholdType) {
+                case "day":
+                case "days":
+                    allowedDate.setDate(allowedDate.getDate() + thresholdValue);
+                    break;
+
+                case "month":
+                case "months":
+                    allowedDate.setMonth(allowedDate.getMonth() + thresholdValue);
+                    break;
+
+                case "year":
+                case "years":
+                    allowedDate.setFullYear(allowedDate.getFullYear() + thresholdValue);
+                    break;
+
+                default:
+                    return sendError(res, null, "Invalid withdrawal threshold type", 400);
+            }
+
+            if (now < allowedDate) {
+                return sendError(
+                    res,
+                    null,
+                    `Early withdrawal allowed only after ${allowedDate.toISOString()}`,
+                    400
+                );
+            }
+        }
+
+        // 🔹 Interest eligibility calculation based on payout period
+        const stakeStart = new Date(stake.stakeStartDate);
+
+        const monthsPassed =
+            (now.getFullYear() - stakeStart.getFullYear()) * 12 +
+            (now.getMonth() - stakeStart.getMonth());
+
+        const payoutPeriod = Number(stake.interestPayoutPeriod);     // e.g., 2 months
+        const totalMonths = Number(stake.totalInterestPeriod);       // e.g., 4 months
+        const totalInterest = Number(stake.estimatedInterests);      // e.g., 8.667 interest
+
+        // Completed payout cycles
+        const fullCyclesCompleted = Math.floor(monthsPassed / payoutPeriod);
+
+        let eligibleInterest = 0;
+
+        if (fullCyclesCompleted > 0) {
+            const monthlyInterest = totalInterest / totalMonths;
+            eligibleInterest = fullCyclesCompleted * payoutPeriod * monthlyInterest;
+        }
+
+        // 🔹 Update staking.currentValue with eligible interest
+        const updatedCurrentValue =
+            Number(stake.amountToStake) + Number(eligibleInterest);
+
+        await prisma.staking.update({
+            where: { id: stake.id },
+            data: {
+                accruedInterest: eligibleInterest.toString(),
+                currentValue: updatedCurrentValue.toString(),
+                updatedAt: new Date(),
+            }
+        });
+
+        // 🔹 Fetch user
         const user = await prisma.user.findUnique({
             where: { id: userId },
             select: { id: true, email: true, phoneNumber: true }
@@ -929,7 +1035,6 @@ export async function proceedWithEarlyWithdrawalStart(req, res) {
         console.error('proceedWithEarlyWithdrawalStart error:', error);
         return sendError(res, error, 'Failed to start withdrawal');
     }
-
 }
 
 export async function verifyEarlyWithdrawalEmailOtp(req, res) {

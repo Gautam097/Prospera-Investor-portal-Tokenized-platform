@@ -11,29 +11,126 @@ export async function createRegistrationEmailOtpTemplate(otp, expiresAt, timezon
 		htmlBody: `
         <!DOCTYPE html>
         <html>
-            <head>
-                <meta charset="UTF-8" />
-                <title>OTP Verification</title>
-            </head>
-            <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-                <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-                    <h2 style="color: #2c3e50;">Complete Your Registration</h2>
-                    <p style="font-size: 16px; color: #333;">
-                        Use the following OTP to verify your email address:
-                    </p>
-                    <p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
-                        ${otp}
-                    </p>
-                    <p style="font-size: 14px; color: #555;">
-                        This OTP is valid until <strong>${formattedExpiry}</strong>.
-                        Please do not share it with anyone.
-                    </p>
-                    <hr style="margin: 30px 0;" />
-                    <p style="font-size: 14px; color: #999;">If you did not request this, please ignore this email.</p>
-                    <p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Team</strong></p>
-                </div>
-            </body>
-        </html>
+			<head>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
+			</head>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Complete Your Registration
+							</p>
+							<p>Use the following <b>OTP</b> to verify your email address:/p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											 ${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you didn’t request this OTP, please ignore this email.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
+		</html>
     `,
 	};
 }
@@ -72,6 +169,128 @@ export async function createLoginOtpTemplate(otp, expiresAt, timezone) {
 				</div>
 			</body>
 		</html>
+
+        <html>
+			<head>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
+			</head>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Login Verification
+							</p>
+							<p>Use the following <b>OTP</b> to complete your login:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not request this login, please secure your account.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
+		</html>
 		`,
 	};
 }
@@ -86,29 +305,126 @@ export async function createForgotPasswordOtpTemplate(otp, expiresAt, timezone) 
 		textBody: message,
 		htmlBody: `
 		<!DOCTYPE html>
-		<html>
+        <html>
 			<head>
-				<meta charset="UTF-8" />
-				<title>Password Reset OTP</title>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
 			</head>
-			<body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-				<div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-					<h2 style="color: #2c3e50;">Reset Your Password</h2>
-					<p style="font-size: 16px; color: #333;">
-						Use the following OTP to reset your password:
-					</p>
-					<p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
-						${otp}
-					</p>
-					<p style="font-size: 14px; color: #555;">
-						This OTP is valid until <strong>${formattedExpiry}</strong>.
-						Please do not share it with anyone.
-					</p>
-					<hr style="margin: 30px 0;" />
-					<p style="font-size: 14px; color: #999;">If you did not request a password reset, please ignore this email.</p>
-					<p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Team</strong></p>
-				</div>
-			</body>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Reset Your Password
+							</p>
+							<p>Use the following <b>OTP</b> to reset your password:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not request a password reset, please ignore this email.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
 		</html>
 		`,
 	};
@@ -124,29 +440,126 @@ export async function createPasswordResetOtpTemplate(otp, expiresAt, timezone) {
 		textBody: message,
 		htmlBody: `
 		<!DOCTYPE html>
-		<html>
+        <html>
 			<head>
-				<meta charset="UTF-8" />
-				<title>Password Reset Confirmation</title>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
 			</head>
-			<body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-				<div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-					<h2 style="color: #2c3e50;">Confirm Password Change</h2>
-					<p style="font-size: 16px; color: #333;">
-						Use the following OTP to confirm your password change:
-					</p>
-					<p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
-						${otp}
-					</p>
-					<p style="font-size: 14px; color: #555;">
-						This OTP is valid until <strong>${formattedExpiry}</strong>.
-						Please do not share it with anyone.
-					</p>
-					<hr style="margin: 30px 0;" />
-					<p style="font-size: 14px; color: #999;">If you did not initiate this password reset, your current password is still safe.</p>
-					<p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Team</strong></p>
-				</div>
-			</body>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Confirm Password Change
+							</p>
+							<p>Use the following <b>OTP</b> to confirm your password change:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not initiate this password reset, your current password is still safe.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
 		</html>
 		`,
 	};
@@ -162,29 +575,126 @@ export async function createMfaUpdateOtpTemplate(otp, expiresAt, timezone) {
 		textBody: message,
 		htmlBody: `
 		<!DOCTYPE html>
-		<html>
+        <html>
 			<head>
-				<meta charset="UTF-8" />
-				<title>MFA Device Reset Confirmation</title>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
 			</head>
-			<body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-				<div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-					<h2 style="color: #2c3e50;">Confirm MFA Device Change</h2>
-					<p style="font-size: 16px; color: #333;">
-						Use the following OTP to confirm your MFA device change:
-					</p>
-					<p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
-						${otp}
-					</p>
-					<p style="font-size: 14px; color: #555;">
-						This OTP is valid until <strong>${formattedExpiry}</strong>.
-						Please do not share it with anyone.
-					</p>
-					<hr style="margin: 30px 0;" />
-					<p style="font-size: 14px; color: #999;">If you did not initiate this MFA Device reset, your current MFA Device is still safe.</p>
-					<p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Team</strong></p>
-				</div>
-			</body>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Confirm MFA Device Change
+							</p>
+							<p>Use the following <b>OTP</b> to confirm your MFA device change::</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not initiate this MFA Device reset, your current MFA Device is still safe.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
 		</html>
 		`,
 	};
@@ -201,29 +711,126 @@ export async function createNewEmailOtpTemplate(otp, expiresAt, timezone) {
 		htmlBody: `
         <!DOCTYPE html>
         <html>
-            <head>
-                <meta charset="UTF-8" />
-                <title>Verify New Email</title>
-            </head>
-            <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-                <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-                    <h2 style="color: #2c3e50;">Verify Your New Email Address</h2>
-                    <p style="font-size: 16px; color: #333;">
-                        Use the following OTP to verify your new email address:
-                    </p>
-                    <p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
-                        ${otp}
-                    </p>
-                    <p style="font-size: 14px; color: #555;">
-                        This OTP is valid until <strong>${formattedExpiry}</strong>.
-                        Please do not share it with anyone.
-                    </p>
-                    <hr style="margin: 30px 0;" />
-                    <p style="font-size: 14px; color: #999;">If you did not request an email change, please ignore this message.</p>
-                    <p style="font-size: 14px; margin-top: 30px;">Best regards,<br /><strong>The Prospera Team</strong></p>
-                </div>
-            </body>
-        </html>
+			<head>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
+			</head>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Verify Your New Email Address
+							</p>
+							<p>Use the following <b>OTP</b> to verify your new email address:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not request an email change, please ignore this message.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
+		</html>
         `,
 	};
 }
@@ -271,34 +878,130 @@ export async function createCryptoWithdrawalOtpTemplate(otp, expiresAt, timezone
 		textBody: message,
 		htmlBody: `
 		<!DOCTYPE html>
-		<html>
+        <html>
 			<head>
-				<meta charset="UTF-8" />
-				<title>Verify Crypto Withdrawal</title>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
 			</head>
-			<body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-				<div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-					<h2 style="color: #2c3e50;">Verify Your Crypto Withdrawal</h2>
-					<p style="font-size: 16px; color: #333;">
-						Use the following OTP to confirm your withdrawal:
-					</p>
-					<p style="font-size: 28px; font-weight: bold; color: #007BFF; margin: 20px 0;">
-					${otp}
-					</p>
-					<p style="font-size: 14px; color: #555;">
-						This OTP is valid until <strong>${formattedExpiry}</strong>. Please do not share it with anyone.
-					</p>
-					<hr style="margin: 30px 0;" />
-					<p style="font-size: 14px; color: #999;">
-						If you did not request this withdrawal, please ignore this message or contact support immediately.
-					</p>
-					<p style="font-size: 14px; margin-top: 30px;">
-						Best regards,<br />
-					<strong>The Prospera Team</strong>
-					</p>
-				</div>
-			</body>
-		</html>`,
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Verify Your Crypto Withdrawal
+							</p>
+							<p>Use the following <b>OTP</b> to confirm your withdrawal:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not request this withdrawal, please ignore this message or contact support immediately.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
+		</html>
+        `,
+
+        
 	};
 }
 
@@ -312,34 +1015,128 @@ export async function createFiatWithdrawalOtpTemplate(otp, expiresAt, timezone) 
 		textBody: message,
 		htmlBody: `
 		<!DOCTYPE html>
-		<html>
+        <html>
 			<head>
-				<meta charset="UTF-8" />
-				<title>Verify Fiat Withdrawal</title>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
 			</head>
-			<body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-				<div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-					<h2 style="color: #2c3e50;">Verify Your Fiat Withdrawal</h2>
-					<p style="font-size: 16px; color: #333;">
-						Use the following OTP to confirm your withdrawal:
-					</p>
-					<p style="font-size: 28px; font-weight: bold; color: #28a745; margin: 20px 0;">
-						${otp}
-					</p>
-					<p style="font-size: 14px; color: #555;">
-						This OTP is valid until <strong>${formattedExpiry}</strong>. Please do not share it with anyone.
-					</p>
-					<hr style="margin: 30px 0;" />
-					<p style="font-size: 14px; color: #999;">
-						If you did not request this withdrawal, please ignore this message or contact support immediately.
-					</p>
-					<p style="font-size: 14px; margin-top: 30px;">
-						Best regards,<br />
-						<strong>The Prospera Team</strong>
-					</p>
-				</div>
-			</body>
-		</html>`,
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Verify Your Fiat Withdrawal
+							</p>
+							<p>Use the following <b>OTP</b> to confirm your withdrawal:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not request this withdrawal, please ignore this message or contact support immediately.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
+		</html>
+        `,
 	};
 }
 
@@ -456,33 +1253,127 @@ export async function createEarlyWithdrawalTemplate(otp, expiresAt, timezone) {
 		htmlBody: `
         <!DOCTYPE html>
         <html>
-            <head>
-                <meta charset="UTF-8" />
-                <title>Verify Early Withdrawal</title>
-            </head>
-            <body style="font-family: Arial, sans-serif; background-color: #f9f9f9; padding: 20px;">
-                <div style="max-width: 600px; margin: auto; background: #fff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-                    <h2 style="color: #2c3e50;">Verify Your Early Withdrawal</h2>
-                    <p style="font-size: 16px; color: #333;">
-                        Use the following OTP to confirm your early withdrawal request:
-                    </p>
-                    <p style="font-size: 28px; font-weight: bold; color: #28a745; margin: 20px 0;">
-                        ${otp}
-                    </p>
-                    <p style="font-size: 14px; color: #555;">
-                        This OTP is valid until <strong>${formattedExpiry}</strong>. Please do not share it with anyone.
-                    </p>
-                    <hr style="margin: 30px 0;" />
-                    <p style="font-size: 14px; color: #999;">
-                        If you did not request this early withdrawal, please ignore this message or contact support immediately.
-                    </p>
-                    <p style="font-size: 14px; margin-top: 30px;">
-                        Best regards,<br />
-                        <strong>The Prospera Team</strong>
-                    </p>
-                </div>
-            </body>
-        </html>`,
+			<head>
+				<style>
+					p{
+						margin: 0;
+						font-size: 14px;
+						line-height: 24px;
+						font-weight: 400;
+						color: #000;
+					}
+					p + p{
+						margin-top: 15px;
+					}
+				</style>
+			</head>
+		<body style="background-color: #F6F8FC;">
+			<table style="width: 100%; max-width:800px;margin:50px auto 10px;background-color:#FAFAFA;border: 1px solid #ccc; border-collapse: collapse; border-spacing: 0; font-family: 'Roboto', 'Arial',serif;font-size:100%;font-weight:400;line-height:1.4;color:#000;">
+				<tbody>
+					<!--Template Header Start -->
+					<tr>
+						<td style="width: 100%; border-bottom: 1px solid #ccc; background-color: #005C4D; padding: 15px 0;">
+							<table style="width: 100%; border-collapse: collapse;">
+								<tr>
+									<td style="width: 100%; text-align:center;">
+										<a href="javascript:;" style="display: inline-block;"><img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/prospera-logo-white.png" style="width:180px; height:auto;"></a>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Template Header End -->
+					
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p style="font-size: 32px; font-weight: bold; line-height: 1.4; color: #005C4D; margin: 0;">
+								Verify Your Early Withdrawal
+							</p>
+							<p>Use the following <b>OTP</b> to confirm your early withdrawal request:</p>
+						</td>
+					</tr>
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px;">
+							<img src="https://prosphera-assets.s3.us-east-1.amazonaws.com/email-template/otp-media.png" style="max-width: 450px; height: auto;">
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; text-align:center; padding: 10px 50px; padding-top: 30px;">
+							<table style="width: 350px; border-collapse: collapse; margin: 0 auto;">
+								<tr>
+									<td style="background-color: #fff; padding: 10px 40px; border: 1px solid #D9D9D9;">
+										<div style="font-size: 36px; font-weight: bold; color:#000; text-align: center;">
+											${otp}
+										</div>
+									</td>    
+								</tr>
+							</table>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 20px 50px; text-align: center;">
+							<table style="width: 100%; border-collapse: collapse; text-align: center; margin: 0 auto;">
+								<tr>
+									<td style="width: 100%;">
+										<p>
+											This <b>OTP</b> is valid until <b>${formattedExpiry}</b>. <br/> Please do not share it with anyone.
+										</p>
+									</td>
+								</tr>
+							</table>
+						</td>
+					</tr>
+					<!--Seperator-->
+					<tr>
+						<td style="width: 100%; margin: 0 auto; padding: 0 50px;">
+							<span style="display:block; margin:0 auto; background: #d9d9d9; height: 1px; width: 75%;"></span>
+						</td>
+					</tr>
+
+					<tr>
+						<td style="width: 100%; padding: 30px 50px; text-align: center;">
+							<p>If you did not request this early withdrawal, please ignore this message or contact support immediately.</p>
+						</td>
+					</tr>
+
+					 <!--Template Footer Start -->
+            <tr>
+                <td style="width: 100%; padding: 15px 15px; background-color: #F3F0E5;">
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Privacy Policy</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px; border-right: 1px solid #426474;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Help Center</a></li>
+                        <li style="display: inline-block; line-height: 1; padding: 0 15px;"><a href="javascript:;" style="text-decoration: none; font-size:14px; color: #426474;">Terms of service</a></li>
+                    </ul>
+                </td>
+            </tr>    
+            <tr>
+                <td style="width: 100%; padding: 0; background-color: #005C4D;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tbody><tr>
+                            <td style="width: 60%; text-align: left; padding: 15px;">
+                                <table style="width: 100%; margin: 0 auto;">
+                                    <tbody><tr>
+                                        <td style="width: 100%;">
+                                            <p style="font-size: 14px; font-weight: 400; line-height: 24px; color: #fff; margin: 0;"> © copyright 2025 <a href="javascript:;" style="color:#fff; text-decoration: underline;">prospera.com</a> All Rights Reserved</p>
+                                        </td>
+                                    </tr>
+                                </tbody></table>
+                            </td>
+                            <td style="width: 40%;">
+                                
+                            </td>
+                        </tr>
+                    </tbody></table>
+                </td>
+            </tr>
+            <!--Template Footer End -->
+				</tbody>
+			</table>
+		</body>
+		</html>
+        `,
 	};
 }
 

@@ -83,11 +83,15 @@ Useful links:
             },
             {
                 name: 'notification',
-                description: 'Endpoints related to withdraw operations.',
+                description: 'Endpoints related to notification operations.',
             },
             {
                 name: 'history',
-                description: 'Endpoints related to withdraw operations.',
+                description: 'Endpoints related to history operations.',
+            },
+            {
+                name: 'support',
+                description: 'Endpoints related to support operations.',
             },
         ],
         security: [

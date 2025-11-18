@@ -1,4 +1,5 @@
 import prisma from "../src/lib/prisma.js";
+import { createUserVault } from "../src/services/fireblock/index.js";
 import { generateProsperaId } from "../src/utils/index.js";
 
 export async function backfillProsperaIds() {
@@ -47,9 +48,46 @@ export async function createUserFiatVaultsForAllUsers() {
                 console.log(`Vault already exists for user ${user.id}`);
             }
         }
-        
+
         console.log(`Vault created for user`);
         return { success: true, message: "User fiat vaults ensured for all users" };
+    } catch (error) {
+        console.error("Error creating user fiat vaults:", error);
+        throw new Error("Failed to create user fiat vaults for all users");
+    }
+}
+
+export async function createUserVaultsForAllUsers() {
+    try {
+        console.log("🚀 Starting UserVault seeding...");
+
+        // Fetch all users
+        const users = await prisma.user.findMany();
+        console.log(`📌 Total users: ${users.length}`);
+
+        for (const user of users) {
+            // Check if the user already has a vault
+            const existingVault = await prisma.userVault.findFirst({
+                where: { userId: user.id }
+            });
+
+            if (!existingVault) {
+                console.log(`🆕 Creating vault for user: ${user.id}`);
+
+                try {
+                    await createUserVault(user.id);
+                    console.log(`✅ Vault created for user: ${user.id}`);
+                } catch (error) {
+                    console.error(`❌ Failed to create vault for ${user.id}:`, error);
+                }
+            } else {
+                console.log(`✔ User ${user.id} already has a vault`);
+            }
+        }
+
+        console.log("🎉 Vault seeding completed!");
+
+        return { success: true, message: "Users vaults ensured for all users" };
     } catch (error) {
         console.error("Error creating user fiat vaults:", error);
         throw new Error("Failed to create user fiat vaults for all users");
@@ -59,3 +97,4 @@ export async function createUserFiatVaultsForAllUsers() {
 // Run directly if executing as a script
 // createUserFiatVaultsForAllUsers();
 // backfillProsperaIds();
+// createUserVaultsForAllUsers();

@@ -247,36 +247,36 @@ export async function initiateProsperaTransfer(req, res) {
             timeout: 20000,   // transaction must finish within 20s (default 5000ms)
         });
 
-        const otp = generateOTP();
-        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+        // const otp = generateOTP();
+        // const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const timezone = getTimezone(req);
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
-        if (!resultEmail.success) {
-            return sendError(res, "Failed to send OTP email", "Email Error", 500);
-        }
+        // const timezone = getTimezone(req);
+        // const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'CRYPTO_WITHDRAWAL', timezone);
+        // if (!resultEmail.success) {
+        //     return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        // }
 
-        await prisma.userOtp.upsert({
-            where: {
-                email_phone_purpose_unique: {
-                    email: user.email,
-                    phoneNumber: user.phoneNumber,
-                    purpose: 'CRYPTO_WITHDRAWAL',
-                },
-            },
-            update: {
-                code: otp,
-                expiresAt,
-                createdAt: new Date(),
-            },
-            create: {
-                email: user.email,
-                phoneNumber: user.phoneNumber,
-                code: otp,
-                expiresAt,
-                purpose: 'CRYPTO_WITHDRAWAL',
-            },
-        });
+        // await prisma.userOtp.upsert({
+        //     where: {
+        //         email_phone_purpose_unique: {
+        //             email: user.email,
+        //             phoneNumber: user.phoneNumber,
+        //             purpose: 'CRYPTO_WITHDRAWAL',
+        //         },
+        //     },
+        //     update: {
+        //         code: otp,
+        //         expiresAt,
+        //         createdAt: new Date(),
+        //     },
+        //     create: {
+        //         email: user.email,
+        //         phoneNumber: user.phoneNumber,
+        //         code: otp,
+        //         expiresAt,
+        //         purpose: 'CRYPTO_WITHDRAWAL',
+        //     },
+        // });
 
         return sendSuccess(res, result, "Transfer Request Created. Awaiting Verification.");
     } catch (error) {
@@ -308,7 +308,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
             if (!sender) {
                 await tx.cryptoWithdrawalRequest.update({
                     where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
+                    data: { status: "FAILED" },
                 });
                 throw new Error("Sender token account not found");
             }
@@ -316,7 +316,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
             if (sender.liquidTokens.lt(transferAmount)) {
                 await tx.cryptoWithdrawalRequest.update({
                     where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
+                    data: { status: "FAILED"},
                 });
                 throw new Error("Insufficient balance");
             }
@@ -330,7 +330,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
             if (!recipientUser) {
                 await tx.cryptoWithdrawalRequest.update({
                     where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
+                    data: { status: "FAILED" },
                 });
                 throw new Error("Recipient account not found");
             }
@@ -343,7 +343,7 @@ async function executeProsperaTransferTransaction({ withdrawalRequestId, userId 
             if (!recipientVault) {
                 await tx.cryptoWithdrawalRequest.update({
                     where: { id: wr.id },
-                    data: { status: "FAILED", processedAt: new Date() },
+                    data: { status: "FAILED" },
                 });
                 throw new Error("Recipient vault not found");
             }
@@ -1224,16 +1224,14 @@ export async function verifyWithdrawalMfa(req, res) {
             where: { id: withdrawalRequestId },
             data: {
                 mfaVerified: true,
-                status: withdrawalRequest.emailVerified
-                    ? "PROCESSING"
-                    : "PENDING_VERIFICATION",
+                status: "PROCESSING",
             },
         });
 
         let extraData = {};
         let message;
 
-        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+        // if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
             if (updatedWithdrawal.requestType === 'TRANSFER') {
                 await executeProsperaTransferTransaction({
                     withdrawalRequestId,
@@ -1268,10 +1266,10 @@ export async function verifyWithdrawalMfa(req, res) {
             });
 
             extraData.transaction = transaction;
-            message = "Email + MFA verified. Transaction executed successfully.";
-        } else {
-            message = 'MFA verified successfully. Email OTP still pending.';
-        }
+            message = "MFA verified successfully. Transaction executed successfully.";
+        // } else {
+        //     message = 'MFA verified successfully. Email OTP still pending.';
+        // }
 
         return sendSuccess(
             res,
@@ -2919,36 +2917,36 @@ export async function initiateFiatWithdrawalBankTransfer(req, res) {
             data: { transactionId: transaction.id },
         });
 
-        const otp = generateOTP();
-        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+        // const otp = generateOTP();
+        // const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const timezone = getTimezone(req);
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
-        if (!resultEmail.success) {
-            return sendError(res, "Failed to send OTP email", "Email Error", 500);
-        }
+        // const timezone = getTimezone(req);
+        // const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
+        // if (!resultEmail.success) {
+        //     return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        // }
 
-        await prisma.userOtp.upsert({
-            where: {
-                email_phone_purpose_unique: {
-                    email: user.email,
-                    phoneNumber: user.phoneNumber,
-                    purpose: 'FIAT_WITHDRAWAL',
-                },
-            },
-            update: {
-                code: otp,
-                expiresAt,
-                createdAt: new Date(),
-            },
-            create: {
-                email: user.email,
-                phoneNumber: user.phoneNumber,
-                code: otp,
-                expiresAt,
-                purpose: 'FIAT_WITHDRAWAL',
-            },
-        });
+        // await prisma.userOtp.upsert({
+        //     where: {
+        //         email_phone_purpose_unique: {
+        //             email: user.email,
+        //             phoneNumber: user.phoneNumber,
+        //             purpose: 'FIAT_WITHDRAWAL',
+        //         },
+        //     },
+        //     update: {
+        //         code: otp,
+        //         expiresAt,
+        //         createdAt: new Date(),
+        //     },
+        //     create: {
+        //         email: user.email,
+        //         phoneNumber: user.phoneNumber,
+        //         code: otp,
+        //         expiresAt,
+        //         purpose: 'FIAT_WITHDRAWAL',
+        //     },
+        // });
 
         // Safe response (no sensitive bank details)
         const responsePayload = {
@@ -3532,7 +3530,7 @@ export async function verifyFiatWithdrawalMfa(req, res) {
         let extraData = {};
         let message;
 
-        if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
+        // if (updatedWithdrawal.emailVerified && updatedWithdrawal.mfaVerified) {
             await completeFiatWithdrawal({ userId, withdrawal: updatedWithdrawal });
 
             const transaction = await prisma.fiatTransaction.findUnique({
@@ -3563,12 +3561,12 @@ export async function verifyFiatWithdrawalMfa(req, res) {
 
             extraData.transaction = transaction;
 
-            message = "Email and MFA both verified.";
-        } else {
-            message = updatedWithdrawal.emailVerified
-                ? "MFA verified successfully. Email OTP already verified."
-                : "MFA verified successfully. Email OTP is still pending.";
-        }
+            message = "MFA verified successfully. Transaction executed successfully.";
+        // } else {
+        //     message = updatedWithdrawal.emailVerified
+        //         ? "MFA verified successfully. Email OTP already verified."
+        //         : "MFA verified successfully. Email OTP is still pending.";
+        // }
 
         return sendSuccess(
             res,
@@ -4023,36 +4021,36 @@ export async function initiateFiatWithdrawalCard(req, res) {
             data: { transactionId: transaction.id },
         });
 
-        const otp = generateOTP();
-        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+        // const otp = generateOTP();
+        // const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-        const timezone = getTimezone(req);
-        const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
-        if (!resultEmail.success) {
-            return sendError(res, "Failed to send OTP email", "Email Error", 500);
-        }
+        // const timezone = getTimezone(req);
+        // const resultEmail = await sendOTPByEmail(user.email, otp, expiresAt, 'FIAT_WITHDRAWAL', timezone);
+        // if (!resultEmail.success) {
+        //     return sendError(res, "Failed to send OTP email", "Email Error", 500);
+        // }
 
-        await prisma.userOtp.upsert({
-            where: {
-                email_phone_purpose_unique: {
-                    email: user.email,
-                    phoneNumber: user.phoneNumber,
-                    purpose: 'FIAT_WITHDRAWAL',
-                },
-            },
-            update: {
-                code: otp,
-                expiresAt,
-                createdAt: new Date(),
-            },
-            create: {
-                email: user.email,
-                phoneNumber: user.phoneNumber,
-                code: otp,
-                expiresAt,
-                purpose: 'FIAT_WITHDRAWAL',
-            },
-        });
+        // await prisma.userOtp.upsert({
+        //     where: {
+        //         email_phone_purpose_unique: {
+        //             email: user.email,
+        //             phoneNumber: user.phoneNumber,
+        //             purpose: 'FIAT_WITHDRAWAL',
+        //         },
+        //     },
+        //     update: {
+        //         code: otp,
+        //         expiresAt,
+        //         createdAt: new Date(),
+        //     },
+        //     create: {
+        //         email: user.email,
+        //         phoneNumber: user.phoneNumber,
+        //         code: otp,
+        //         expiresAt,
+        //         purpose: 'FIAT_WITHDRAWAL',
+        //     },
+        // });
 
         const responsePayload = {
             withdrawalRequestId: withdrawal.id,

@@ -2370,6 +2370,8 @@ export async function fireblockCryptoWebhook(req, res) {
             return sendError(res, "Bad Request", "Invalid payload", 400);
         }
 
+        console.log(event);
+
         const { data } = event;
 
         // Only handle completed transaction status updates of type RECEIVE
@@ -2446,7 +2448,7 @@ export async function fireblockCryptoWebhook(req, res) {
         }
 
         // Step 3: Find User Vault by destination address
-        const userWallet = await prisma.Wallet.findFirst({
+        let userWallet = await prisma.Wallet.findFirst({
             where: {
                 address: destinationAddress,
                 tokenNetworkId: tokenNetwork.id,
@@ -2455,13 +2457,36 @@ export async function fireblockCryptoWebhook(req, res) {
                 userVault: true,
             },
         });
+
+        let userVault = userWallet?.userVault;  // userVault if wallet exists
+
         if (!userWallet) {
-            return sendError(
-                res,
-                "Wallet Not Found",
-                `No user wallet found for address ${destinationAddress}`,
-                404
-            );
+            userVault = await prisma.userVault.findFirst({
+                where: {
+                    fireblockId: data.destination?.vaultId
+                },
+            });
+
+            if (!userVault) {
+                return sendError(
+                    res,
+                    "User Vault Not Found",
+                    `No user vault found for address ${destinationAddress}`,
+                    404
+                );
+            }
+
+            const userId = userVault.userId;
+            const wallet = await createUserWallet(userId, tokenNetwork.id);
+
+            userWallet = await prisma.wallet.findFirst({
+                where: {
+                    id: wallet.walletId
+                },
+                include: {
+                    userVault: true,
+                },
+            });
         }
 
         // Step 4: Record user transaction

@@ -143,7 +143,7 @@ export async function createUserWallet(userId, tokenNetworkId) {
                 assetId
             );
         } catch (err) {
-            console.warn(`generateNewAddress not supported for ${assetId}:`, err.message);
+            console.warn(`generateNewAddress not supported for ${assetId} in vault ${userVault.fireblocksId}:`, err.message);
 
             // Fallback: fetch existing deposit address
             const existing = await fireblocks.getDepositAddresses(

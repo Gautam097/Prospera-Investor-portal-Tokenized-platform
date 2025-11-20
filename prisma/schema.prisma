@@ -148,6 +148,7 @@ model RoleInvitation {
   expiresAt      DateTime
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
+  bankId         String?
   role           Role             @relation("RoleToInvitations", fields: [roleId], references: [id])
   RolePermission RolePermission[]
 }
@@ -351,6 +352,7 @@ model SupportedToken {
   symbol              String
   name                String
   logoUrl             String?
+  chaintype           String?
   isActive            Boolean            @default(true)
   code                String             @unique @map("code")
   isDeleted           Boolean            @default(false)
@@ -671,8 +673,6 @@ model Staking {
   stakeEndDate            DateTime
   redemptionDate          DateTime?
   interestPeriod          String?
-  totalInterestPeriod     Int?
-  interestPayoutPeriod    Int?
   estAPY                  Decimal                  @db.Decimal(10, 3)
   estimatedInterests      Decimal                  @db.Decimal(10, 3)
   status                  Status                   @default(ACTIVE)
@@ -683,9 +683,11 @@ model Staking {
   accruedInterest         Decimal                  @default(0) @db.Decimal(10, 3)
   currentProgress         Decimal                  @default(0) @db.Decimal(5, 2)
   earlywithdrawAllowed    Boolean                  @default(false)
+  interestPayoutPeriod    Int?
+  totalInterestPeriod     Int?
+  withdrawalPenaltyPerc   Decimal?                 @db.Decimal(5, 2)
   withdrawalThresholdType String?
   withdrawalTimeThreshold Int?
-  withdrawalPenaltyPerc   Decimal?                 @db.Decimal(5, 2)
   earlyWithdrawalSessions EarlyWithdrawalSession[]
   user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -30,7 +30,7 @@ const env = {
         KYC_LEVEL_NAME: "prospera-investor-liveness-id-and-email",
         KYB_LEVEL_NAME: "basic-kyb-level",
     },
-    CURRENCY_ISSUSING_PORTAL: {
+    CURRENCY_ISSUING_PORTAL: {
         APP_URL: 'https://devcip.prospera.global/verifying-profile',
     },
     ADMIN_PORTAL: {

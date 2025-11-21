@@ -293,7 +293,7 @@ export async function sumSubRedirect(req, res) {
         const role = user?.role?.name?.toLowerCase();
 
         const redirectMap = {
-            cip: env.CURRENCY_ISSUSING_PORTAL.APP_URL,
+            cip: env.CURRENCY_ISSUING_PORTAL.APP_URL,
             admin: env.ADMIN_PORTAL.APP_URL,
             bank: env.BANK_PORTAL.APP_URL,
         };

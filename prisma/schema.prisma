@@ -135,7 +135,7 @@ model Role {
   isBank         Boolean                   @default(false)
   pendingUsers   PendingUserRegistration[] @relation("RoleToPendingUser")
   invitations    RoleInvitation[]          @relation("RoleToInvitations")
-  RolePermission RolePermission[]
+  rolePermission RolePermission[]
   users          User[]
 }
 
@@ -151,7 +151,7 @@ model RoleInvitation {
   bankId         String?
   bank           Bank?            @relation(fields: [bankId], references: [id])
   role           Role             @relation("RoleToInvitations", fields: [roleId], references: [id])
-  RolePermission RolePermission[]
+  rolePermission RolePermission[]
 }
 
 model PasswordChangeRequest {
@@ -885,7 +885,7 @@ model Bank {
   timezone              String?
   verificationDate      DateTime?
   roleInvitations       RoleInvitation[]
-  UserBankAccount       UserBankAccount[] @relation("BankToUserBankAccounts")
+  userBankAccount       UserBankAccount[] @relation("BankToUserBankAccounts")
 }
 
 model AdminFiatBanks {
@@ -1011,7 +1011,7 @@ model Permission {
   isActive       Boolean          @default(true)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime
-  RolePermission RolePermission[]
+  rolePermission RolePermission[]
 }
 
 model RolePermission {
@@ -1021,9 +1021,9 @@ model RolePermission {
   roleInvitationId String?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime
-  Permission       Permission      @relation(fields: [permissionId], references: [id])
-  Role             Role            @relation(fields: [roleId], references: [id])
-  RoleInvitation   RoleInvitation? @relation(fields: [roleInvitationId], references: [id])
+  permission       Permission      @relation(fields: [permissionId], references: [id])
+  role             Role            @relation(fields: [roleId], references: [id])
+  roleInvitation   RoleInvitation? @relation(fields: [roleInvitationId], references: [id])
 }
 
 enum UserVerificationStatus {

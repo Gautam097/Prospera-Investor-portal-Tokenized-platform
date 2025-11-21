@@ -24,7 +24,7 @@ import { createUserVault } from '../../services/fireblock/index.js';
 import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
 import { zohoAccountCreation } from '../../services/zoho/contacts.js';
-import { checkFraud } from '../../services/seon/checks.js';
+import { checkFraud, EditChecks, LoginChecks, RegistrationChecks } from '../../services/seon/checks.js';
 import { getDefaultRoleForUser, validateUsername } from '../../models/user.models.js';
 const phone = pkg.default;
 
@@ -3511,5 +3511,113 @@ export async function logoutAllOtherSessions(req, res) {
     } catch (err) {
         logger.error('logoutAllOtherSessions error:', err);
         return sendError(res, err.message, 'Failed to logout other sessions', 500);
+    }
+}
+
+export async function UserRegistrationCheck(req, res) {
+    try {
+        const { email } = req.body;
+
+        const user = await prisma.user.findUnique({
+            where: {
+                email
+            },
+            include: {
+                profile: true
+            }
+        });
+        if (!user) {
+            return sendError(res, 'User not found', 'Not Found', 404);
+        }
+
+        const seonResult = await RegistrationChecks({
+            userId: user.id,
+            email: user.email,
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+            userCreated: user.createdAt.toISOString(),
+            userCountry: user.profile?.country || '',
+            userCity: user.profile?.state || '',
+            userZip: user.profile?.zipCode || '',
+            userStreet: user.profile?.address || '',
+        }, req);
+
+        return sendSuccess(res, seonResult, 'User registration check completed', 200);
+    } catch (error) {
+        logger.error('UserRegistrationCheck Error:', error);
+        return sendError(res, error.message, 'Internal Server Error', 500);
+    }
+}
+
+export async function UserLoginChecks(req, res) {
+    try {
+        const { email } = req.body;
+
+        const user = await prisma.user.findUnique({
+            where: {
+                email
+            },
+            include: {
+                profile: true
+            }
+        });
+        if (!user) {
+            return sendError(res, 'User not found', 'Not Found', 404);
+        }
+
+        const seonResult = await LoginChecks({
+            userId: user.id,
+            email: user.email,
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+        }, req);
+
+        return sendSuccess(res, seonResult, 'User registration check completed', 200);
+    } catch (error) {
+        logger.error('UserLoginChecks Error:', error);
+        return sendError(res, error.message, 'Internal Server Error', 500);
+    }
+}
+
+export async function UserEditChecks(req, res) {
+    try {
+        const { email } = req.body;
+
+        const user = await prisma.user.findUnique({
+            where: {
+                email
+            },
+            include: {
+                profile: true
+            }
+        });
+        if (!user) {
+            return sendError(res, 'User not found', 'Not Found', 404);
+        }
+
+        const seonResult = await EditChecks({
+            userId: user.id,
+            email: user.email,
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+        }, req)
+
+        return sendSuccess(res, seonResult, 'User edit check completed', 200);
+
+    } catch (error) {
+        logger.error('UserUpdateChecks Error:', error);
+        return sendError(res, error.message, 'Internal Server Error', 500);
     }
 }

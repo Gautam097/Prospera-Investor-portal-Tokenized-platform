@@ -1,4 +1,5 @@
 import env from "../../config/env.js";
+import { getSafeIp } from "../../validators/index.js";
 import { createTicket, getOrCreateDepartment } from "../zoho/contacts.js";
 import SeonService from "./service.js";
 
@@ -86,7 +87,7 @@ async function createSeonVerificationTicket({ email, phone, ip, fraudScore, zoho
 export async function checkTranscationOnSeon(data) {
     try {
         console.log("Checking transaction on SEON:", data);
-        
+
         const result = await seon.checkFraud({
             action_type: data.action_type || "withdrawal",
             email: data.email || null,
@@ -106,5 +107,170 @@ export async function checkTranscationOnSeon(data) {
         return result;
     } catch (error) {
 
+    }
+}
+
+export async function RegistrationChecks(data, req) {
+    try {
+        const ip = getSafeIp(req);
+
+        // 1. Resolve country code
+        let countryCode = null;
+
+        if (data.userCountry) {
+            const country = await prisma.country.findFirst({
+                where: {
+                    name: { equals: data.userCountry, mode: "insensitive" }
+                },
+                select: { code: true }
+            });
+
+            countryCode = country?.code || null;
+        }
+
+        // 2. Build optimized payload (no runtime mutation)
+        const payload = {
+            config: {
+                ip: { include: "flags,history,id", version: "v1" },
+                email: { version: "v3" },
+                phone: { version: "v2" },
+                aml: {
+                    version: "v1",
+                    sources: {
+                        pep_enabled: true,
+                        sanction_enabled: true,
+                        crimelist_enabled: true,
+                        watchlist_enabled: true
+                    },
+                    fuzzy_enabled: true,
+                    monitoring_required: true
+                },
+                ip_api: true,
+                aml_api: true,
+                email_api: true,
+                phone_api: true,
+                device_fingerprinting: true
+            },
+
+            ip: ip,
+            action_type: "account_register",
+            email: data.email || "",
+            email_domain: data.emailDomain || "",
+            phone_number: data.phoneNumber || "",
+            password_hash: data.passwordHash || "",
+
+            session: data.session || "",
+            user_fullname: data.userFullname || "",
+            user_dob: data.userDob || "",
+            user_id: data.userId || "",
+            user_name: data.username || "",
+            user_city: data.userCity || "",
+            user_zip: data.userZip || "",
+            user_street: data.userStreet || "",
+
+            ...(countryCode && { user_country: countryCode })
+        };
+        console.log(payload);
+
+        return await seon.checkFraud(payload);
+
+    } catch (error) {
+        console.error("SEON Registration Check Error:", error);
+        throw error;
+    }
+}
+
+export async function LoginChecks(data, req) {
+    try {
+        // 1. Safe IP extraction
+        const ip = getSafeIp(req);
+
+        // 2. Build Login Payload
+        const payload = {
+            config: {
+                ip: {
+                    include: "flags,history,id",
+                    version: "v1"
+                },
+                email: { version: "v3" },
+                phone: { version: "v2" },
+
+                ip_api: true,
+                email_api: false,
+                phone_api: false,
+                device_fingerprinting: true
+            },
+            action_type: "account_login",
+
+            // Credentials
+            ip,
+            email: data.email || "",
+            email_domain: data.emailDomain || "",
+            password_hash: data.passwordHash || "",
+            phone_number: data.phoneNumber || "",
+            session: data.session || "",
+
+            // User info
+            user_fullname: data.userFullname || "",
+            user_dob: data.userDob || "",
+            user_id: data.userId || "",
+            user_name: data.username || "",
+        };
+
+        console.log("SEON Login Payload →", payload);
+
+        // 3. Send to SEON
+        return await seon.checkFraud(payload);
+
+    } catch (error) {
+        console.error("SEON Login Check Error:", error);
+        throw error;
+    }
+}
+
+export async function EditChecks(data, req) {
+    try {
+        // 1. Safe IP extraction
+        const ip = getSafeIp(req);
+
+        // 2. Build Login Payload
+        const payload = {
+            config: {
+                ip: {
+                    include: "flags,history,id",
+                    version: "v1"
+                },
+                email: { version: "v3" },
+                phone: { version: "v2" },
+
+                ip_api: true,
+                email_api: false,
+                phone_api: false,
+                device_fingerprinting: true
+            },
+            action_type: "account_edit",
+
+            // Credentials
+            ip,
+            email: data.email || "",
+            email_domain: data.emailDomain || "",
+            password_hash: data.passwordHash || "",
+            phone_number: data.phoneNumber || "",
+            session: data.session || "",
+
+            // User info
+            user_fullname: data.userFullname || "",
+            user_dob: data.userDob || "",
+            user_id: data.userId || "",
+            user_name: data.username || "",
+        };
+
+        console.log("SEON Login Payload →", payload);
+
+        // 3. Send to SEON
+        return await seon.checkFraud(payload);
+    } catch (error) {
+        console.error("SEON Login Check Error:", error);
+        throw error;
     }
 }

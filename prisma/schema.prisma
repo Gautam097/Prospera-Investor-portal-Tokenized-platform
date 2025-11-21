@@ -149,9 +149,9 @@ model RoleInvitation {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   bankId         String?
+  bank           Bank?            @relation(fields: [bankId], references: [id])
   role           Role             @relation("RoleToInvitations", fields: [roleId], references: [id])
   RolePermission RolePermission[]
-  bank     Bank?    @relation(fields: [bankId], references: [id])
 }
 
 model PasswordChangeRequest {
@@ -884,8 +884,8 @@ model Bank {
   supportedPaymentTypes String[]          @default(["WIRE", "ACH"])
   timezone              String?
   verificationDate      DateTime?
-  UserBankAccount       UserBankAccount[] @relation("BankToUserBankAccounts")
   roleInvitations       RoleInvitation[]
+  UserBankAccount       UserBankAccount[] @relation("BankToUserBankAccounts")
 }
 
 model AdminFiatBanks {
@@ -1366,6 +1366,7 @@ enum ApprovalRole {
   BANK
   AUDITOR
   ADMIN
+  CIP
 }
 
 enum RoleStatus {

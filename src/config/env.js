@@ -36,6 +36,9 @@ const env = {
     ADMIN_PORTAL: {
         APP_URL: 'https://adminstg.prospera.global/verifying-profile',
     },
+    BANK_PORTAL: {
+        APP_URL: 'https://bankstg.prospera.global/verifying-profile',
+    },
 };
 
 export default env;

@@ -290,16 +290,15 @@ export async function sumSubRedirect(req, res) {
             return res.status(404).json({ error: 'User not found' });
         }
 
-        let redirectUrl = '';
-        if (user?.role?.name === 'CIP') {
-            redirectUrl = env.CURRENCY_ISSUSING_PORTAL.APP_URL;
-        }
-        else if (user?.role?.name === 'ADMIN') {
-            redirectUrl = env.ADMIN_PORTAL.APP_URL;
-        }
-        else {
-            redirectUrl = env.APP_URL
-        }
+        const role = user?.role?.name?.toLowerCase();
+
+        const redirectMap = {
+            cip: env.CURRENCY_ISSUSING_PORTAL.APP_URL,
+            admin: env.ADMIN_PORTAL.APP_URL,
+            bank: env.BANK_PORTAL.APP_URL,
+        };
+
+        const redirectUrl = redirectMap[role] || env.APP_URL;
 
         return res.redirect(302, redirectUrl);
     } catch (error) {

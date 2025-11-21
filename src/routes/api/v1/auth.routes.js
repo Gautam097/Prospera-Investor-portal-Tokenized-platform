@@ -29,6 +29,9 @@ router.route('/forgot-password/init').post(AuthController.forgotPasswordInit);
 router.route('/forgot-password/resend-otp').post(AuthController.resendForgotPasswordOtp);
 router.route('/forgot-password/verify-otp').post(AuthController.verifyForgotPasswordOtp);
 router.route('/forgot-password/reset').post(AuthController.resetPassword);
+router.route('/UserRegistrationCheck').post(AuthController.UserRegistrationCheck);
+router.route('/UserLoginChecks').post(AuthController.UserLoginChecks);
+router.route('/UserEditChecks').post(AuthController.UserEditChecks);
 
 // GET ROUTES
 router.route('/register/security-questions').get(AuthController.getSecurityQuestionsForRegisteration);

@@ -14,5 +14,6 @@ router.route('/sumsub/redirect').get(SumSubWebhooks.sumSubRedirect);
 router.route('/fireblock/mint').post(FireblockWebhooks.createMintingRequest);
 router.route('/fireblock/burn').post(FireblockWebhooks.createBurningRequest);
 router.route('/fireblock/callback').post(FireblockWebhooks.fireblockTranscationWebhook);
+router.route('/createSwapRequest').post(FireblockWebhooks.createSwapRequest);
 
 export default router;

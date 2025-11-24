@@ -1005,7 +1005,7 @@ model BurningApproval {
 }
 
 model Permission {
-  id             String           @id
+  id             String           @id @default(cuid())
   name           String           @unique
   description    String?
   isActive       Boolean          @default(true)
@@ -1015,7 +1015,7 @@ model Permission {
 }
 
 model RolePermission {
-  id               String          @id
+  id               String          @id @default(cuid())
   roleId           String
   permissionId     String
   roleInvitationId String?

@@ -149,6 +149,7 @@ export async function RegistrationChecks(data, req) {
                 aml_api: true,
                 email_api: true,
                 phone_api: true,
+                response_fields: "id,state,fraud_score,ip_details,email_details,phone_details,bin_details,version,applied_rules,device_details,calculation_time,seon_id,blackbox_score,aml_details",
                 device_fingerprinting: true
             },
 

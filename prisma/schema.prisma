@@ -946,6 +946,7 @@ model MintingRequest {
   updatedAt         DateTime          @updatedAt
   status            MintingStatus     @default(PENDING)
   expiryAt          DateTime?
+  fireblockResponse Json?
   approvals         MintingApproval[]
   requestedBy       User              @relation(fields: [requestedById], references: [id])
   supportedCurrency SupportedCurrency @relation(fields: [reserveType], references: [id])
@@ -982,6 +983,7 @@ model BurningRequest {
   updatedAt         DateTime           @updatedAt
   expiryAt          DateTime?
   status            BurningStatus      @default(PENDING)
+  fireblockResponse Json?
   approvals         BurningApproval[]
   requestedBy       User               @relation(fields: [requestedById], references: [id])
   supportedCurrency SupportedCurrency? @relation(fields: [reserveType], references: [id])

@@ -1,5 +1,7 @@
-import { fireblocks } from "../../services/fireblock/index.js";
+import { fireblocks, handleFireblockBurningRequest, handleFireblockDeposit, handleFireblockMintingRequest } from "../../services/fireblock/index.js";
 import { ethers } from "ethers";
+import { withdrawalRequestHandler } from "../../services/withdraw/index.js";
+import { sendSuccess } from "../../utils/sendResponse.js";
 
 export async function createMintingRequest(req, res) {
     try {
@@ -71,6 +73,38 @@ export async function fireblockTranscationWebhook(req, res) {
         const { data } = event;
         console.log("Received Fireblock webhook event:", data);
 
+        if (data.operation === "TRANSFER") {
+            // 🚨 Ignore internal transfers to Admin Vault
+            if (data?.destination?.name === "Admin Vault") {
+                console.log("Internal transfer to Admin Vault, ignoring.");
+                return sendSuccess(res, null, "Admin Vault transfer ignored");
+            }
+
+            // Withdrawal handling
+            if (event.data.extraParameters) {
+                const withdrawalRequest = await prisma.cryptoWithdrawalRequest.findFirst({
+                    where: {
+                        id: event.data.extraParameters.customerRefId
+                    }
+                });
+                if (withdrawalRequest && withdrawalRequest.requestType === 'WITHDRAW') {
+                    return withdrawalRequestHandler(res, withdrawalRequest, event);
+                }
+            }
+
+            // Deposit handling
+            return handleFireblockDeposit(data, event, res);
+        }
+        else if (data.operation === "MINT") {
+            return handleFireblockMintingRequest(data, event, res);
+        }
+        else if (data.operation === "BURN") {
+            return handleFireblockBurningRequest(data, event, res);
+        }
+        else {
+            console.log("Unhandled Fireblock operation type:", data.operation);
+            return sendSuccess(res, "Event received. Unhandled Event", {});
+        }
         res.status(201).json(event);
     } catch (error) {
         console.error("Error processing Fireblock webhook:", error);
@@ -153,7 +187,7 @@ export async function createSwapRequest(req, res) {
         const transaction = await fireblocks.createTransaction(transactionPayload);
 
         console.log(transaction);
-        
+
         // Step 6: Monitor transaction status
         let attempts = 0;
         const maxAttempts = 60;

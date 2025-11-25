@@ -5,6 +5,13 @@ import { sendError, sendSuccess } from "../../utils/sendResponse.js";
 
 export async function withdrawalRequestHandler(res, withdrawalRequest, event) {
     try {
+        console.log("Processing withdrawal request webhook:", event);
+
+        if (event.data.status !== "COMPLETED") {
+            console.log("Withdrawal not completed, ignoring event.");            
+            return sendSuccess(res, null, "Event ignored");
+        }
+
         const { id, userId, amount, tokenNetworkId } = withdrawalRequest;
 
         const userwallet = await getUserWallet(userId, tokenNetworkId);

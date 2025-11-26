@@ -1508,15 +1508,6 @@ export async function addFiatMoneyFromBankTransfer(req, res) {
                 return sendError(res, "Bank account not found", "Invalid bank account", 400);
             }
 
-            if (savedBankAccount.seonSecurityScore < 80) {
-                return sendError(
-                    res,
-                    "Please verify your bank account before proceeding",
-                    "Bank account not verified",
-                    400
-                );
-            }
-
             bankAccountMeta = {
                 bankAccountId: savedBankAccount.id,
                 bankName: savedBankAccount.bankName,
@@ -1808,15 +1799,6 @@ export async function addFiatMoneyFromCard(req, res) {
             const savedCard = await getDecryptedCard(cardId, userId);
             if (!savedCard) {
                 return sendError(res, "Card not found", "Invalid Card", 400);
-            }
-
-            if (savedCard.seonSecurityScore < 80) {
-                return sendError(
-                    res,
-                    "Please verify your card before proceeding",
-                    "Card not verified",
-                    400
-                );
             }
 
             cardMeta = {

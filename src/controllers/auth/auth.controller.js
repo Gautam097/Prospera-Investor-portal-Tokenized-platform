@@ -310,9 +310,12 @@ export async function registerInit(req, res) {
 /**
  * @swagger
  * /auth/register/contact-info:
- *   post:
+ *   put:
  *     summary: Register initial contact information
- *     description: Stores initial user contact info (DOB, address, etc.) during registration and sends OTP to email/phone.
+ *     description: >
+ *       Stores initial user contact info (DOB, address, etc.) during registration,
+ *       performs SEON fraud checks and AML screening, and returns the
+ *       risk evaluation result (APPROVED, IN_REVIEW, or REJECTED/SANCTIONED).
  *     tags:
  *       - auth
  *     requestBody:
@@ -349,9 +352,12 @@ export async function registerInit(req, res) {
  *               zipCode:
  *                 type: integer
  *                 example: 800001
+ *               session:
+ *                 type: string
+ *                 example: "seon-session-id"
  *     responses:
  *       200:
- *         description: OTP sent successfully
+ *         description: Personal info added successfully and SEON/AML checks completed
  *         content:
  *           application/json:
  *             schema:
@@ -362,7 +368,28 @@ export async function registerInit(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: User has been added to the user table
+ *                   example: User personal info added successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     seonStatus:
+ *                       type: string
+ *                       enum: [APPROVED, IN_REVIEW, REJECTED]
+ *                       example: APPROVED
+ *                     seonMessage:
+ *                       type: string
+ *                       example: Your registration details have been verified successfully. Your account is approved.
+ *                     seonRegisterScore:
+ *                       type: integer
+ *                       example: 8
+ *                     amlCheckStatus:
+ *                       type: string
+ *                       enum: [CLEAR, RISKY, SANCTIONED, NOT_CHECKED]
+ *                       example: CLEAR
+ *                     amlMessage:
+ *                       type: string
+ *                       example: Your AML screening is clear. No compliance risks were detected.
+ *
  *       400:
  *         description: Bad Request (Missing/invalid fields)
  *         content:
@@ -376,8 +403,27 @@ export async function registerInit(req, res) {
  *                 message:
  *                   type: string
  *                   example: Missing required fields
+ *
+ *       403:
+ *         description: User rejected due to SEON or AML screening
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 code:
+ *                   type: string
+ *                   enum: [USER_REJECTED, SANCTIONED_USER]
+ *                   example: USER_REJECTED
+ *                 message:
+ *                   type: string
+ *                   example: Your registration could not be completed due to SEON fraud evaluation.
+ *
  *       500:
- *         description: Internal server error
+ *         description: Internal server error or SEON failure
  *         content:
  *           application/json:
  *             schema:
@@ -390,7 +436,6 @@ export async function registerInit(req, res) {
  *                   type: string
  *                   example: Failed to initiate registration
  */
-
 export async function registerInitContactinfo(req, res) {
     try {
         const { email, dob, address, country, state, zipCode, session } = req.body;

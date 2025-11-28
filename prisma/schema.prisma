@@ -39,6 +39,8 @@ model User {
   username                                   String?                   @unique
   userStatus                                 UserStatus?               @default(ACTIVE)
   roleId                                     String?
+  seonStatus                                 SeonStatus?               @default(NOT_CHECKED)
+  amlCheckStatus                             AmlCheckStatus?           @default(NOT_CHECKED)
   registrationType                           RegistrationType?         @default(DIRECT)
   AdminActionLog                             AdminActionLog[]
   burningApproval                            BurningApproval[]
@@ -205,6 +207,8 @@ model PendingUserRegistration {
   zohoAccountId     String?
   username          String?          @unique
   userStatus        UserStatus?      @default(ACTIVE)
+  seonStatus        SeonStatus?      @default(NOT_CHECKED)
+  amlCheckStatus    AmlCheckStatus?   @default(NOT_CHECKED)
   inviteToken       String?
   roleId            String?
   registrationType  RegistrationType @default(DIRECT)
@@ -1070,6 +1074,20 @@ enum UserStatus {
   REVIEW
   REJECTED
   FREEZE
+}
+
+enum SeonStatus {
+    NOT_CHECKED
+    APPROVED
+    IN_REVIEW
+    REJECTED
+}
+
+enum AmlCheckStatus {
+    NOT_CHECKED
+    CLEAR
+    RISKY
+    SANCTIONED
 }
 
 enum RegistrationStep {

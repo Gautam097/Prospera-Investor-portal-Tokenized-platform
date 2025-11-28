@@ -171,8 +171,6 @@ export async function RegistrationChecks(data, req) {
 
             ...(countryCode && { user_country: countryCode })
         };
-        console.log(payload);
-
         return await seon.checkFraud(payload);
 
     } catch (error) {

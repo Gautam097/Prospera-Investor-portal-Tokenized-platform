@@ -310,9 +310,12 @@ export async function registerInit(req, res) {
 /**
  * @swagger
  * /auth/register/contact-info:
- *   post:
+ *   put:
  *     summary: Register initial contact information
- *     description: Stores initial user contact info (DOB, address, etc.) during registration and sends OTP to email/phone.
+ *     description: >
+ *       Stores initial user contact info (DOB, address, etc.) during registration,
+ *       performs SEON fraud checks and AML screening, and returns the
+ *       risk evaluation result (APPROVED, IN_REVIEW, or REJECTED/SANCTIONED).
  *     tags:
  *       - auth
  *     requestBody:
@@ -349,9 +352,12 @@ export async function registerInit(req, res) {
  *               zipCode:
  *                 type: integer
  *                 example: 800001
+ *               session:
+ *                 type: string
+ *                 example: "seon-session-id"
  *     responses:
  *       200:
- *         description: OTP sent successfully
+ *         description: Personal info added successfully and SEON/AML checks completed
  *         content:
  *           application/json:
  *             schema:
@@ -362,7 +368,28 @@ export async function registerInit(req, res) {
  *                   example: true
  *                 message:
  *                   type: string
- *                   example: User has been added to the user table
+ *                   example: User personal info added successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     seonStatus:
+ *                       type: string
+ *                       enum: [APPROVED, IN_REVIEW, REJECTED]
+ *                       example: APPROVED
+ *                     seonMessage:
+ *                       type: string
+ *                       example: Your registration details have been verified successfully. Your account is approved.
+ *                     seonRegisterScore:
+ *                       type: integer
+ *                       example: 8
+ *                     amlCheckStatus:
+ *                       type: string
+ *                       enum: [CLEAR, RISKY, SANCTIONED, NOT_CHECKED]
+ *                       example: CLEAR
+ *                     amlMessage:
+ *                       type: string
+ *                       example: Your AML screening is clear. No compliance risks were detected.
+ *
  *       400:
  *         description: Bad Request (Missing/invalid fields)
  *         content:
@@ -376,8 +403,27 @@ export async function registerInit(req, res) {
  *                 message:
  *                   type: string
  *                   example: Missing required fields
+ *
+ *       403:
+ *         description: User rejected due to SEON or AML screening
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 code:
+ *                   type: string
+ *                   enum: [USER_REJECTED, SANCTIONED_USER]
+ *                   example: USER_REJECTED
+ *                 message:
+ *                   type: string
+ *                   example: Your registration could not be completed due to SEON fraud evaluation.
+ *
  *       500:
- *         description: Internal server error
+ *         description: Internal server error or SEON failure
  *         content:
  *           application/json:
  *             schema:
@@ -390,10 +436,9 @@ export async function registerInit(req, res) {
  *                   type: string
  *                   example: Failed to initiate registration
  */
-
 export async function registerInitContactinfo(req, res) {
     try {
-        const { email, dob, address, country, state, zipCode } = req.body;
+        const { email, dob, address, country, state, zipCode, session } = req.body;
 
         // Validate required fields
         if (!email) {
@@ -410,7 +455,7 @@ export async function registerInitContactinfo(req, res) {
         }
 
         // Upsert record
-        const updated = await prisma.pendingUserRegistration.update({
+        const user = await prisma.pendingUserRegistration.update({
             where: { email },
             data: {
                 dob: parsedDob,
@@ -421,7 +466,109 @@ export async function registerInitContactinfo(req, res) {
             },
         });
 
-        return sendSuccess(res, null, "OTP sent to your email/phone");
+        const seonResult = await RegistrationChecks({
+            ...(session && { session }),
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.dob ? user.dob.toISOString().split('T')[0] : '',
+            userCreated: user.createdAt.toISOString(),
+            userCountry: user.country || '',
+            userCity: user.state || '',
+            userZip: user.zipCode || '',
+            userStreet: user.address || '',
+        });
+        let amlCheckStatus = 'NOT_CHECKED';
+        let seonStatus = 'NOT_CHECKED';
+        let seonRegisterScore = null;
+
+        if (!seonResult.success) {
+            return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);
+        }
+
+        // ------------------------------
+        // AML CHECK
+        // ------------------------------
+        const amlDetails = seonResult.data.aml_details;
+        let seonMessage;
+        let amlMessage;
+
+        if (amlDetails) {
+            if (
+                amlDetails.has_watchlist_match ||
+                amlDetails.has_pep_match ||
+                amlDetails.has_crimelist_match
+            ) {
+                amlCheckStatus = "RISKY";
+                amlMessage = "Your AML screening detected potential risk indicators. Your application will undergo manual review.";
+            } else if (amlDetails.has_sanction_match) {
+                amlCheckStatus = "SANCTIONED";
+                amlMessage = "Your AML screening returned a sanctions match. Registration cannot proceed.";
+            } else {
+                amlCheckStatus = "CLEAR";
+                amlMessage = "Your AML screening is clear. No compliance risks were detected.";
+            }
+        } else {
+            amlCheckStatus = "NOT_CHECKED";
+            amlMessage = "Your AML screening is not checked.";
+        }
+
+        // ------------------------------
+        // SEON FRAUD SCORE CHECK
+        // ------------------------------
+        const fraudScore = seonResult.data.fraud_score;
+
+        if (fraudScore <= 10) {
+            seonRegisterScore = fraudScore;
+            seonStatus = "APPROVED";
+            seonMessage = "Your registration details have been verified successfully. Your account is approved.";
+        } else if (fraudScore <= 20) {
+            seonRegisterScore = fraudScore;
+            seonStatus = "IN_REVIEW";
+            seonMessage = "Your registration is under review due to risk indicators. Compliance team will verify manually.";
+        } else {
+            seonRegisterScore = fraudScore;
+            seonStatus = "REJECTED";
+            seonMessage = "Your registration could not be completed. Your profile has been rejected based on SEON fraud evaluation.";
+        }
+
+        // ------------------------------
+        // SAVE EVERYTHING ONCE
+        // ------------------------------
+        await prisma.pendingUserRegistration.update({
+            where: { email },
+            data: {
+                seonResponse: seonResult.data,
+                seonRegisterScore,
+                seonStatus,
+                amlCheckStatus,
+            },
+        });
+
+        // ------------------------------
+        // ERROR CONDITIONS AFTER SAVE
+        // ------------------------------
+        if (amlCheckStatus === "SANCTIONED") {
+            return sendError(res, "SANCTIONED_USER", amlMessage, 403);
+        }
+
+        if (seonStatus === "REJECTED") {
+            return sendError(res, "USER_REJECTED", seonMessage, 403);
+        }
+
+        return sendSuccess(
+            res,
+            {
+                seonStatus,
+                seonMessage,
+                amlCheckStatus,
+                amlMessage,
+                seonRegisterScore,
+            },
+            "User personal info added successfully"
+        );
     } catch (err) {
         logger.error("registerInitContactinfo error:", err);
         return sendError(res, err.message, "Failed to initiate registration", 500);
@@ -2072,7 +2219,7 @@ export async function getApplicantInfom(req, res) {
  */
 export async function loginInit(req, res) {
     try {
-        const { email, password } = req.body;
+        const { email, password, session } = req.body;
 
         if (!email?.trim() || !password) {
             return sendError(
@@ -2112,6 +2259,40 @@ export async function loginInit(req, res) {
             },
         });
 
+        const seonResult = await LoginChecks({
+            ...(session && { session }),
+            userId: user.id,
+            email: user.email,
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+        })
+
+        if (!seonResult.success) {
+            return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);
+        }
+
+        const fraudScore = seonResult.data.fraud_score;
+        let seonStatus, seonMessage;
+
+        if (fraudScore <= 10) {
+            seonStatus = "APPROVED";
+            seonMessage = "Login approved. No risk indicators detected.";
+        } else if (fraudScore <= 20) {
+            seonStatus = "IN_REVIEW";
+            seonMessage = "Login flagged for review due to potential risk indicators.";
+        } else {
+            seonStatus = "REJECTED";
+            seonMessage = "Your login attempt has been blocked based on SEON risk evaluation.";
+        }
+
+        if (seonStatus === "REJECTED") {
+            return sendError(res, "LOGIN_BLOCKED", seonMessage, 403);
+        }
+
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
@@ -2145,7 +2326,7 @@ export async function loginInit(req, res) {
             },
         });
 
-        return sendSuccess(res, null, 'OTP sent to your email');
+        return sendSuccess(res, seonResult, 'OTP sent to your email');
     } catch (err) {
         logger.error('loginInit error:', err);
         return sendError(res, err.message, 'Login failed', 500);

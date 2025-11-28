@@ -393,7 +393,7 @@ export async function registerInit(req, res) {
 
 export async function registerInitContactinfo(req, res) {
     try {
-        const { email, dob, address, country, state, zipCode } = req.body;
+        const { email, dob, address, country, state, zipCode, session } = req.body;
 
         // Validate required fields
         if (!email) {
@@ -410,7 +410,7 @@ export async function registerInitContactinfo(req, res) {
         }
 
         // Upsert record
-        const updated = await prisma.pendingUserRegistration.update({
+        const user = await prisma.pendingUserRegistration.update({
             where: { email },
             data: {
                 dob: parsedDob,
@@ -421,7 +421,109 @@ export async function registerInitContactinfo(req, res) {
             },
         });
 
-        return sendSuccess(res, null, "OTP sent to your email/phone");
+        const seonResult = await RegistrationChecks({
+            ...(session && { session }),
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.dob ? user.dob.toISOString().split('T')[0] : '',
+            userCreated: user.createdAt.toISOString(),
+            userCountry: user.country || '',
+            userCity: user.state || '',
+            userZip: user.zipCode || '',
+            userStreet: user.address || '',
+        });
+        let amlCheckStatus = 'NOT_CHECKED';
+        let seonStatus = 'NOT_CHECKED';
+        let seonRegisterScore = null;
+
+        if (!seonResult.success) {
+            return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);
+        }
+
+        // ------------------------------
+        // AML CHECK
+        // ------------------------------
+        const amlDetails = seonResult.data.aml_details;
+        let seonMessage;
+        let amlMessage;
+
+        if (amlDetails) {
+            if (
+                amlDetails.has_watchlist_match ||
+                amlDetails.has_pep_match ||
+                amlDetails.has_crimelist_match
+            ) {
+                amlCheckStatus = "RISKY";
+                amlMessage = "Your AML screening detected potential risk indicators. Your application will undergo manual review.";
+            } else if (amlDetails.has_sanction_match) {
+                amlCheckStatus = "SANCTIONED";
+                amlMessage = "Your AML screening returned a sanctions match. Registration cannot proceed.";
+            } else {
+                amlCheckStatus = "CLEAR";
+                amlMessage = "Your AML screening is clear. No compliance risks were detected.";
+            }
+        } else {
+            amlCheckStatus = "NOT_CHECKED";
+            amlMessage = "Your AML screening is not checked.";
+        }
+
+        // ------------------------------
+        // SEON FRAUD SCORE CHECK
+        // ------------------------------
+        const fraudScore = seonResult.data.fraud_score;
+
+        if (fraudScore <= 10) {
+            seonRegisterScore = fraudScore;
+            seonStatus = "APPROVED";
+            seonMessage = "Your registration details have been verified successfully. Your account is approved.";
+        } else if (fraudScore <= 20) {
+            seonRegisterScore = fraudScore;
+            seonStatus = "IN_REVIEW";
+            seonMessage = "Your registration is under review due to risk indicators. Compliance team will verify manually.";
+        } else {
+            seonRegisterScore = fraudScore;
+            seonStatus = "REJECTED";
+            seonMessage = "Your registration could not be completed. Your profile has been rejected based on SEON fraud evaluation.";
+        }
+
+        // ------------------------------
+        // SAVE EVERYTHING ONCE
+        // ------------------------------
+        await prisma.pendingUserRegistration.update({
+            where: { email },
+            data: {
+                seonResponse: seonResult.data,
+                seonRegisterScore,
+                seonStatus,
+                amlCheckStatus,
+            },
+        });
+
+        // ------------------------------
+        // ERROR CONDITIONS AFTER SAVE
+        // ------------------------------
+        if (amlCheckStatus === "SANCTIONED") {
+            return sendError(res, "SANCTIONED_USER", amlMessage, 403);
+        }
+
+        if (seonStatus === "REJECTED") {
+            return sendError(res, "USER_REJECTED", seonMessage, 403);
+        }
+
+        return sendSuccess(
+            res,
+            {
+                seonStatus,
+                seonMessage,
+                amlCheckStatus,
+                amlMessage,
+                seonRegisterScore,
+            },
+            "User personal info added successfully"
+        );
     } catch (err) {
         logger.error("registerInitContactinfo error:", err);
         return sendError(res, err.message, "Failed to initiate registration", 500);

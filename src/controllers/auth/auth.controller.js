@@ -2219,7 +2219,7 @@ export async function getApplicantInfom(req, res) {
  */
 export async function loginInit(req, res) {
     try {
-        const { email, password } = req.body;
+        const { email, password, session } = req.body;
 
         if (!email?.trim() || !password) {
             return sendError(
@@ -2259,6 +2259,40 @@ export async function loginInit(req, res) {
             },
         });
 
+        const seonResult = await LoginChecks({
+            ...(session && { session }),
+            userId: user.id,
+            email: user.email,
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+        })
+
+        if (!seonResult.success) {
+            return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);
+        }
+
+        const fraudScore = seonResult.data.fraud_score;
+        let seonStatus, seonMessage;
+
+        if (fraudScore <= 10) {
+            seonStatus = "APPROVED";
+            seonMessage = "Login approved. No risk indicators detected.";
+        } else if (fraudScore <= 20) {
+            seonStatus = "IN_REVIEW";
+            seonMessage = "Login flagged for review due to potential risk indicators.";
+        } else {
+            seonStatus = "REJECTED";
+            seonMessage = "Your login attempt has been blocked based on SEON risk evaluation.";
+        }
+
+        if (seonStatus === "REJECTED") {
+            return sendError(res, "LOGIN_BLOCKED", seonMessage, 403);
+        }
+
         const otp = generateOTP();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
@@ -2292,7 +2326,7 @@ export async function loginInit(req, res) {
             },
         });
 
-        return sendSuccess(res, null, 'OTP sent to your email');
+        return sendSuccess(res, seonResult, 'OTP sent to your email');
     } catch (err) {
         logger.error('loginInit error:', err);
         return sendError(res, err.message, 'Login failed', 500);

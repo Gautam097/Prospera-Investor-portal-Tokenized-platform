@@ -65,6 +65,7 @@
         "phone": "^3.1.62",
         "qrcode": "^1.5.4",
         "redis": "^4.6.10",
+        "socket.io": "^4.8.1",
         "speakeasy": "^2.0.0",
         "swagger-jsdoc": "^6.2.8",
         "swagger-ui-express": "^5.0.1",

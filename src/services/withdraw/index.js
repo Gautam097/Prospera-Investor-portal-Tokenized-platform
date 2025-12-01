@@ -2,6 +2,7 @@ import prisma from "../../lib/prisma.js";
 import { createTransaction } from "../../models/transaction.model.js";
 import { getUserWallet } from "../../models/wallet.models.js";
 import { sendError, sendSuccess } from "../../utils/sendResponse.js";
+import { emitWalletNotification } from "../../websocket/websocketEmitter.js";
 
 export async function withdrawalRequestHandler(res, withdrawalRequest, event) {
     try {
@@ -54,6 +55,8 @@ export async function withdrawalRequestHandler(res, withdrawalRequest, event) {
                 metadata: { webhookEvent: event },
             }
         });
+
+        emitWalletNotification(userId, 'CRYPTO_WITHDRAW_COMPLETED');
 
         return sendSuccess(res, null, "Withdrawal processed successfully");
     } catch (error) {

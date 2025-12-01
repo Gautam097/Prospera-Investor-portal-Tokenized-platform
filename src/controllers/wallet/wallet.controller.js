@@ -14,6 +14,7 @@ import { getBankAccountById, getDecryptedCard } from '../../models/payment.model
 import { validateBankAccountTrnxData } from '../../utils/bank.utils.js';
 import { validateCardTrnxData } from '../../utils/card.encryption.js';
 import { getActiveAdminBank } from '../../models/adminBank.model.js';
+import { emitWalletNotification } from '../../websocket/websocketEmitter.js';
 
 /**
  * @swagger
@@ -2069,6 +2070,8 @@ export async function confirmBankTransfer(req, res) {
                 data: adminHoldingUpdate,
             }),
         ]);
+
+        emitWalletNotification(userId, 'FIAT_DEPOSIT_COMPLETED');
 
         return sendSuccess(
             res,

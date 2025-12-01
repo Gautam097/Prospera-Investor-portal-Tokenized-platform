@@ -6,6 +6,7 @@ import logger from "../../utils/winston.logger.js";
 import { sendError, sendSuccess } from "../../utils/sendResponse.js";
 import { createTransaction } from "../../models/transaction.model.js";
 import { Decimal } from '@prisma/client/runtime/library';
+import { emitWalletNotification } from "../../websocket/websocketEmitter.js";
 
 const apiSecretPath = process.env.FIREBLOCKS_API_SECRET_PATH;
 const apiKey = process.env.FIREBLOCKS_API_KEY;
@@ -492,6 +493,8 @@ export async function handleFireblockDeposit(data, event, res) {
 
         // Step 6: Move assets into Admin Vault
         const fbTx = await moveAssetsToAdminVault(userTx.id);
+
+        emitWalletNotification(userWallet.userVault.userId, 'CRYPTO_DEPOSIT_COMPLETED');
 
         return sendSuccess(res, { userTx, fbTx }, "Transaction recorded and moved to Admin Vault");
     } catch (error) {

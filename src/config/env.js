@@ -6,6 +6,7 @@ const env = {
     NODE_ENV: process.env.NODE_ENV || 'development',
     PORT: process.env.PORT || 3000,
     APP_URL: 'https://devinvestor.prospera.global/dashboard',
+    CLIENT_BASE_URL: 'https://devinvestor.prospera.global',
     JWT_SECRET: process.env.JWT_SECRET || 'your-secret-key',
     JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
     DATABASE_URL: process.env.DATABASE_URL,

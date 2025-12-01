@@ -3,6 +3,8 @@ import prisma from './src/config/database.js';
 import { ensureAdminVault } from './src/services/fireblock/index.js';
 import logger from './src/utils/winston.logger.js';
 import dotenv from 'dotenv';
+import http from "http";
+import { setupWebsocket } from './src/websocket/websocket.js';
 
 dotenv.config();
 const PORT = process.env.PORT || 3000;
@@ -16,7 +18,12 @@ async function startServer() {
         await ensureAdminVault();
         logger.info('Ensured Admin Vault exists');
 
-        server = app.listen(PORT, () => {
+        const httpServer = http.createServer(app);
+
+        // --- Initialize WebSocket Server ---
+        setupWebsocket(httpServer);
+
+        server = httpServer.listen(PORT, () => {
             logger.info(
                 `Server running on port ${PORT} in ${process.env.NODE_ENV} mode: ${process.env.APP_URL}`
             );

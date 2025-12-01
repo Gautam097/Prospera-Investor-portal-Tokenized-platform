@@ -63,6 +63,9 @@ if (process.env.NODE_ENV !== 'production') {
     app.use(morgan('tiny'));
 }
 
+// Initialize WebSocket placeholder
+app.set("io", null);
+
 // Health check endpoint
 app.get('/api/health', ServerStatus.getServerLoadInfo, (req, res) => {
     const uptime = ServerStatus.calculateUptime();

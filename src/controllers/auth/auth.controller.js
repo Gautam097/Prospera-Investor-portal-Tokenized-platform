@@ -2269,7 +2269,7 @@ export async function loginInit(req, res) {
             userFullname: user.name,
             username: user.username,
             userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
-        })
+        }, req)
 
         if (!seonResult.success) {
             return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);

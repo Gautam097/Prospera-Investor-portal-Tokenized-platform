@@ -7,7 +7,11 @@ import env from "../config/env.js";
 export function setupWebsocket(server) {
     const io = new Server(server, {
         cors: {
-            origin: [env.CLIENT_BASE_URL],
+            origin: [
+                env.CLIENT_BASE_URL,
+                "http://localhost:3000",
+                "http://localhost:3001",
+            ],
             methods: ["GET", "POST"],
             credentials: true,
         },

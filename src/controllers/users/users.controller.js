@@ -17,7 +17,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { getCryptoExchangeRate, getExchangeRate, getProsperaTokenprice } from '../../models/wallet.models.js';
 import { resendOtpHelper } from '../../services/users/index.js';
 import api from '../../services/zoho/client.js';
-import { checkTranscationOnSeon } from '../../services/seon/checks.js';
+import { checkTranscationOnSeon, EditChecks } from '../../services/seon/checks.js';
 const phone = pkg.default;
 
 /**
@@ -1169,7 +1169,7 @@ export async function verifyCurrentMfaForEmailChange(req, res) {
 export async function initiateNewEmailOtp(req, res) {
     try {
         const { userId } = req.user;
-        const { newEmail } = req.body;
+        const { newEmail, session } = req.body;
 
         if (!newEmail?.trim()) {
             return sendError(res, 'Missing fields', 'New email is required', 400);
@@ -1206,6 +1206,40 @@ export async function initiateNewEmailOtp(req, res) {
         });
         if (exists) {
             return sendError(res, 'Email already in use', 'Choose a different email', 409);
+        }
+
+        const seonResult = await EditChecks({
+            ...(session && { session }),
+            userId: user.id,
+            email: newEmail,
+            emailDomain: newEmail.split('@')[1],
+            phoneNumber: user.phoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+        }, req);
+
+        if (!seonResult.success) {
+            return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);
+        }
+
+        const fraudScore = seonResult.data.fraud_score;
+        let seonStatus, seonMessage;
+
+        if (fraudScore <= 10) {
+            seonStatus = "APPROVED";
+            seonMessage = "Email change approved.";
+        } else if (fraudScore <= 20) {
+            seonStatus = "IN_REVIEW";
+            seonMessage = "Your email change request is under review based on SEON risk evaluation.";
+        } else {
+            seonStatus = "REJECTED";
+            seonMessage = "Your email change request has been blocked based on SEON risk evaluation.";
+        }
+
+        if (seonStatus === "REJECTED") {
+            return sendError(res, "EMAIL_UPDATE_BLOCKED", seonMessage, 403);
         }
 
         const otp = generateOTP();
@@ -1673,7 +1707,7 @@ export async function verifyCurrentMfaForPhoneNumberChange(req, res) {
 export async function initiateNewPhoneNumberOtp(req, res) {
     try {
         const { userId } = req.user;
-        const { newPhoneNumber } = req.body;
+        const { newPhoneNumber, session } = req.body;
 
         if (!newPhoneNumber) {
             return sendError(res, 'Missing fields', 'New Phone Number is required', 400);
@@ -1709,6 +1743,40 @@ export async function initiateNewPhoneNumberOtp(req, res) {
         });
         if (exists) {
             return sendError(res, 'Phone number already in use', 'Choose a different phone number', 409);
+        }
+
+        const seonResult = await EditChecks({
+            ...(session && { session }),
+            userId: user.id,
+            email: user.email,
+            emailDomain: user.email.split('@')[1],
+            phoneNumber: newPhoneNumber,
+            passwordHash: user.password,
+            userFullname: user.name,
+            username: user.username,
+            userDob: user.profile?.dob ? user.profile.dob.toISOString().split('T')[0] : '',
+        }, req);
+
+        if (!seonResult.success) {
+            return sendError(res, "SEON check failed", "Failed to validate user for security checks", 500);
+        }
+
+        const fraudScore = seonResult.data.fraud_score;
+        let seonStatus, seonMessage;
+
+        if (fraudScore <= 10) {
+            seonStatus = "APPROVED";
+            seonMessage = "Phone Number change approved.";
+        } else if (fraudScore <= 20) {
+            seonStatus = "IN_REVIEW";
+            seonMessage = "Your Phone Number change request is under review based on SEON risk evaluation.";
+        } else {
+            seonStatus = "REJECTED";
+            seonMessage = "Your Phone Number change request has been blocked based on SEON risk evaluation.";
+        }
+
+        if (seonStatus === "REJECTED") {
+            return sendError(res, "PHONE_NUMBER_UPDATE_BLOCKED", seonMessage, 403);
         }
 
         const otp = generateOTP();

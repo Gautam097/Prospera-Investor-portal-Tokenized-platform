@@ -780,7 +780,7 @@ model LimitConfig {
   platformFeeValue Float?
   isActive         Boolean          @default(true)
   createdAt        DateTime         @default(now())
-  updatedAt        DateTime
+  updatedAt        DateTime         @updatedAt
 }
 
 model LimitLog {
@@ -800,7 +800,7 @@ model SeonApprovalRule {
   minScore     Int
   maxScore     Int
   createdAt    DateTime         @default(now())
-  updatedAt    DateTime
+  updatedAt    DateTime         @updatedAt
   isActive     Boolean          @default(true)
 }
 
@@ -812,7 +812,7 @@ model StakingConfig {
   minAmount                   Float
   lockPeriod                  Int
   createdAt                   DateTime             @default(now())
-  updatedAt                   DateTime
+  updatedAt                   DateTime             @updatedAt
   status                      StakingConfigStatus? @default(INACTIVE)
   interestPayoutPeriod        Float?
   withdrawalPenaltyPercentage Float?

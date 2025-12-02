@@ -1227,10 +1227,10 @@ export async function initiateNewEmailOtp(req, res) {
         const fraudScore = seonResult.data.fraud_score;
         let seonStatus, seonMessage;
 
-        if (fraudScore <= 10) {
+        if (fraudScore < 10) {
             seonStatus = "APPROVED";
             seonMessage = "Email change approved.";
-        } else if (fraudScore <= 20) {
+        } else if (fraudScore < 20) {
             seonStatus = "IN_REVIEW";
             seonMessage = "Your email change request is under review based on SEON risk evaluation.";
         } else {
@@ -1764,10 +1764,10 @@ export async function initiateNewPhoneNumberOtp(req, res) {
         const fraudScore = seonResult.data.fraud_score;
         let seonStatus, seonMessage;
 
-        if (fraudScore <= 10) {
+        if (fraudScore < 10) {
             seonStatus = "APPROVED";
             seonMessage = "Phone Number change approved.";
-        } else if (fraudScore <= 20) {
+        } else if (fraudScore < 20) {
             seonStatus = "IN_REVIEW";
             seonMessage = "Your Phone Number change request is under review based on SEON risk evaluation.";
         } else {

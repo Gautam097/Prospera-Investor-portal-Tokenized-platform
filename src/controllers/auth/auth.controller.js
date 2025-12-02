@@ -2293,40 +2293,40 @@ export async function loginInit(req, res) {
             return sendError(res, "LOGIN_BLOCKED", seonMessage, 403);
         }
 
-        const otp = generateOTP();
-        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+        // const otp = generateOTP();
+        // const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        const timezone = getTimezone(req);
-        const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN', timezone);
-        const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'LOGIN', timezone);
+        // const timezone = getTimezone(req);
+        // const resultEmail = await sendOTPByEmail(email, otp, expiresAt, 'LOGIN', timezone);
+        // const resultSms = await sendOTPBySms(user.phoneNumber, otp, expiresAt, 'LOGIN', timezone);
 
-        if (!resultEmail.success && !resultSms.success) {
-            return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
-        }
+        // if (!resultEmail.success && !resultSms.success) {
+        //     return sendError(res, 'Failed to send OTP', 'Email/SMS Error', 500);
+        // }
 
-        await prisma.userOtp.upsert({
-            where: {
-                email_phone_purpose_unique: {
-                    email,
-                    phoneNumber: user.phoneNumber,
-                    purpose: 'LOGIN',
-                },
-            },
-            update: {
-                code: otp,
-                expiresAt,
-                createdAt: new Date(),
-            },
-            create: {
-                email,
-                phoneNumber: user.phoneNumber,
-                code: otp,
-                expiresAt,
-                purpose: 'LOGIN',
-            },
-        });
+        // await prisma.userOtp.upsert({
+        //     where: {
+        //         email_phone_purpose_unique: {
+        //             email,
+        //             phoneNumber: user.phoneNumber,
+        //             purpose: 'LOGIN',
+        //         },
+        //     },
+        //     update: {
+        //         code: otp,
+        //         expiresAt,
+        //         createdAt: new Date(),
+        //     },
+        //     create: {
+        //         email,
+        //         phoneNumber: user.phoneNumber,
+        //         code: otp,
+        //         expiresAt,
+        //         purpose: 'LOGIN',
+        //     },
+        // });
 
-        return sendSuccess(res, seonResult, 'OTP sent to your email');
+        return sendSuccess(res, seonResult, 'Verify MFA to complete login');
     } catch (err) {
         logger.error('loginInit error:', err);
         return sendError(res, err.message, 'Login failed', 500);
@@ -2699,8 +2699,8 @@ export async function verifyMfaAndLogin(req, res) {
             orderBy: { createdAt: 'desc' },
         });
 
-        if (!session || !session.emailVerified || !session.otpVerified) {
-            return sendError(res, 'Email/password or OTP step incomplete.', 'Unauthorized', 401);
+        if (!session) {
+            return sendError(res, 'Please verify your email passsword first.', 'Unauthorized', 401);
         }
 
         if (session.mfaVerified) {

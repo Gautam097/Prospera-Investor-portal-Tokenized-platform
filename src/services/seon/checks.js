@@ -216,8 +216,6 @@ export async function LoginChecks(data, req) {
             user_name: data.username || "",
         };
 
-        console.log("SEON Login Payload →", payload);
-
         // 3. Send to SEON
         return await seon.checkFraud(payload);
 

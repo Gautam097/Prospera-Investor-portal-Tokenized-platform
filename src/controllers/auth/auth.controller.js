@@ -548,17 +548,6 @@ export async function registerInitContactinfo(req, res) {
             },
         });
 
-        // ------------------------------
-        // ERROR CONDITIONS AFTER SAVE
-        // ------------------------------
-        if (amlCheckStatus === "SANCTIONED") {
-            return sendError(res, "SANCTIONED_USER", amlMessage, 403);
-        }
-
-        if (seonStatus === "REJECTED") {
-            return sendError(res, "USER_REJECTED", seonMessage, 403);
-        }
-
         return sendSuccess(
             res,
             {

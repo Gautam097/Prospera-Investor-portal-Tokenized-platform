@@ -2071,7 +2071,7 @@ export async function confirmBankTransfer(req, res) {
             }),
         ]);
 
-        emitWalletNotification(userId, 'FIAT_DEPOSIT_COMPLETED');
+        emitWalletNotification(updatedTx.userId, 'FIAT_DEPOSIT_COMPLETED');
 
         return sendSuccess(
             res,

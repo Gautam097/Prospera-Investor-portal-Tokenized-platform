@@ -495,6 +495,7 @@ export async function registerInitContactinfo(req, res) {
         const amlDetails = seonResult.data.aml_details;
         let seonMessage;
         let amlMessage;
+        let userStatus;
 
         if (amlDetails) {
             if (
@@ -503,12 +504,15 @@ export async function registerInitContactinfo(req, res) {
                 amlDetails.has_crimelist_match
             ) {
                 amlCheckStatus = "RISKY";
+                userStatus = "REVIEW";
                 amlMessage = "Your AML screening detected potential risk indicators. Your application will undergo manual review.";
             } else if (amlDetails.has_sanction_match) {
                 amlCheckStatus = "SANCTIONED";
+                userStatus = "SUSPEND";
                 amlMessage = "Your AML screening returned a sanctions match. Registration cannot proceed.";
             } else {
                 amlCheckStatus = "CLEAR";
+                userStatus = "ACTIVE";
                 amlMessage = "Your AML screening is clear. No compliance risks were detected.";
             }
         } else {
@@ -529,9 +533,13 @@ export async function registerInitContactinfo(req, res) {
             seonRegisterScore = fraudScore;
             seonStatus = "IN_REVIEW";
             seonMessage = "Your registration is under review due to risk indicators. Compliance team will verify manually.";
+            if (userStatus !== "SUSPEND") {
+                userStatus = "REVIEW";
+            }
         } else {
             seonRegisterScore = fraudScore;
             seonStatus = "REJECTED";
+            userStatus = "SUSPEND";
             seonMessage = "Your registration could not be completed. Your profile has been rejected based on SEON fraud evaluation.";
         }
 
@@ -544,6 +552,7 @@ export async function registerInitContactinfo(req, res) {
                 seonResponse: seonResult.data,
                 seonRegisterScore,
                 seonStatus,
+                userStatus,
                 amlCheckStatus,
             },
         });

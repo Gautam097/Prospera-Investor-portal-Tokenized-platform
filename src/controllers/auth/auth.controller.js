@@ -24,7 +24,7 @@ import { createUserVault } from '../../services/fireblock/index.js';
 import { generateProsperaId, getTimezone } from '../../utils/index.js';
 import { handleRefreshToken } from '../../services/auth/auth.js';
 import { zohoAccountCreation } from '../../services/zoho/contacts.js';
-import { checkFraud, EditChecks, LoginChecks, RegistrationChecks } from '../../services/seon/checks.js';
+import { EditChecks, LoginChecks, RegistrationChecks } from '../../services/seon/checks.js';
 import { getDefaultRoleForUser, validateUsername } from '../../models/user.models.js';
 const phone = pkg.default;
 
@@ -1278,37 +1278,6 @@ export async function verifyRegisterPhoneOtp(req, res) {
             return sendError(res, 'Zoho Account Creation failed', 'Unauthorized', 400);
         }
 
-        const seonCheck = await checkFraud({
-            email,
-            phone: pending.phoneNumber,
-            ip: req.ip,
-            zohoAccountId: zoho.contactDetails.id
-        });
-
-        if (seonCheck.success && seonCheck.action === 'need_review') {
-            await prisma.pendingUserRegistration.update({
-                where: { email },
-                data: {
-                    zohoAccountId: zoho.contactDetails.id,
-                    seonResponse: seonCheck.result.data,
-                    seonRegisterScore: seonCheck.fraudScore,
-                    userStatus: 'REVIEW'
-                },
-            });
-        }
-        else if (!seonCheck.success && seonCheck.action === 'blocked') {
-            await prisma.pendingUserRegistration.update({
-                where: { email },
-                data: {
-                    zohoAccountId: zoho.contactDetails.id,
-                    seonResponse: seonCheck.result.data,
-                    seonRegisterScore: seonCheck.fraudScore,
-                    userStatus: 'REJECTED'
-                },
-            });
-            return sendError(res, seonCheck.message, seonCheck.action, 400);
-        }
-
         // Remove OTP so it can’t be reused
         await prisma.userOtp.delete({ where: { id: otpRecord.id } });
 
@@ -1323,15 +1292,13 @@ export async function verifyRegisterPhoneOtp(req, res) {
             data: {
                 currentStep: nextStep,
                 zohoAccountId: zoho.contactDetails.id,
-                seonResponse: seonCheck.result.data,
                 userStatus: 'ACTIVE',
-                seonRegisterScore: seonCheck.fraudScore
             },
         });
 
         return sendSuccess(
             res,
-            seonCheck,
+            null,
             nextStep === 'OTP_VERIFIED'
                 ? 'Both OTPs verified. Proceed to security questions.'
                 : 'Phone OTP verified. Please verify your email.'

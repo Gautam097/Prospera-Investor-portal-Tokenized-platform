@@ -468,6 +468,7 @@ export async function registerInitContactinfo(req, res) {
 
         const seonResult = await RegistrationChecks({
             ...(session && { session }),
+            email: user.email,
             emailDomain: user.email.split('@')[1],
             phoneNumber: user.phoneNumber,
             passwordHash: user.password,
@@ -520,11 +521,11 @@ export async function registerInitContactinfo(req, res) {
         // ------------------------------
         const fraudScore = seonResult.data.fraud_score;
 
-        if (fraudScore <= 10) {
+        if (fraudScore < 10) {
             seonRegisterScore = fraudScore;
             seonStatus = "APPROVED";
             seonMessage = "Your registration details have been verified successfully. Your account is approved.";
-        } else if (fraudScore <= 20) {
+        } else if (fraudScore < 20) {
             seonRegisterScore = fraudScore;
             seonStatus = "IN_REVIEW";
             seonMessage = "Your registration is under review due to risk indicators. Compliance team will verify manually.";
@@ -1821,6 +1822,8 @@ export async function submitOnboardingQuestionnaireAndRegister(req, res) {
                 seonRegisterScore: pending.seonRegisterScore,
                 seonResponse: pending.seonResponse,
                 userStatus: pending.userStatus,
+                seonStatus: pending.seonStatus,
+                amlCheckStatus: pending.amlCheckStatus,
                 profile: {
                     create: {
                         dob: pending.dob,
@@ -2278,10 +2281,10 @@ export async function loginInit(req, res) {
         const fraudScore = seonResult.data.fraud_score;
         let seonStatus, seonMessage;
 
-        if (fraudScore <= 10) {
+        if (fraudScore < 10) {
             seonStatus = "APPROVED";
             seonMessage = "Login approved. No risk indicators detected.";
-        } else if (fraudScore <= 20) {
+        } else if (fraudScore < 20) {
             seonStatus = "IN_REVIEW";
             seonMessage = "Login flagged for review due to potential risk indicators.";
         } else {

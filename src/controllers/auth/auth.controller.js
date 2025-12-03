@@ -521,11 +521,11 @@ export async function registerInitContactinfo(req, res) {
         // ------------------------------
         const fraudScore = seonResult.data.fraud_score;
 
-        if (fraudScore < 10) {
+        if (seonResult.data.state === 'APPROVE') {
             seonRegisterScore = fraudScore;
             seonStatus = "APPROVED";
             seonMessage = "Your registration details have been verified successfully. Your account is approved.";
-        } else if (fraudScore < 20) {
+        } else if (seonResult.data.state === 'REVIEW') {
             seonRegisterScore = fraudScore;
             seonStatus = "IN_REVIEW";
             seonMessage = "Your registration is under review due to risk indicators. Compliance team will verify manually.";
@@ -2281,10 +2281,10 @@ export async function loginInit(req, res) {
         const fraudScore = seonResult.data.fraud_score;
         let seonStatus, seonMessage;
 
-        if (fraudScore < 10) {
+        if (seonResult.data.state === 'APPROVE') {
             seonStatus = "APPROVED";
             seonMessage = "Login approved. No risk indicators detected.";
-        } else if (fraudScore < 20) {
+        } else if (seonResult.data.state === 'REVIEW') {
             seonStatus = "IN_REVIEW";
             seonMessage = "Login flagged for review due to potential risk indicators.";
         } else {

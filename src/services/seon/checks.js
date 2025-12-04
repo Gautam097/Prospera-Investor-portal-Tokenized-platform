@@ -184,6 +184,8 @@ export async function LoginChecks(data, req) {
         // 1. Safe IP extraction
         const ip = getSafeIp(req);
 
+        console.log(ip);
+
         // 2. Build Login Payload
         const payload = {
             config: {

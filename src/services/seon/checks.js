@@ -112,7 +112,7 @@ export async function checkTranscationOnSeon(data) {
 
 export async function RegistrationChecks(data, req) {
     try {
-        const ip = getSafeIp(req);
+        const ip = await getSafeIp(req);
 
         // 1. Resolve country code
         let countryCode = null;
@@ -182,7 +182,7 @@ export async function RegistrationChecks(data, req) {
 export async function LoginChecks(data, req) {
     try {
         // 1. Safe IP extraction
-        const ip = getSafeIp(req);
+        const ip = await getSafeIp(req);
 
         // 2. Build Login Payload
         const payload = {
@@ -228,7 +228,7 @@ export async function LoginChecks(data, req) {
 export async function EditChecks(data, req) {
     try {
         // 1. Safe IP extraction
-        const ip = getSafeIp(req);
+        const ip = await getSafeIp(req);
 
         // 2. Build Login Payload
         const payload = {

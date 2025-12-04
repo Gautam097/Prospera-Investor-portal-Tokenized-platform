@@ -9,7 +9,7 @@ export function validatePassword(password) {
     return passwordRegex.test(password);
 }
 
-export function getSafeIp(req) {
+export async function getSafeIp(req) {
     // Ensure req is valid
     if (!req || typeof req !== "object") {
         return "0.0.0.0";

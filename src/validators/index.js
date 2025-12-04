@@ -17,10 +17,6 @@ export function getSafeIp(req) {
 
     const headers = req.headers || {};
     let ip;
-    console.log(headers["x-forwarded-for"]?.split(",")[0]?.trim());
-    console.log(req.connection?.remoteAddress);
-    console.log(req.socket?.remoteAddress);
-    console.log(req.ip);
 
     try {
         ip =
